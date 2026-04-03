@@ -1,0 +1,116 @@
+
+###ADMIN LOCAL:
+
+{
+  "email": "admin.torres@fire.com",
+  "password": "12345",
+  "nombre": "Carlos",
+  "apellido": "Mendoza",
+  "dni": "12345678",
+  "telefono": "987654321",
+  "role": "adminlocal",
+  "vivienda": {
+    "location_id": "TORRES-LIMA-01",
+    "tipo": "complejo",
+    "nombre_lugar": "Residencial Las Torres",
+    "direccion": "Av. Petit Thouars 123",
+    "numero_residencia": "Oficina Adm",
+    "referencia": "Frente al parque"
+    
+  }
+}
+
+###USUARIO RESIDENTE
+
+{
+  "email": "vecino.402@gmail.com",
+  "password": "12345",
+  "nombre": "Lucía",
+  "apellido": "Fernández",
+  "dni": "77766655",
+  "telefono": "912345678",
+  "role": "user",
+  "vivienda": {
+    "location_id": "TORRES-LIMA-01",
+    "tipo": "complejo",
+    "nombre_lugar": "Residencial Las Torres",
+    "direccion": "Av. Petit Thouars 123",
+    "numero_residencia": "Dpto 402"
+  }
+}
+
+###SUPER ADMIN
+
+{
+  "email": "admin.global@fire.com",
+  "password": "admin_password_2026",
+  "nombre": "Karen",
+  "apellido": "Correa",
+  "dni": "77778888",
+  "telefono": "999000111",
+  "role": "superadmin",
+  "vivienda": {
+    "location_id": null,
+    "tipo": null,
+    "nombre_lugar": "Sede Central de Monitoreo",
+    "direccion": null,
+    "numero_residencia": null,
+    "referencia": "Acceso restringido"
+  }
+}
+
+###ANALISTA
+
+{
+  "email": "analista.seguridad@fire.com",
+  "password": "analista_pass_2026",
+  "nombre": "Roberto",
+  "apellido": "Gómez",
+  "dni": "44445555",
+  "telefono": "988777666",
+  "role": "analista",
+  "vivienda": {
+    "location_id": null,
+    "tipo": null,
+    "nombre_lugar": "Centro de Control Nocturno",
+    "direccion": null,
+    "numero_residencia": null,
+    "referencia": "Piso 2, Ala Norte"
+  }
+}
+
+Código de recuperación:
+twilo
+DD7CDBS5HMHV1HDEN9L3LV6B
+
+token tiwilo: 7ca7880216621ac896328adb7e312ff5
+
+1. Opción "Fácil": Telegram Bot API (Recomendado para Tesis)
+Telegram es 100% gratuito, no tiene límites de mensajes de prueba y es súper fácil de programar. El jurado de la UPC valorará que usaste una API abierta.
+
+¿Cómo funciona?
+
+Creas un Bot con @BotFather en Telegram.
+
+Tu Backend de Python envía un mensaje al "Chat ID" de tu teléfono.
+
+Código en Python:
+
+Python
+import httpx
+
+TOKEN = "tu_token_de_telegram"
+CHAT_ID = "tu_id_de_usuario"
+
+async def enviar_alerta_telegram(sensor, valor):
+    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+    payload = {
+        "chat_id": CHAT_ID,
+        "text": f"*ALERTA FIRE-AI*\nSensor: {sensor}\nValor: {valor}%",
+        "parse_mode": "Markdown"
+    }
+    async with httpx.AsyncClient() as client:
+        await client.post(url, json=payload)
+
+
+PYTHONPATH=. python app/sensor/simulator_sensor.py

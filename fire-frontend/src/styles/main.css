@@ -1,0 +1,18 @@
+
+.register-text {
+  margin-top: 25px;
+  font-size: 14px;
+  color: #333333;
+}
+
+.register-text a {
+  color: #ff6600;
+  text-decoration: none;
+  font-weight: bold;
+  transition: color 0.3s;
+}
+
+.register-text a:hover {
+  text-decoration: underline;
+  color: #e65c00;
+}

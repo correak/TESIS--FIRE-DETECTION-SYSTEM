@@ -1,0 +1,9 @@
+path: D:/000 Backup Disco D/Documentos/TESIS/Proyecto-tesis-program/fire_ai_api/dataset/dataset_images
+
+train: train/images
+val: val/images
+test: test/images
+
+names:
+  0: fire
+  1: smoke

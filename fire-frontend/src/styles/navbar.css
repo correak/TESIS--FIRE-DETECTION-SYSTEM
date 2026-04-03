@@ -1,0 +1,128 @@
+
+.topbar {
+    height: 100px;
+    background: rgb(0, 0, 0);
+    display: flex;
+    justify-content: space-between; 
+    align-items: center;
+    padding: 0 30px; 
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1000;
+    box-shadow: 0 2px 8px #f3efec;
+    font-family: 'Segoe UI', Arial, sans-serif;
+}
+
+.topbar-left {
+    display: flex;
+    align-items: center;
+}
+
+.sidebar-logo-img {
+    height: 60px;
+    padding: 2px; 
+
+}
+.sidebar-logo-img {
+    transition: transform 0.3s ease;
+}
+
+.sidebar-logo-img:hover {
+    transform: scale(1.05);
+}
+
+.sidebar-container {
+    top: 100px; 
+    height: calc(100vh - 100px); 
+    z-index: 999; 
+}
+
+.topbar-right {
+    position: relative; 
+    display: flex;
+    align-items: center;
+}
+
+.user-profile-trigger {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    padding: 8px 12px;
+    border-radius: 50px;
+    transition: background 0.2s;
+    background-color: #fff5f2;
+}
+
+.user-profile-trigger:hover {
+    background-color: #ece0ff;
+}
+
+.user-name-display {
+    font-weight: 700;
+    color: #333;
+}
+
+.user-icon-nav {
+    color: #8f0ea0; 
+}
+
+.chevron-nav {
+    color: #999;
+    transition: transform 0.3s;
+}
+
+.chevron-nav.rotate {
+    transform: rotate(180deg);
+}
+
+.nav-dropdown {
+    position: absolute;
+    top: 80px;
+    right: 0; 
+    background-color: #ffffff;
+    border: 1px solid #ddd;
+    border-radius: 12px;
+    min-width: 180px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+    z-index: 1200;
+    animation: fadeInNavbar 0.2s ease-out;
+}
+
+.dropdown-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 15px;
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    color: #444;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: 0.2s;
+}
+
+.dropdown-item:hover {
+    background-color: #fff5f2;
+    color: #fe4b01;
+}
+
+@keyframes fadeInNavbar {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+
+@media (max-width: 480px) {
+    .topbar { padding: 0 15px; }
+    .user-name-display { display: none; } 
+}
