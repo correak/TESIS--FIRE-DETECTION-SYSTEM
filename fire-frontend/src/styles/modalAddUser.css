@@ -1,12 +1,11 @@
-
 .modal-overlay {
     position: fixed;
     top: 0;
     left: 0;
     width: 100%;
     height: 100%;
-    background: rgba(0, 0, 0, 0.6); 
-    backdrop-filter: blur(4px); 
+    background: rgba(0, 0, 0, 0.7);
+    backdrop-filter: blur(6px);
     display: flex;
     justify-content: center;
     align-items: center;
@@ -15,12 +14,13 @@
 }
 
 .modal-container {
-    background: white;
+    background: #0f172a;
+    border: 1px solid #1e293b;
     width: 90%;
     max-width: 500px;
     padding: 35px;
-    border-radius: 24px;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
+    border-radius: 16px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
     position: relative;
     animation: slideUp 0.3s ease;
 }
@@ -30,26 +30,26 @@
     justify-content: space-between;
     align-items: center;
     margin-bottom: 25px;
-    border-bottom: 1px solid #eee;
+    border-bottom: 1px solid #1e293b;
     padding-bottom: 15px;
 }
 
 .modal-header h3 {
     margin: 0;
-    font-size: 20px;
-    color: #1a1a1a;
+    font-size: 18px;
+    color: #f1f5f9;
     display: flex;
     align-items: center;
     gap: 12px;
 }
 
 .modal-header h3 svg {
-    color: #fe4b01;
+    color: #818cf8;
 }
 
 .close-btn {
-    background: #f5f5f5;
-    border: none;
+    background: #1e293b;
+    border: 1px solid #334155;
     width: 35px;
     height: 35px;
     border-radius: 50%;
@@ -57,38 +57,44 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    color: #666;
+    color: #94a3b8;
     transition: all 0.2s;
 }
 
 .close-btn:hover {
-    background: #ffebe5;
-    color: #fe4b01;
+    background: rgba(239, 68, 68, 0.15);
+    border-color: rgba(239, 68, 68, 0.3);
+    color: #f87171;
     transform: rotate(90deg);
 }
 
 .modal-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 15px;
+    gap: 12px;
 }
 
 .modal-grid input, .modal-select {
     width: 100%;
     padding: 12px 15px;
-    border: 1.5px solid #e1e8ed;
-    border-radius: 12px;
+    border: 1px solid #1e293b;
+    border-radius: 10px;
     font-size: 14px;
-    background: #f9fafb;
-    transition: all 0.3s;
+    background: #1e293b;
+    color: #e2e8f0;
+    transition: all 0.2s;
     box-sizing: border-box;
 }
 
+.modal-grid input::placeholder {
+    color: #475569;
+}
+
 .modal-grid input:focus, .modal-select:focus {
-    border-color: #fe4b01;
-    background: white;
+    border-color: #7c3aed;
+    background: #162032;
     outline: none;
-    box-shadow: 0 0 0 3px rgba(254, 75, 1, 0.1);
+    box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
 }
 
 .modal-grid input[type="email"],
@@ -98,35 +104,39 @@
 }
 
 .highlight-input {
-    border: 2px solid #fe4b01 !important;
-    background-color: #fffbf9 !important;
+    border: 1.5px solid #7c3aed !important;
+    background-color: #162032 !important;
 }
 
 .modal-select {
     cursor: pointer;
     font-weight: 600;
-    color: #333;
+    color: #e2e8f0;
+}
+
+.modal-select option {
+    background: #1e293b;
+    color: #e2e8f0;
 }
 
 .btn-confirm-add {
     width: 100%;
-    margin-top: 25px;
-    padding: 15px;
-    background: linear-gradient(135deg, #1a1a1a 0%, #333 100%);
+    margin-top: 20px;
+    padding: 14px;
+    background: #7c3aed;
     color: white;
     border: none;
-    border-radius: 12px;
+    border-radius: 10px;
     font-weight: 700;
     font-size: 15px;
     cursor: pointer;
-    transition: all 0.3s;
-    box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+    transition: all 0.2s;
 }
 
 .btn-confirm-add:hover {
-    background: #fe4b01;
+    background: #6d28d9;
     transform: translateY(-2px);
-    box-shadow: 0 8px 20px rgba(254, 75, 1, 0.3);
+    box-shadow: 0 8px 20px rgba(124, 58, 237, 0.3);
 }
 
 @keyframes fadeIn {
@@ -140,10 +150,113 @@
 }
 
 @media (max-width: 500px) {
-    .modal-grid {
-        grid-template-columns: 1fr; 
-    }
-    .modal-container {
-        padding: 25px 20px;
-    }
+    .modal-grid { grid-template-columns: 1fr; }
+    .modal-container { padding: 25px 20px; }
+}
+.modal-label {
+    font-size: 12px;
+    color: #64748b;
+    margin-bottom: 6px;
+    display: block;
+}
+
+.modal-hint {
+    color: #818cf8;
+    font-size: 11px;
+    margin-top: 5px;
+    display: block;
+}
+/* ── Success dialog ── */
+.modal-success {
+    background: #0f172a;
+    border: 1px solid #1e293b;
+    border-radius: 20px;
+    padding: 50px 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    max-width: 380px;
+    width: 90%;
+    animation: slideUp 0.4s ease;
+    text-align: center;
+}
+
+.success-circle {
+    width: 80px;
+    height: 80px;
+    background: rgba(34, 197, 94, 0.15);
+    border: 2px solid #22c55e;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2.2rem;
+    color: #22c55e;
+    animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.success-titulo {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #f1f5f9;
+    margin: 0;
+}
+
+.success-sub {
+    color: #94a3b8;
+    font-size: 0.9rem;
+    line-height: 1.6;
+    margin: 0;
+}
+
+.success-sub strong {
+    color: #a5b4fc;
+}
+
+.success-barra {
+    width: 100%;
+    height: 4px;
+    background: #1e293b;
+    border-radius: 4px;
+    margin-top: 0.5rem;
+    overflow: hidden;
+}
+
+.success-barra-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #7c3aed, #22c55e);
+    border-radius: 4px;
+    animation: barraProgreso 2.8s linear forwards;
+}
+
+/* ── Botón loading ── */
+.btn-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+}
+
+.spinner-btn {
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(255,255,255,0.3);
+    border-top-color: white;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+}
+
+@keyframes popIn {
+    from { transform: scale(0); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+}
+
+@keyframes barraProgreso {
+    from { width: 0%; }
+    to { width: 100%; }
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
 }

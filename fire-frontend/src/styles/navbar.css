@@ -1,7 +1,7 @@
 
 .topbar {
     height: 100px;
-    background: rgb(0, 0, 0);
+    background: #0d0f1a; 
     display: flex;
     justify-content: space-between; 
     align-items: center;
@@ -11,7 +11,7 @@
     left: 0;
     right: 0;
     z-index: 1000;
-    box-shadow: 0 2px 8px #f3efec;
+    box-shadow: none;
     font-family: 'Segoe UI', Arial, sans-serif;
 }
 
@@ -34,6 +34,7 @@
 }
 
 .sidebar-container {
+    background-color: #0d0f1a;  
     top: 100px; 
     height: calc(100vh - 100px); 
     z-index: 999; 

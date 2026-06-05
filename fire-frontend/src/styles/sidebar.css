@@ -1,15 +1,15 @@
 .sidebar-container {
     width: 270px;
     height: 100vh;
-    background-color: #f3efec;
+    background-color: #0d1117;
     display: flex;
     flex-direction: column;
     position: fixed;
     left: 0;
     top: 70;
     font-family: 'Arial', sans-serif;
-    color: #2c2c2c;
-    box-shadow: 2px 0 10px rgba(0, 0, 0, 0.02);
+    color: #e2e8f0;
+    box-shadow: none;
     z-index: 999;
     transition: transform 0.3s ease-in-out;
 }
@@ -57,7 +57,7 @@
 
 .divider {
     height: 1px;
-    background: rgba(0, 0, 0, 0.05);
+    background: rgba(255, 255, 255, 0.08); 
     margin-top: 25px;
     width: 100%;
 }
@@ -85,6 +85,7 @@
     font-size: 14px;
     font-weight: 700;
     margin: 0;
+    color: #f1f5f9;
 }
 
 .user-role {
@@ -105,7 +106,7 @@
     align-items: center;
     padding: 12px 15px;
     text-decoration: none;
-    color: #555;
+    color: #94a3b8;
     border-radius: 12px;
     margin-bottom: 5px;
     transition: all 0.2s ease;
@@ -113,12 +114,12 @@
 }
 
 .nav-link:hover {
-    background-color: rgba(0, 0, 0, 0.03);
-    color: #0c0c0c;
+    background-color: rgba(255, 255, 255, 0.05);
+    color: #f1f5f9;
 }
 
 .nav-link.active {
-    background-color: #ffffff;
+    background-color: rgba(59, 91, 219, 0.2);
     color: #5667ff;
     font-weight: 700;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);

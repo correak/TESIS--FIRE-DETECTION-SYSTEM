@@ -1,95 +1,308 @@
-
+/* ── Contenedor principal ── */
 .alerta-container {
-    padding: 2rem;
-    background-color: #0f172a; 
-    min-height: 100vh;
-    color: #f1f5f9;
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  padding: 2rem 2.5rem;
+  min-height: 100vh;
+  color: #1e293b;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  box-sizing: border-box;
 }
 
+/* ── Header ── */
 .alerta-header {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    margin-bottom: 2.5rem;
-    border-bottom: 1px solid #1e293b;
-    padding-bottom: 1rem;
+  margin-bottom: 2rem;
 }
 
-.alerta-header h1 {
-    font-size: 1.8rem;
-    color: #818cf8; 
+.alerta-titulo {
+  font-size: 2rem;
+  font-weight: 600;
+  color: #ffffff; 
+  margin: 0 0 0.75rem;
 }
 
+.alerta-header-divider {
+  height: 1px;
+  background-color: #e2e8f0;
+  margin-bottom: 1.25rem;
+}
+
+.alerta-header-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.75rem;
+  position: relative;
+}
+
+/* ── Botón campana ── */
+.btn-campana {
+  position: relative;
+  background: #3b5bdb; 
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  color: #ffffff;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.btn-campana:hover {
+  background: #e2e8f0;
+  color: #6366f1;
+}
+
+.campana-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  background: #ef4444;
+  color: white;
+  font-size: 0.65rem;
+  font-weight: 700;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── Botón filtros ── */
+.filtros-wrapper {
+  position: relative;
+}
+
+.btn-filtros {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #3b5bdb;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 0.55rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.btn-filtros:hover,
+.btn-filtros.activo {
+  background: #2f4bc0;
+}
+
+.btn-filtros .chevron {
+  transition: transform 0.2s;
+}
+
+.btn-filtros .chevron.rotado {
+  transform: rotate(180deg);
+}
+
+/* ── Dropdown filtros ── */
+.filtros-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 100;
+  min-width: 150px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.1);
+}
+
+.filtro-opcion {
+  background: transparent;
+  border: none;
+  color: #475569;
+  padding: 0.45rem 0.75rem;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s, color 0.15s;
+}
+
+.filtro-opcion:hover,
+.filtro-opcion.activo {
+  background: #f1f5f9;
+  color: #1e293b;
+}
+
+.filtro-opcion.critico.activo { color: #ef4444; }
+.filtro-opcion.advertencia.activo { color: #d97706; }
+.filtro-opcion.informativo.activo { color: #3b82f6; }
+
+/* ── Lista de cards ── */
 .alerta-list {
-    display: flex;
-    flex-direction: column;
-    gap: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
 }
 
+/* ── Card base ── */
 .alerta-card {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 1.5rem;
-    border-radius: 12px;
-    background: rgba(30, 41, 59, 0.7); 
-    border-left: 6px solid #475569; 
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.25rem 1.5rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #94a3b8;
+  border-radius: 0 8px 8px 0;
+  transition: box-shadow 0.2s;
 }
 
 .alerta-card:hover {
-    transform: translateX(5px);
-    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 12px rgba(0,0,0,0.08);
 }
 
+/* ── Variantes por nivel ── */
 .alerta-card.critico {
-    border-left-color: #ef4444; 
-    background: linear-gradient(90deg, rgba(239, 68, 68, 0.1) 0%, rgba(30, 41, 59, 0.7) 100%);
+  border-left-color: #ef4444;
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.05) 0%, #ffffff 60%);
 }
 
 .alerta-card.advertencia {
-    border-left-color: #f59e0b; 
-    background: linear-gradient(90deg, rgba(245, 158, 11, 0.1) 0%, rgba(30, 41, 59, 0.7) 100%);
+  border-left-color: #f59e0b;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.05) 0%, #ffffff 60%);
 }
 
 .alerta-card.informativo {
-    border-left-color: #3b82f6; 
-    background: linear-gradient(90deg, rgba(59, 130, 246, 0.1) 0%, rgba(30, 41, 59, 0.7) 100%);
+  border-left-color: #3b82f6;
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.05) 0%, #ffffff 60%);
 }
 
-.alerta-info h3 {
-    margin: 0;
-    font-size: 1.2rem;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+/* ── Info dentro de la card ── */
+.alerta-tipo {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #1e293b;
 }
 
-.alerta-info p {
-    margin: 0.5rem 0 0;
-    color: #94a3b8;
-    font-size: 0.9rem;
+.alerta-tipo span {
+  font-weight: 700;
 }
 
-.alerta-fecha {
-    font-size: 0.75rem;
-    color: #64748b;
-    display: block;
-    margin-top: 0.4rem;
+.alerta-valor {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+  color: #475569;
 }
 
-.alerta-tags {
-    display: flex;
-    gap: 0.5rem;
+.alerta-fecha-row {
+  display: flex;
+  gap: 1.5rem;
 }
 
-.tag-canal {
-    background-color: #4f46e5;
-    color: white;
-    padding: 0.25rem 0.6rem;
-    border-radius: 20px;
-    font-size: 0.7rem;
-    font-weight: bold;
-    text-transform: uppercase;
+.alerta-fecha,
+.alerta-hora {
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+
+/* ── Botón WhatsApp ── */
+.alerta-acciones {
+  flex-shrink: 0;
+  margin-left: 1rem;
+}
+
+.btn-whatsapp {
+  background: #dc2626;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.1s;
+  white-space: nowrap;
+}
+
+.btn-whatsapp:hover {
+  background: #b91c1c;
+  transform: scale(1.03);
+}
+
+/* ── Paginación ── */
+.alerta-paginacion {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 2rem;
+}
+
+.pag-btn {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #475569;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.pag-btn:hover:not(:disabled) {
+  background: #e2e8f0;
+  color: #1e293b;
+}
+
+.pag-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pag-info {
+  font-size: 0.875rem;
+  color: #64748b;
+  min-width: 48px;
+  text-align: center;
+}
+
+/* ── Estados vacíos / carga ── */
+.alerta-vacia {
+  text-align: center;
+  padding: 3rem;
+  color: #94a3b8;
+  font-size: 0.95rem;
+}
+
+.alerta-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  min-height: 60vh;
+  color: #94a3b8;
+}
+
+.alerta-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid #e2e8f0;
+  border-top-color: #3b5bdb;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }

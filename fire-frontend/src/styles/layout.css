@@ -1,7 +1,7 @@
 .layout-wrapper {
   display: flex;
   min-height: 100vh;
-  background-color: #f5f5f5;
+ background-color: #f5f5f5;  
 }
 
 .layout-content {
@@ -16,6 +16,7 @@
   padding: 20px;
   margin-top: 70px; 
   min-height: calc(100vh - 70px);
+  background-color: #0d0f1a; 
 }
 
 @media (max-width: 1024px) {
