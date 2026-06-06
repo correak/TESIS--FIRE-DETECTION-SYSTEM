@@ -27,17 +27,15 @@ export default function Sidebar() {
     };
 
     const toggleSidebar = () => setIsOpen(!isOpen);
-
-    const menu = [
-        { name: "Dashboard", path: "/dashboard", icon: <BsGrid1X2 />, roles: ["superadmin", "adminlocal", "user", "analista"] },
-        { name: "Monitoreo IA", path: "/monitor", icon: <BsCameraVideo />, roles: ["superadmin", "adminlocal"] },
-        { name: "Sensores", path: "/sensores", icon: <BsFire />, roles: ["superadmin", "adminlocal"] },
-        { name: "Alertas", path: "/alertas", icon: <BsBell />, roles: ["superadmin", "adminlocal", "user", "analista"] },
-        { name: "Mapa", path: "/mapa", icon: <BsMap />, roles: ["superadmin", "adminlocal", "user"] },
-        { name: "Reportes", path: "/reportes", icon: <BsBarChart />, roles: ["superadmin", "adminlocal"] },
-        { name: "Configuración", path: "/config", icon: <BsGear />, roles: ["superadmin"] },
-        
-    ];
+const menu = [
+    { name: "Dashboard", path: "/dashboard", icon: <BsGrid1X2 />, roles: ["superadmin", "adminlocal", "user", "analista"] },
+    { name: "Monitoreo IA", path: "/monitor", icon: <BsCameraVideo />, roles: ["superadmin", "adminlocal", "user"] },
+    { name: "Sensores", path: "/sensores", icon: <BsFire />, roles: ["superadmin", "adminlocal", "user"] },
+    { name: "Alertas", path: "/alertas", icon: <BsBell />, roles: ["superadmin", "adminlocal", "user", "analista"] },
+    { name: "Mapa", path: "/mapa", icon: <BsMap />, roles: ["superadmin", "adminlocal"] },
+    { name: "Reportes", path: "/reportes", icon: <BsBarChart />, roles: ["superadmin", "adminlocal"] },
+    { name: "Configuración", path: "/config", icon: <BsGear />, roles: ["superadmin", "user"] },
+];
 
     return (
         <>

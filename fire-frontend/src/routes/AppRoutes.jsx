@@ -5,6 +5,8 @@ import Dashboard from "../pages/Dashboard";
 import ReportPanel from "../pages/ReportPanel";
 import Perfil from "../pages/Perfil";
 import AlertaPanel from "../pages/AlertaPanel";
+import SensoresPanel from "../pages/SensoresPanel";
+import MapaPanel from "../pages/MapaPanel";
 
 import Layout from "../components/layout/Layout";
 import { getToken, getRole } from "../utils/auth";
@@ -41,12 +43,23 @@ export default function AppRoutes() {
                     }
                 />
 
-                 <Route
+                <Route
                     path="/alertas"
                     element={
                         <PrivateRoute roles={["superadmin", "adminlocal", "user", "analista"]}>
                             <Layout>
                                 <AlertaPanel />
+                            </Layout>
+                        </PrivateRoute>
+                    }
+                />
+
+                <Route
+                    path="/sensores"
+                    element={
+                        <PrivateRoute roles={["superadmin", "adminlocal", "user"]}>
+                            <Layout>
+                                <SensoresPanel />
                             </Layout>
                         </PrivateRoute>
                     }
@@ -63,14 +76,23 @@ export default function AppRoutes() {
                     }
                 />
 
-
-
                 <Route
                     path="/perfil"
                     element={
                         <PrivateRoute roles={["superadmin", "adminlocal", "user", "analista"]}>
                             <Layout>
                                 <Perfil />
+                            </Layout>
+                        </PrivateRoute>
+                    }
+                />
+
+                <Route
+                    path="/mapa"
+                    element={
+                        <PrivateRoute roles={["superadmin", "adminlocal"]}>
+                            <Layout>
+                                <MapaPanel />
                             </Layout>
                         </PrivateRoute>
                     }

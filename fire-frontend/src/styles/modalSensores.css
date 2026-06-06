@@ -64,46 +64,6 @@
     gap: 1.5rem;
 }
 
-/* ── Secciones ── */
-.sen-seccion {
-    border-radius: 0 8px 8px 8px;
-    overflow: hidden;
-    border-left: 4px solid transparent;
-}
-
-.sen-seccion-online { border-left-color: #818cf8; }
-.sen-seccion-offline { border-left-color: #f87171; }
-
-.sen-seccion-titulo {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.75rem 1.25rem;
-    font-size: 0.9rem;
-    font-weight: 700;
-}
-
-.sen-seccion-online .sen-seccion-titulo {
-    background: rgba(129, 140, 248, 0.1);
-    color: #a5b4fc;
-}
-
-.sen-seccion-offline .sen-seccion-titulo {
-    background: rgba(248, 113, 113, 0.1);
-    color: #fca5a5;
-}
-
-.sen-badge {
-    font-size: 0.72rem;
-    font-weight: 700;
-    padding: 0.15rem 0.55rem;
-    border-radius: 20px;
-}
-
-.sen-badge-purple { background: rgba(129, 140, 248, 0.2); color: #a5b4fc; }
-.sen-badge-red { background: rgba(248, 113, 113, 0.2); color: #fca5a5; }
-
-/* ── Tabla ── */
 .sen-tabla {
     width: 100%;
     border-collapse: collapse;
@@ -131,27 +91,22 @@
 .sen-tabla tr:last-child td { border-bottom: none; }
 
 .sen-id { color: #f1f5f9; font-weight: 700; font-size: 0.88rem; }
-.sen-version { color: #818cf8; font-size: 0.72rem; }
-.sen-zona { color: #cbd5e1; }
 .sen-proto { color: #94a3b8; }
 .sen-umbral { color: #64748b; }
 
-.sen-lectura strong { color: #e2e8f0; }
-.lectura-alerta strong { color: #f87171; }
-.lectura-advertencia strong { color: #fbbf24; }
-
-/* ── Badges tipo ── */
-.sen-tipo-badge {
-    padding: 0.2rem 0.6rem;
-    border-radius: 6px;
-    font-size: 0.75rem;
-    font-weight: 700;
+.sen-id-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
 }
 
-.badge-tipo-temp { background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
-.badge-tipo-humo { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
+.sen-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
 
-/* ── Badges estado ── */
 .sen-estado-badge {
     padding: 0.2rem 0.6rem;
     border-radius: 6px;
@@ -159,41 +114,78 @@
     font-weight: 700;
 }
 
-.badge-normal { background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
-.badge-alerta { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
-.badge-advertencia { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
-.badge-offline { background: rgba(100, 116, 139, 0.15); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.3); }
-.badge-errorf { background: rgba(168, 85, 247, 0.15); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.3); }
-.badge-errorh { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
+.badge-normal      { background: rgba(34,197,94,0.15);  color: #4ade80; border: 1px solid rgba(34,197,94,0.3); }
+.badge-alerta      { background: rgba(239,68,68,0.15);  color: #f87171; border: 1px solid rgba(239,68,68,0.3); }
+.badge-advertencia { background: rgba(245,158,11,0.15); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); }
+.badge-offline     { background: rgba(100,116,139,0.15);color: #94a3b8; border: 1px solid rgba(100,116,139,0.3); }
 
-/* ── Acciones ── */
-.sen-acciones { display: flex; gap: 0.4rem; }
-
-.sen-btn-edit {
-    background: rgba(59, 130, 246, 0.15);
-    border: 1px solid rgba(59, 130, 246, 0.3);
-    border-radius: 6px;
-    color: #60a5fa;
-    width: 28px; height: 28px;
-    display: flex; align-items: center; justify-content: center;
-    cursor: pointer; transition: background 0.2s;
+.sen-modal-stats {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 2rem;
+    flex-wrap: wrap;
+    border-bottom: 1px solid #1e293b;
 }
 
-.sen-btn-edit:hover { background: rgba(59, 130, 246, 0.3); }
-
-.sen-btn-delete {
-    background: rgba(239, 68, 68, 0.15);
-    border: 1px solid rgba(239, 68, 68, 0.3);
-    border-radius: 6px;
-    color: #f87171;
-    width: 28px; height: 28px;
-    display: flex; align-items: center; justify-content: center;
-    cursor: pointer; transition: background 0.2s;
+.sen-modal-stat {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.75rem;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border: 1px solid transparent;
 }
 
-.sen-btn-delete:hover { background: rgba(239, 68, 68, 0.3); }
+.sen-modal-stat.online     { background: rgba(34,197,94,0.1);  border-color: rgba(34,197,94,0.25);  color: #4ade80; }
+.sen-modal-stat.advertencia{ background: rgba(245,158,11,0.1); border-color: rgba(245,158,11,0.25); color: #fbbf24; }
+.sen-modal-stat.alerta     { background: rgba(239,68,68,0.1);  border-color: rgba(239,68,68,0.25);  color: #f87171; }
 
-/* ── Paginación ── */
+.sen-modal-filtros {
+    display: flex;
+    gap: 0.4rem;
+    margin-left: auto;
+}
+
+.sen-modal-filtro-btn {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    color: #94a3b8;
+    padding: 0.3rem 0.65rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.sen-modal-filtro-btn:hover { background: #273448; color: #f1f5f9; }
+.sen-modal-filtro-btn.activo { background: #3b5bdb; border-color: #3b5bdb; color: white; }
+
+.sen-score-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.sen-score-fill {
+    height: 5px;
+    border-radius: 4px;
+    min-width: 4px;
+    max-width: 50px;
+}
+
+.sen-score-num {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #94a3b8;
+}
+
+.sen-valor { font-weight: 600; color: #e2e8f0; font-size: 0.82rem; }
+.valor-alto { color: #f87171; font-weight: 700; }
+
 .sen-paginacion {
     display: flex;
     align-items: center;
@@ -219,3 +211,67 @@
 
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+/* ── Header btns ── */
+.sen-header-btns {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.sen-btn-pdf {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: rgba(239, 68, 68, 0.15);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    border-radius: 8px;
+    color: #f87171;
+    padding: 0.4rem 0.85rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.sen-btn-pdf:hover {
+    background: rgba(239, 68, 68, 0.25);
+    color: white;
+}
+
+/* ── Filtro fechas ── */
+.sen-fecha-filtros {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.75rem 2rem;
+    background: rgba(30, 41, 59, 0.4);
+    border-bottom: 1px solid #1e293b;
+    flex-wrap: wrap;
+}
+
+.sen-fecha-icon { 
+    color: #60a5fa; 
+    font-size: 0.85rem; 
+}
+
+.sen-fecha-label {
+    font-size: 0.78rem;
+    color: #60a5fa;
+    font-weight: 600;
+}
+
+.sen-fecha-input {
+    background: #1e293b;
+    border: 1px solid #3b5bdb;
+    border-radius: 6px;
+    color: #e2e8f0;
+    padding: 0.3rem 0.6rem;
+    font-size: 0.78rem;
+    outline: none;
+    cursor: pointer;
+}
+
+.sen-fecha-input:focus {
+    border-color: #60a5fa;
+    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.2);
+}
