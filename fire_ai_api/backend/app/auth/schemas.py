@@ -2,6 +2,8 @@ from pydantic import BaseModel, EmailStr
 from typing import Optional
 from enum import Enum
 from typing import List
+from pydantic import BaseModel, EmailStr, field_validator
+import re
 
 class UserLogin(BaseModel):
     email: EmailStr 
@@ -24,6 +26,8 @@ class LocationData(BaseModel):
     direccion: Optional[str] = None
     numero_residencia: Optional[str] = None
     referencia: Optional[str] = None
+    lat: Optional[float] = None   
+    lng: Optional[float] = None   
 
 class UserRegister(BaseModel):
     email: EmailStr
@@ -44,11 +48,37 @@ class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
     password: Optional[str] = None
     vivienda: Optional[LocationData] = None
+    perfil_completo: Optional[bool] = None
+
+    @field_validator("dni")
+    @classmethod
+    def validar_dni(cls, v):
+        if v and not re.match(r"^\d{8}$", v):
+            raise ValueError("El DNI debe tener exactamente 8 dígitos")
+        return v
+
+    @field_validator("telefono")
+    @classmethod
+    def validar_telefono(cls, v):
+        if v and not re.match(r"^\d{9,15}$", v):
+            raise ValueError("El teléfono debe tener entre 9 y 15 dígitos")
+        return v
+
+    @field_validator("nombre", "apellido")
+    @classmethod
+    def validar_texto(cls, v):
+        if v and not re.match(r"^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]+$", v):
+            raise ValueError("Solo se permiten letras")
+        return v
 
 class Sensores(BaseModel):
-    humo: float
-    gas: float
-    temperatura: float
+    humo: float            # MQ-2 ---> muestra partículas de humo
+    gas: float            # MQ-2 —----> gases combustibles como GLP o metano
+    temperatura: float    # DS18B20 —---> temperatura ambiente
+    aire: float = 0       # MQ-135 —--> calidad del aire C02
+    humedad: float = 0    # DHT11/DHT22 —----> humedad relativa %
+    co: float = 0         # MQ-7 — monóxido de carbono añadido nuevo
+    nivel_esp32: str = "NORMAL"  ### esp32 envía un nivel predefinido basado en sus propios umbrales
 
 class HistorialItem(BaseModel):
     fecha: str
@@ -62,3 +92,50 @@ class DashboardStats(BaseModel):
     probabilidad_ia: float
     estado_sistema: str 
     telefono_notificacion: Optional[str] = None 
+
+class CameraTypeEnum(str, Enum):
+    RGB     = "rgb"
+    THERMAL = "thermal"
+
+class CameraCreate(BaseModel):
+    nombre:      str
+    tipo:        CameraTypeEnum
+    location_id: str
+    ubicacion:   str
+    url_stream:  Optional[str] = None   
+    activa:      Optional[bool] = True
+    user_id:     Optional[str] = None
+    filtro_termico: bool = False
+
+class TipoDispositivo(str, Enum):
+    ESP32     = "esp32"
+    RASPBERRY = "raspberry"
+    ARDUINO   = "arduino"
+
+class SensorTipo(str, Enum):
+    MQ2     = "MQ-2"
+    MQ7     = "MQ-7"
+    MQ135   = "MQ-135"
+    DS18B20 = "DS18B20"
+    DHT22   = "DHT22"
+    DHT11   = "DHT11"
+
+class DispositivoIoT(BaseModel):   # ← va después de los dos Enums
+    nombre:           str
+    tipo:             TipoDispositivo
+    location_id:      str
+    ubicacion_fisica: str
+    lat:              Optional[float] = None
+    lng:              Optional[float] = None
+    mac_address:      Optional[str] = None
+    sensores:         Optional[List[SensorTipo]] = []
+    
+class DashboardStats(BaseModel):
+    sensores:              Sensores
+    historial:             List[HistorialItem]
+    probabilidad_ia:       float
+    estado_sistema:        str
+    telefono_notificacion: Optional[str] = None
+    total_residencias:     Optional[int] = None
+    total_camaras:         Optional[int] = None
+    alertas_activas:       Optional[int] = None

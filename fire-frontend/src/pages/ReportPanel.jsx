@@ -3,9 +3,16 @@ import { FaBuilding, FaUserShield, FaSave, FaUserPlus, FaUsers, FaChartBar, FaHo
 import API from "../services/api_fire";
 import { getRole, getUser } from "../utils/auth";
 import ModalAddUser from "../components/modal/ModalAddUser";
-import "../styles/report.css";
 import { GoHome } from "react-icons/go";
 import { TbReportSearch } from "react-icons/tb";
+import { useToastGlobal } from "../components/ui/ToastContext";
+
+const SECTION_COLORS = {
+    blue: "#38bdf8",
+    orange: "#f97316",
+    purple: "#a78bfa",
+    green: "#22c55e",
+};
 
 export default function ReportPanel() {
     const role = getRole();
@@ -14,6 +21,7 @@ export default function ReportPanel() {
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [pendingChanges, setPendingChanges] = useState({});
+    const { showToast } = useToastGlobal();
 
     useEffect(() => {
         fetchReportData();
@@ -51,7 +59,6 @@ export default function ReportPanel() {
         ? users.filter(u => u.role === "user" && u.vivienda?.tipo === "casa")
         : [];
 
-
     const handleLocalRoleChange = (userId, newRole) => {
         setPendingChanges(prev => ({ ...prev, [userId]: newRole }));
     };
@@ -60,16 +67,15 @@ export default function ReportPanel() {
         const newRole = pendingChanges[userId];
         if (!newRole) return;
         try {
-            
             await API.put(`/auth/profile/update/${userId}`, { role: newRole });
             setUsers(prev => prev.map(u => u._id === userId ? { ...u, role: newRole } : u));
 
             const updatedPending = { ...pendingChanges };
             delete updatedPending[userId];
             setPendingChanges(updatedPending);
-            alert("Rol actualizado correctamente.");
+            showToast("Rol actualizado", "El rol se actualizó correctamente", "success");
         } catch (error) {
-            alert("Error al actualizar el rol.");
+            showToast("Error", "No se pudo actualizar el rol", "error");
         }
     };
 
@@ -77,124 +83,209 @@ export default function ReportPanel() {
         if (!window.confirm(`¿Estás seguro de eliminar permanentemente a ${userName}?`)) return;
         try {
             await API.delete(`/auth/profile/delete/${userId}`);
-            alert("Usuario eliminado con éxito");
+            showToast("Usuario eliminado", `${userName} fue eliminado con éxito`, "success");
             fetchReportData();
         } catch (error) {
-            alert("No tienes permisos o hubo un error al eliminar.");
+            showToast("Error", "No tienes permisos o hubo un error al eliminar", "error");
         }
     };
 
-
     const renderUserTable = (userList) => (
-        <table className="report-table">
-            <thead>
-                <tr>
-                    <th>Residente / Staff</th>
-                    <th>Email Corporativo</th>
-                    <th>Privilegios</th>
-                    <th>ID Ubicación</th>
-                    {role === "superadmin" && <th>Acciones</th>}
-                </tr>
-            </thead>
-            <tbody>
-                {userList.map(u => {
-                    const isChanged = pendingChanges[u._id] !== undefined;
-                    const currentDisplayRole = isChanged ? pendingChanges[u._id] : u.role;
-                    return (
-                        <tr key={u._id} className={isChanged ? "row-pending" : ""}>
-                            <td>
-                                <strong>{u.nombre} {u.apellido}</strong>
-                                <br />
-                                <small className="text-muted">{u.dni}</small>
-                            </td>
-                            <td>{u.email}</td>
-                            <td>
-                                {role === "superadmin" ? (
-                                    <select
-                                        value={currentDisplayRole}
-                                        onChange={(e) => handleLocalRoleChange(u._id, e.target.value)}
-                                        className={`role-select ${isChanged ? "changed" : ""}`}
-                                    >
-                                        <option value="user">User</option>
-                                        <option value="adminlocal">Admin Local</option>
-                                        <option value="analista">Analista</option>
-                                        <option value="superadmin">SuperAdmin</option>
-                                    </select>
-                                ) : (
-                                    <span className="badge-static">{u.role}</span>
-                                )}
-                            </td>
-                           
-                            <td><code>{u.vivienda?.location_id || "GLOBAL"}</code></td>
-
-                            {role === "superadmin" && (
-                                <td className="actions-cell">
-                                    <button
-                                        className={`btn-save-mini ${isChanged ? "btn-active" : "btn-disabled"}`}
-                                        onClick={() => handleSaveRole(u._id)}
-                                        disabled={!isChanged}
-                                        title="Guardar cambio de rol"
-                                    >
-                                        <FaSave />
-                                    </button>
-                                    <button
-                                        className="btn-delete-mini"
-                                        onClick={() => handleDeleteUser(u._id, u.nombre)}
-                                        title="Eliminar usuario"
-                                    >
-                                        <FaTrashAlt />
-                                    </button>
+        <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                <thead>
+                    <tr>
+                        {["Residente ", "Email Corporativo", "Privilegios", "ID Ubicación", role === "superadmin" ? "Acciones" : null]
+                            .filter(Boolean)
+                            .map(h => (
+                                <th key={h} style={{
+                                    textAlign: "left", padding: "10px 14px",
+                                    fontSize: 11, fontWeight: 700, letterSpacing: "0.05em",
+                                    textTransform: "uppercase", color: "#6b7786",
+                                    borderBottom: "1px solid rgba(255,255,255,0.06)",
+                                }}>{h}</th>
+                            ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {userList.map(u => {
+                        const isChanged = pendingChanges[u._id] !== undefined;
+                        const currentDisplayRole = isChanged ? pendingChanges[u._id] : u.role;
+                        return (
+                            <tr key={u._id} style={{
+                                background: isChanged ? "rgba(129,140,248,0.06)" : "transparent",
+                                transition: "background 0.15s",
+                            }}>
+                                <td style={{ padding: "12px 14px", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+                                    <p style={{ margin: 0, fontWeight: 600, color: "#e2e8f0" }}>{u.nombre} {u.apellido}</p>
+                                    <p style={{ margin: "2px 0 0", fontSize: 11, color: "#475569" }}>{u.dni}</p>
                                 </td>
-                            )}
-                        </tr>
-                    );
-                })}
-            </tbody>
-        </table>
+                                <td style={{ padding: "12px 14px", borderBottom: "1px solid rgba(255,255,255,0.04)", color: "#94a3b8" }}>
+                                    {u.email}
+                                </td>
+                                <td style={{ padding: "12px 14px", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+                                    {role === "superadmin" ? (
+                                        <select
+                                            value={currentDisplayRole}
+                                            onChange={(e) => handleLocalRoleChange(u._id, e.target.value)}
+                                            style={{
+                                                background: "#24283d",
+                                                border: `1.5px solid ${isChanged ? "#818cf8" : "rgba(255,255,255,0.08)"}`,
+                                                borderRadius: 3, padding: "6px 10px",
+                                                color: "#e2e8f0", fontSize: 12.5, cursor: "pointer",
+                                            }}
+                                        >
+                                            <option value="user">User</option>
+                                            <option value="adminlocal">Admin Local</option>
+                                            <option value="analista">Analista</option>
+                                            <option value="superadmin">SuperAdmin</option>
+                                        </select>
+                                    ) : (
+                                        <span style={{
+                                            fontSize: 11, fontWeight: 700, padding: "3px 9px", borderRadius: 99,
+                                            background: "rgba(129,140,248,0.12)", color: "#a5b4fc",
+                                            border: "1px solid rgba(129,140,248,0.25)", textTransform: "uppercase",
+                                        }}>{u.role}</span>
+                                    )}
+                                </td>
+
+                                <td style={{ padding: "12px 14px", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+                                    <code style={{ fontSize: 11.5, color: "#c084fc", background: "rgba(192,132,252,0.08)", padding: "3px 7px", borderRadius: 3 }}>
+                                        {u.vivienda?.location_id || "GLOBAL"}
+                                    </code>
+                                </td>
+
+                                {role === "superadmin" && (
+                                    <td style={{ padding: "12px 14px", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+                                        <div style={{ display: "flex", gap: 8 }}>
+                                            <button
+                                                onClick={() => handleSaveRole(u._id)}
+                                                disabled={!isChanged}
+                                                title="Guardar cambio de rol"
+                                                style={{
+                                                    width: 30, height: 30, borderRadius: 3, border: "none",
+                                                    display: "flex", alignItems: "center", justifyContent: "center",
+                                                    cursor: isChanged ? "pointer" : "not-allowed",
+                                                    background: isChanged ? "rgba(34,197,94,0.15)" : "rgba(255,255,255,0.04)",
+                                                    color: isChanged ? "#4ade80" : "#475569",
+                                                    transition: "all 0.15s",
+                                                }}
+                                            >
+                                                <FaSave size={13} />
+                                            </button>
+                                            <button
+                                                onClick={() => handleDeleteUser(u._id, u.nombre)}
+                                                title="Eliminar usuario"
+                                                style={{
+                                                    width: 30, height: 30, borderRadius: 3, border: "none",
+                                                    display: "flex", alignItems: "center", justifyContent: "center",
+                                                    cursor: "pointer", background: "rgba(239,68,68,0.1)", color: "#ef4444",
+                                                    transition: "all 0.15s",
+                                                }}
+                                                onMouseEnter={e => e.currentTarget.style.background = "rgba(239,68,68,0.2)"}
+                                                onMouseLeave={e => e.currentTarget.style.background = "rgba(239,68,68,0.1)"}
+                                            >
+                                                <FaTrashAlt size={12} />
+                                            </button>
+                                        </div>
+                                    </td>
+                                )}
+                            </tr>
+                        );
+                    })}
+                </tbody>
+            </table>
+        </div>
     );
 
-    if (loading) return <div className="loading-screen">Cargando reporte de red...</div>;
+    if (loading) {
+        return (
+            <div style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", color: "#475569" }}>
+                Cargando reporte de red...
+            </div>
+        );
+    }
 
-    return (
-        <div className="reportes-container">
-            <header className="reportes-header">
-                <div>
-                    <h2> <TbReportSearch /> Monitoreo de Usuarios</h2>
-                    <p>Acceso de Gestión para: <strong>{currentUser.nombre}</strong></p>
+    const secciones = [
+        { lista: analistas, titulo: "Equipo de Analistas", icono: <FaChartBar />, color: SECTION_COLORS.blue },
+        { lista: adminLocales, titulo: "Administradores Locales", icono: <FaBuilding />, color: SECTION_COLORS.orange },
+        { lista: residentesComplejo, titulo: "Residentes en Complejos", icono: <FaUsers />, color: SECTION_COLORS.purple },
+        { lista: viviendasIndependientes, titulo: "Viviendas Independientes", icono: <GoHome />, color: SECTION_COLORS.green },
+    ];
+
+   return (
+    <div style={{ padding: "0 0 24px", fontFamily: "'Inter', -apple-system, sans-serif" }}>
+
+            {/* Header estilo hero banner */}
+            <div style={{
+                position: "relative", borderRadius: 3, overflow: "hidden",
+                marginBottom: 20, padding: "22px 32px",
+                display: "flex", alignItems: "center", justifyContent: "space-between",
+                gap: 20, background: "#1b1d2b",
+                border: "1px solid rgba(255, 255, 255, 0)",
+            }}>
+                <div style={{
+                    position: "absolute", inset: 0, pointerEvents: "none",
+                    background: "radial-gradient(ellipse at 15% 50%, rgba(8, 145, 155, 0.66)",
+                }} />
+                <div style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: 14 }}>
+                    <div style={{
+                        width: 52, height: 52, borderRadius: "50%",
+                        background: "rgba(21, 21, 22, 0.64)", border: "1px solid rgba(129, 141, 248, 0)",
+                        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                    }}>
+                        <TbReportSearch size={29} color="#ffffff" />
+                    </div>
+                    <div>
+                        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#f1f5f9" }}>Monitoreo de Usuarios</h2>
+                        <p style={{ margin: "3px 0 0", fontSize: 13, color: "#afb3b9" }}>
+                            Acceso de Gestión para: <strong style={{ color: "#dfdfe4" }}>{currentUser.nombre}</strong>
+                        </p>
+                    </div>
                 </div>
+
                 {role === "superadmin" && (
-                    <button className="btn-add-staff" onClick={() => setIsModalOpen(true)}>
-                        <FaUserPlus /> Registrar Staff
+                    <button
+                        onClick={() => setIsModalOpen(true)}
+                        style={{
+                            position: "relative", zIndex: 1,
+                            display: "flex", alignItems: "center", gap: 8,
+                            padding: "11px 18px", borderRadius: 3, border: "none",
+                            background: "#9e00fa",
+                            color: "#ffffff", fontSize: 12, fontWeight: 800, cursor: "pointer",
+                            transition: "all 0.2s",
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.filter = "brightness(1.1)"}
+                        onMouseLeave={e => e.currentTarget.style.filter = "none"}
+                    >
+                        <FaUserPlus size={13} /> Registrar Staff
                     </button>
                 )}
-            </header>
+            </div>
 
-            <div className="table-card">
-                {analistas.length > 0 && (
-                    <div className="report-section">
-                        <h4 className="section-title title-blue"> <FaChartBar /> Equipo de Analistas ({analistas.length})</h4>
-                        {renderUserTable(analistas)}
+            {/* Secciones */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                {secciones.filter(s => s.lista.length > 0).map(s => (
+                    <div key={s.titulo} style={{
+                        background: "#1b1d2b", borderRadius: 3,
+                        border: "1px solid rgba(255, 255, 255, 0)", padding: "18px 20px",
+                    }}>
+                        <h4 style={{
+                            margin: "0 0 14px", fontSize: 13, fontWeight: 700,
+                            color: s.color, display: "flex", alignItems: "center", gap: 8,
+                        }}>
+                            {s.icono} {s.titulo} <span style={{ color: "#475569", fontWeight: 500 }}>({s.lista.length})</span>
+                        </h4>
+                        {renderUserTable(s.lista)}
                     </div>
-                )}
+                ))}
 
-                {adminLocales.length > 0 && (
-                    <div className="report-section">
-                        <h4 className="section-title title-orange"> <FaBuilding /> Administradores Locales ({adminLocales.length})</h4>
-                        {renderUserTable(adminLocales)}
-                    </div>
-                )}
-
-                {residentesComplejo.length > 0 && (
-                    <div className="report-section">
-                        <h4 className="section-title title-purple"> <FaUsers /> Residentes en Complejos ({residentesComplejo.length})</h4>
-                        {renderUserTable(residentesComplejo)}
-                    </div>
-                )}
-
-                {viviendasIndependientes.length > 0 && (
-                    <div className="report-section">
-                        <h4 className="section-title title-green"> <GoHome /> Viviendas Independientes ({viviendasIndependientes.length})</h4>
-                        {renderUserTable(viviendasIndependientes)}
+                {secciones.every(s => s.lista.length === 0) && (
+                    <div style={{
+                        background: "#1b1d2b", borderRadius: 3, border: "1px solid rgba(255,255,255,0.06)",
+                        padding: "40px 20px", textAlign: "center", color: "#475569", fontSize: 13,
+                    }}>
+                        No hay usuarios registrados aún.
                     </div>
                 )}
             </div>

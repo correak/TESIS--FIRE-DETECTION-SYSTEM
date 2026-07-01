@@ -1,0 +1,565 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+.perfil-container,
+.perfil-container input,
+.perfil-container select,
+.perfil-container button,
+.perfil-container label {
+    font-family: 'Inter', sans-serif;
+}
+
+.perfil-container {
+    padding: 32px 24px;
+    display: flex;
+    justify-content: center;
+    background-color: #0d0f1a;
+    min-height: calc(100vh - 80px);
+}
+
+.perfil-card {
+    width: 100%;
+    max-width: 100%;
+    background: transparent;
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.perfil-header {
+    text-align: left;
+    margin-bottom: 28px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid rgba(147, 51, 234, 0.2);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.perfil-header h2 {
+    font-size: 20px;
+    font-weight: 700;
+    color: #ffffff;
+    margin: 0;
+    letter-spacing: -0.3px;
+}
+
+.perfil-avatar-large {
+    width: 42px;
+    height: 42px;
+    background: linear-gradient(135deg, #9333ea22, #9333ea44);
+    color: #9333ea;
+    font-size: 18px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    border: 1px solid rgba(147, 51, 234, 0.4);
+    box-shadow: 0 0 12px rgba(147, 51, 234, 0.15);
+    flex-shrink: 0;
+}
+
+.badge-role {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(147, 51, 234, 0.1);
+    color: #b855f7;
+    padding: 3px 10px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    border: 1px solid rgba(147, 51, 234, 0.3);
+    font-family: 'Inter', sans-serif;
+}
+
+.personal-section,
+.location-section {
+    margin: 0 0 16px 0;
+    padding: 20px 22px;
+    background-color: #0f1120;
+    border: 1px solid rgba(147, 51, 234, 0.25);
+    border-radius: 10px;
+    overflow: hidden;
+    transition: border-color 0.2s;
+}
+
+.personal-section::before,
+.location-section::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 3px;
+    height: 100%;
+    background: linear-gradient(180deg, #9333ea, transparent);
+    border-radius: 10px 0 0 10px;
+}
+
+
+.personal-section h3,
+.location-section h3 {
+    font-size: 13px;
+    font-weight: 600;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 18px;
+    padding-bottom: 12px;
+    font-family: 'Inter', sans-serif;
+}
+
+.personal-section h3 svg,
+.location-section h3 svg {
+    color: #9333ea;
+    font-size: 14px;
+}
+
+.input-row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-bottom: 14px;
+}
+
+@media (min-width: 650px) {
+    .input-row {
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+    }
+}
+
+.input-field1 {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    position: relative;
+}
+
+.input-field1.full-width {
+    grid-column: 1 / -1;
+}
+
+.input-field1 label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #a5acbb;
+    font-family: 'Inter', sans-serif;
+}
+
+.input-field1 input,
+.perfil-select {
+    padding: 10px 14px;
+    border: 1px solid rgba(100, 88, 112, 0.25);
+    border-radius: 8px;
+    font-size: 12px;
+    font-family: 'Inter', sans-serif;
+    width: 100%;
+    box-sizing: border-box;
+    background: #080a12;
+    color: #9ea0a9;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    outline: none;
+}
+
+
+
+.input-field1 input:focus,
+.perfil-select:focus {
+    border-color: #9333ea;
+    background: #131b25;
+    color: #ffffff;
+}
+
+.password-input-perfil:focus {
+    border-color: #9333ea;
+    box-shadow: 0 0 0 3px rgba(147, 51, 234, 0.1);
+    background: #0e1020;
+    color: #ffffff;
+}
+
+.input-field1 input:disabled {
+    color: #4b5563;
+    cursor: default;
+    border-color: rgba(147, 51, 234, 0.1);
+}
+
+.input-field1 input::placeholder {
+    color: #374151;
+}
+
+/* PASSWORD */
+.password-wrapper {
+    position: relative;
+    width: 100%;
+}
+
+.password-input-perfil {
+    width: 100%;
+    border: 1px solid #9333ea40;
+    border-radius: 8px;
+    font-size: 14px;
+    font-family: 'Inter', sans-serif;
+    background: #080a12;
+    color: #ffffff;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    outline: none;
+}
+
+.password-input-perfil:focus {
+    border-color: #9333ea;
+    box-shadow: 0 0 0 3px rgba(147, 51, 234, 0.1);
+}
+
+.password-input-perfil:disabled {
+    color: #4b5563;
+    border-color: rgba(147, 51, 234, 0.1);
+}
+
+.password-input-perfil::placeholder {
+    color: #374151;
+}
+
+.password-toggle-perfil {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: #4b6080;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    padding: 0;
+    transition: color 0.15s;
+}
+
+.password-toggle-perfil:hover {
+    color: #b855f7;
+}
+
+.password-info-label {
+    font-size: 11px;
+    color: #7184a3;
+    margin-top: 6px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-style: italic;
+    font-family: 'Inter', sans-serif;
+}
+
+.password-info-label svg {
+    font-size: 9px;
+    color: #9333ea;
+}
+
+.perfil-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 20px;
+    padding-top: 20px;
+
+}
+
+.edit-group {
+    display: flex;
+    border-radius: 8px;
+    gap: 8px;
+    overflow: visible;
+    border: none;
+
+}
+
+.edit-group button {
+    flex: 1;
+    border-radius: 8px;
+    border: none;
+    padding: 11px 16px;
+    font-family: 'Inter', sans-serif;
+    white-space: nowrap;
+}
+
+.btn-edit,
+.btn-save,
+.btn-cancel,
+.btn-delete {
+    padding: 11px 20px;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font-family: 'Inter', sans-serif;
+    transition: all 0.15s;
+}
+
+@media (max-width: 649px) {
+    .perfil-container {
+        padding: 20px 16px;
+    }
+
+    .perfil-header h2 {
+        font-size: 16px;
+    }
+
+    .personal-section,
+    .location-section {
+        padding: 16px 14px;
+    }
+
+    .input-row {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+
+    .perfil-actions {
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 20px;
+    }
+
+    .edit-group {
+        width: 100%;
+        flex-direction: row;
+        gap: 8px;
+    }
+
+    .edit-group button {
+        flex: 1;
+        padding: 10px 8px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+
+    .btn-edit {
+        width: 100%;
+        padding: 11px;
+        font-size: 13px;
+    }
+
+    .btn-delete {
+        width: 100%;
+        padding: 10px;
+        font-size: 12px;
+        justify-content: center;
+        border-color: rgba(248, 113, 113, 0.2);
+        color: #f87171cc;
+    }
+}
+
+
+@media (min-width: 650px) {
+    .perfil-actions {
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .edit-group {
+        width: auto;
+        gap: 8px;
+        margin-left: auto;
+    }
+
+    .btn-edit {
+        width: auto;
+        padding: 11px 28px;
+        margin-left: auto;
+    }
+
+    .btn-save {
+        padding: 11px 20px;
+    }
+
+    .btn-cancel {
+        padding: 11px 20px;
+    }
+
+    .btn-delete {
+        width: auto;
+        padding: 11px 20px;
+        margin-left: 0;
+        margin-right: auto;
+    }
+}
+
+.btn-edit {
+    background: #9333ea;
+    color: white;
+    border-radius: 8px;
+    border: none;
+    box-shadow: 0 0 16px rgba(147, 51, 234, 0.3);
+}
+
+.btn-edit:hover {
+    background: #7e22ce;
+    box-shadow: 0 0 20px rgba(147, 51, 234, 0.5);
+}
+
+.btn-save {
+    background: #494c66;
+    color: white;
+}
+
+.btn-save:hover {
+    background: #7e22ce;
+}
+
+.btn-cancel {
+    background: #494c66;
+    color: #ffffff;
+    border-left: 1px solid rgba(147, 51, 234, 0.2) !important;
+}
+
+.btn-cancel:hover {
+    background: #fdfdfd;
+    color: #444c5c;
+}
+
+.btn-delete {
+    background: transparent;
+    color: #f87171;
+    border: 1px solid rgba(248, 113, 113, 0.25);
+    border-radius: 8px;
+    font-size: 13px;
+}
+
+.btn-delete:hover {
+    background: rgba(248, 113, 113, 0.08);
+    border-color: #f87171;
+}
+
+.input-readonly {
+    background-color: #060810 !important;
+    border-style: dashed !important;
+    border-color: rgba(147, 51, 234, 0.1) !important;
+    color: #374151 !important;
+}
+
+.input-highlight {
+    border-color: #9333ea !important;
+    box-shadow: 0 0 0 3px rgba(147, 51, 234, 0.1) !important;
+}
+
+.custom-combobox-container {
+    position: relative;
+    width: 100%;
+}
+
+.combobox-display {
+    padding: 10px 14px;
+    background: #080a12;
+    border: 1px solid rgba(147, 51, 234, 0.25);
+    border-radius: 8px;
+    font-size: 12px;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.combobox-display.active {
+    border-color: #9333ea;
+    box-shadow: 0 0 0 3px rgba(147, 51, 234, 0.1);
+}
+
+.combobox-display.disabled-combo {
+    color: #4b5563;
+    cursor: default;
+    border-color: rgba(147, 51, 234, 0.1);
+}
+
+.select-arrow {
+    font-size: 11px;
+    color: #9333ea;
+    transition: transform 0.2s;
+}
+
+.select-arrow.rotate {
+    transform: rotate(180deg);
+}
+
+.combobox-dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    background: #0f1120;
+    border: 1px solid rgba(147, 51, 234, 0.35);
+    border-radius: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 4px;
+    z-index: 100;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+
+.combobox-dropdown li {
+    padding: 9px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #9ca3af;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.combobox-dropdown li:hover {
+    background: rgba(147, 51, 234, 0.1);
+    color: #ffffff;
+}
+
+.combobox-dropdown li.active {
+    background: rgba(147, 51, 234, 0.2);
+    color: #b855f7;
+    font-weight: 600;
+}
+
+.loading-screen {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    background: #0d0f1a;
+    color: #4b5563;
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+}
+
+.password-wrapper {
+    position: relative;
+    width: 100%;
+    display: flex;
+    align-items: center;
+}
+
+.password-icon-left {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #9333ea;
+    font-size: 15px;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    z-index: 1;
+}
+
+.password-input-perfil {
+    border-radius: 8px;
+    background: #080a12;
+    color: #ffffff;
+    font-size: 14px;
+    width: 100%;
+    box-sizing: border-box;
+}

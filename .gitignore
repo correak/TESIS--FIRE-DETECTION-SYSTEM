@@ -20,4 +20,5 @@ env/
 
 # Sistema
 .DS_Store
-Thumbs.db
+Thumbs.dbvideos_validacion/
+validation/

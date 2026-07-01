@@ -1,0 +1,292 @@
+.mas-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.75);
+    backdrop-filter: blur(6px);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 2000;
+    animation: fadeIn 0.2s ease;
+    padding: 1rem;
+}
+
+.mas-modal {
+    background: #0d0f1a;
+    border: 1px solid #1e293b;
+    border-radius: 16px;
+    width: 100%;
+    max-width: 780px;
+    animation: slideUp 0.3s ease;
+    overflow: hidden;
+}
+
+.mas-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 1.75rem 2rem 0;
+}
+
+.mas-btn-ubicacion {
+    width: 100%;
+    padding: 0.55rem 0.85rem;
+    background: rgba(167, 139, 250, 0.1);
+    border: 1px solid #a78bfa44;
+    border-radius: 8px;
+    color: #a78bfa;
+    font-size: 0.82rem;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.2s;
+}
+
+.mas-btn-ubicacion:hover {
+    background: rgba(167, 139, 250, 0.2);
+}
+
+.mas-titulo {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #f1f5f9;
+    margin: 0 0 0.75rem;
+}
+
+.mas-divider {
+    height: 1px;
+    background: #1e293b;
+    margin-bottom: 0.75rem;
+    width: 100%;
+}
+
+.mas-subtitulo {
+    font-size: 0.85rem;
+    color: #64748b;
+    margin: 0;
+}
+
+.mas-close {
+    background: transparent;
+    border: none;
+    color: #818cf8;
+    font-size: 1.1rem;
+    cursor: pointer;
+    transition: color 0.2s;
+    padding: 0.25rem;
+    flex-shrink: 0;
+}
+
+.mas-close:hover {
+    color: #f87171;
+}
+
+.mas-form {
+    padding: 1.5rem 2rem 2rem;
+}
+
+.mas-dos-columnas {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2rem;
+    margin-bottom: 1.5rem;
+}
+
+.mas-columna {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+.mas-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.mas-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #94a3b8;
+}
+
+.mas-label-icon {
+    color: #818cf8;
+    display: flex;
+    align-items: center;
+}
+
+.mas-input,
+.mas-select {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    color: #e2e8f0;
+    outline: none;
+    transition: border-color 0.2s;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.mas-input::placeholder {
+    color: #475569;
+}
+
+.mas-input:focus,
+.mas-select:focus {
+    border-color: #818cf8;
+    box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.15);
+}
+
+.mas-select {
+    cursor: pointer;
+}
+
+.mas-select option {
+    background: #1e293b;
+}
+
+/* ── Card conexión ── */
+.mas-conexion-card {
+    background: rgba(30, 41, 59, 0.4);
+    border: 1px solid #334155;
+    border-radius: 12px;
+    overflow: hidden;
+    height: 100%;
+}
+
+.mas-conexion-header {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.85rem 1rem;
+    background: rgba(129, 140, 248, 0.08);
+    border-bottom: 1px solid #334155;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #818cf8;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.mas-conexion-body {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem;
+    gap: 1rem;
+}
+
+.mas-conexion-campos {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    flex: 1;
+}
+
+.mas-label-small {
+    font-size: 0.75rem;
+    color: #64748b;
+    font-weight: 600;
+    margin-bottom: 0.3rem;
+    display: block;
+}
+
+.mas-input-small {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8rem;
+    color: #94a3b8;
+    outline: none;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+/* ── Ring de señal ── */
+.mas-signal-ring {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.mas-signal-pct {
+    position: absolute;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #818cf8;
+    right: -28px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+/* ── Footer ── */
+.mas-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    padding-top: 1rem;
+    border-top: 1px solid #1e293b;
+}
+
+.mas-btn-cancelar {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    color: #94a3b8;
+    padding: 0.7rem 1.25rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.mas-btn-cancelar:hover {
+    background: #273448;
+    color: #f1f5f9;
+}
+
+.mas-btn-guardar {
+    background: #7c3aed;
+    border: none;
+    border-radius: 10px;
+    color: white;
+    padding: 0.7rem 1.25rem;
+    font-size: 0.875rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.mas-btn-guardar:hover {
+    background: #6d28d9;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes slideUp {
+    from {
+        transform: translateY(20px);
+        opacity: 0;
+    }
+
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}

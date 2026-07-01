@@ -113,4 +113,96 @@ async def enviar_alerta_telegram(sensor, valor):
         await client.post(url, json=payload)
 
 
+
+
+#### guardar frames
+
+
+import asyncio
+import base64
+import os
+from motor.motor_asyncio import AsyncIOMotorClient
+
+MONGO_URL = "mongodb://localhost:27017/"
+DB_NAME   = "fire_ai_database"
+
+async def exportar():
+    client = AsyncIOMotorClient(MONGO_URL)
+    db     = client[DB_NAME]
+
+    os.makedirs("frames_exportados/zona_gris",      exist_ok=True)  # conf 0.4–0.75
+    os.makedirs("frames_exportados/fuego_real",     exist_ok=True)  # conf > 0.75
+    os.makedirs("frames_exportados/sin_deteccion",  exist_ok=True)  # conf < 0.4
+
+    cursor = db.detecciones_camara.find(
+        {"frame_b64": {"$ne": None}},
+        sort=[("timestamp", -1)],
+        limit=500
+    )
+
+    total = 0
+    async for doc in cursor:
+        frame_bytes = base64.b64decode(doc["frame_b64"])
+        ts          = doc["timestamp"].strftime("%Y%m%d_%H%M%S")
+        conf        = doc.get("confianza_max", 0)
+        filename    = f"{ts}_{str(doc['_id'])}_conf{conf}.jpg"
+
+        if conf >= 0.75:
+            carpeta = "fuego_real"
+        elif conf >= 0.4:
+            carpeta = "zona_gris"
+        else:
+            carpeta = "sin_deteccion"
+
+        with open(f"frames_exportados/{carpeta}/{filename}", "wb") as f:
+            f.write(frame_bytes)
+        total += 1
+
+    print(f"\nExportados: {total} frames")
+    print(f"  fuego_real/     → etiquetar como fuego o humo real")
+    print(f"  zona_gris/      → etiquetar — aquí están los falsos positivos")
+    print(f"  sin_deteccion/  → ejemplos negativos (sin fuego)")
+    print(f"\nCarpeta: frames_exportados/")
+
+asyncio.run(exportar())
+
+
+*********************************************************
+
+
+
+
+
 PYTHONPATH=. python app/sensor/simulator_sensor.py
+
+
+//con simulador
+
+uvicorn app.main:app --reload --ws websockets
+
+//con sensores reales
+
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+python app/sensor/simulator_sensor.py
+
+///
+
+ uvicorn app.main:app --reload --ws websockets --host 0.0.0.0 --port 8000
+
+//// correr validacion del Sistema
+python validation_system.py
+
+
+Sistema propuesto:
+┌─────────────────────────────────────────┐
+│  Módulo 1: Detección (YOLO + WBF)       │
+│  Módulo 2: Análisis de riesgo           │
+│            ├── Score multimodal         │
+│            ├── Modelo físico t²         │
+│            └── Clasificación de fase    │
+│  Módulo 3: Predicción temporal          │
+│            ├── Proyección curva t²      │
+│            ├── Tiempo al flashover      │
+│            └── Alerta anticipada        │
+└─────────────────────────────────────────┘

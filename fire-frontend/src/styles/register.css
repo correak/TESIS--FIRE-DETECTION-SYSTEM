@@ -1,10 +1,10 @@
-
 .login-page-wrapper1 {
-  background: #f0f2f5; 
+  background: #15161e;
+  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: 'Arial', -apple-system, sans-serif;
+  font-family: -apple-system, "Inter", sans-serif;
   padding: 2%;
 }
 
@@ -16,35 +16,26 @@
   padding: 1% 5%;
 }
 
-.icon-useer {
-  position: relative;
-  left: 15px;
-  right: auto;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #fe4b01;
-  font-size: 14px;
-}
-
-
 .modern-register-card {
-  background: rgb(224, 224, 224);
+  background: #1b1d2b;
   width: 100%;
   max-width: 600px;
   padding: 50px;
-  border-radius: 24px;
-  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.05), 0 5px 15px rgba(0, 0, 0, 0.03);
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.35), 0 5px 15px rgba(0, 0, 0, 0.2);
   position: relative;
   overflow: hidden;
 }
 
+/* ── Branding / título ── */
 .register-branding {
   text-align: center;
-  margin-bottom: 40px;
+  margin-bottom: 32px;
 }
 
 .brand-circle {
-  background: linear-gradient(135deg, #fe4b01 0%, #ff781e 100%);
+  background: linear-gradient(135deg, #818cf8 0%, #a78bfa 100%);
   width: 60px;
   height: 60px;
   border-radius: 18px;
@@ -53,37 +44,58 @@
   justify-content: center;
   margin: 0 auto 15px;
   color: white;
-  box-shadow: 0 8px 20px rgba(254, 75, 1, 0.3);
+  box-shadow: 0 8px 20px rgba(129, 140, 248, 0.3);
   transform: rotate(-5deg);
 }
 
 .register-branding h2 {
   font-size: 26px;
   font-weight: 800;
-  color: #5667ff;;
+  color: #f1f5f9;
   margin: 0;
   letter-spacing: -0.5px;
-  font-family: 'Roboto', -apple-system, sans-serif;
 }
 
-.register-branding p {
-  color: #666;
-  font-size: 14px;
-  margin-top: 8px;
+.register-welcome-sub {
+  color: #94a3b8;
+  font-size: 13.5px;
+  margin-top: 10px;
+  line-height: 1.5;
+  max-width: 380px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.register-welcome-sub strong {
+  color: #c4cbfd;
+  font-weight: 700;
+}
+
+/* ── Form general ── */
+.modern-form {
+  display: flex;
+  flex-direction: column;
 }
 
 .form-section-header {
-  margin: 30px 0 15px;
+  margin: 28px 0 14px;
   display: flex;
   align-items: center;
 }
 
+.form-section-header:first-child {
+  margin-top: 0;
+}
+
 .form-section-header span {
-  font-size: 15px;
+  font-size: 12px;
   font-weight: 700;
-  color: #373434;
-  padding: 5px 12px;
-  border-radius: 30px;
+  color: #c084fc;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .form-grid {
@@ -100,9 +112,10 @@
   margin-bottom: 15px;
 }
 
+/* ── Inputs ── */
 .input-field {
   position: relative;
-  margin-bottom: 15px;
+  margin-bottom: 16px;
 }
 
 .field-icon {
@@ -110,39 +123,45 @@
   left: 16px;
   top: 50%;
   transform: translateY(-50%);
-  color: #fe4b01;
+  color: #818cf8;
   font-size: 15px;
   z-index: 2;
 }
 
-.input-field input, 
+.input-field input,
 .combobox-display {
   width: 100%;
-  padding: 14px 16px 14px 45px;
-  background: #f9fafb;
-  border: 1.5px solid #eceef2;
-  border-radius: 14px;
+  padding: 14px 16px;
+  background: #24283d;
+  border: 1.5px solid rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
   font-size: 14.5px;
-  color: #333;
+  color: #e2e8f0;
   transition: all 0.25s ease;
   box-sizing: border-box;
 }
 
 .input-field input::placeholder {
-  color: #9ca3af;
+  color: #475569;
 }
 
 .input-field input:focus,
 .combobox-display.active {
-  background: #fff;
-  border-color: #fe4b01;
+  background: #2a2f47;
+  border-color: #818cf8;
   outline: none;
-  box-shadow: 0 0 0 4px rgba(254, 75, 1, 0.1);
+  box-shadow: 0 0 0 4px rgba(129, 140, 248, 0.12);
 }
 
+.input-field.highlight input {
+  border-color: rgba(192, 132, 252, 0.4);
+  background: rgba(192, 132, 252, 0.06);
+}
+
+/* ── Combobox ── */
 .custom-combobox-container {
   position: relative;
-  margin-bottom: 15px;
+  margin-bottom: 16px;
 }
 
 .combobox-display {
@@ -150,6 +169,7 @@
   display: flex;
   align-items: center;
   user-select: none;
+  color: #e2e8f0;
 }
 
 .selected-text {
@@ -158,7 +178,7 @@
 
 .select-arrow {
   font-size: 12px;
-  color: #fe4b01;
+  color: #818cf8;
   transition: transform 0.3s ease;
 }
 
@@ -171,10 +191,10 @@
   top: calc(100% + 8px);
   left: 0;
   width: 100%;
-  background: white;
-  border-radius: 14px;
-  box-shadow: 0 10px 25px rgba(0,0,0,0.1);
-  border: 1px solid #eceef2;
+  background: #1f2235;
+  border-radius: 3px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   z-index: 100;
   padding: 8px 0;
   list-style: none;
@@ -183,32 +203,115 @@
 }
 
 .combobox-dropdown li {
-  padding: 12px 20px 12px 45px;
+  padding: 12px 20px;
   font-size: 14px;
-  color: #4b5563;
+  color: #94a3b8;
   cursor: pointer;
   transition: 0.2s;
 }
 
 .combobox-dropdown li:hover {
-  background: #fff0e9;
-  color: #fe4b01;
+  background: rgba(129, 140, 248, 0.1);
+  color: #c4cbfd;
 }
 
 .combobox-dropdown li.active {
-  background: #fe4b01;
-  color: white;
+  background: #818cf8;
+  color: #15161e;
+  font-weight: 600;
 }
 
+/* ── Ubicación GPS ── */
+.ubicacion-gps-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.ubicacion-gps-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background: rgba(129, 140, 248, 0.1);
+  border: 1.5px dashed rgba(129, 140, 248, 0.4);
+  border-radius: 3px;
+  color: #a5b4fc;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.ubicacion-gps-btn:hover {
+  background: rgba(129, 140, 248, 0.18);
+  border-color: #818cf8;
+}
+
+.ubicacion-gps-ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #4ade80;
+}
+
+.ubicacion-gps-error {
+  font-size: 12px;
+  color: #ef4444;
+}
+
+/* ── Checkbox de términos ── */
+.terminos-check-row {
+  margin: 10px 0 5px;
+}
+
+.terminos-check-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  color: #94a3b8;
+  cursor: pointer;
+  line-height: 1.5;
+}
+
+.terminos-check-label input[type="checkbox"] {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  accent-color: #818cf8;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.terminos-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #c084fc;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.terminos-link-btn:hover {
+  color: #d8b4fe;
+}
+
+/* ── Botón submit ── */
 .modern-submit-btn {
-  width: 50%;
+  width: 100%;
   padding: 16px;
   margin-top: 25px;
-  background: #373434; 
-  color: white;
+  background: linear-gradient(90deg, #818cf8, #a78bfa);
+  color: #15161e;
   border: none;
-  border-radius: 14px;
-  font-size: 16px;
+  border-radius: 3px;
+  font-size: 15px;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -218,27 +321,41 @@
   transition: all 0.3s ease;
 }
 
-.modern-submit-btn:hover {
-  background: linear-gradient(90deg, #5667ff, #a351ff);
+.modern-submit-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
   transform: translateY(-2px);
-  box-shadow: 0 10px 20px rgba(47, 1, 254, 0.25);
+  box-shadow: 0 10px 20px rgba(129, 140, 248, 0.3);
 }
 
+.modern-submit-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+  box-shadow: none;
+}
+
+.button_sumint_n {
+  justify-items: center;
+  align-items: center;
+}
+
+/* ── Footer ── */
 .modern-register-footer {
   text-align: center;
   margin-top: 30px;
-  border-top: 1px solid #eceef2;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
   padding-top: 25px;
 }
 
 .modern-register-footer p {
   font-size: 14px;
-  color: #6b7280;
+  color: #6b7786;
   margin-bottom: 8px;
 }
 
 .login-accent-link {
-  color: #fe4b01;
+  color: #c084fc;
   font-weight: 700;
   text-decoration: none;
   font-size: 14px;
@@ -249,9 +366,127 @@
   text-decoration: underline;
 }
 
-.button_sumint_n{
-  justify-items: center;
+/* ── Modal de Términos ── */
+.terminos-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  display: flex;
   align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 20px;
+}
+
+.terminos-modal {
+  background: #1b1d2b;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  max-width: 640px;
+  width: 100%;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+
+.terminos-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 24px;
+}
+
+.terminos-header-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.terminos-icono {
+  font-size: 26px;
+  color: #818cf8;
+  flex-shrink: 0;
+}
+
+.terminos-titulo {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.terminos-subtitulo {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #6b7786;
+}
+
+.terminos-close {
+  background: rgba(255, 255, 255, 0.05);
+  border: none;
+  color: #94a3b8;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: 0.2s;
+  flex-shrink: 0;
+}
+
+.terminos-close:hover {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+}
+
+.terminos-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.terminos-contenido {
+  padding: 20px 24px;
+  overflow-y: auto;
+}
+
+.terminos-seccion {
+  margin-bottom: 18px;
+}
+
+.terminos-seccion h4 {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #c084fc;
+}
+
+.terminos-seccion p,
+.terminos-seccion li {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #94a3b8;
+}
+
+.terminos-seccion ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.terminos-seccion strong {
+  color: #cbd5e1;
+}
+
+.terminos-version {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  text-align: center;
+  font-size: 11px;
+  color: #475569;
 }
 
 @keyframes slideDown {
@@ -259,21 +494,27 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* ── Responsive ── */
 @media (max-width: 480px) {
   .modern-register-card {
     padding: 25px 20px;
     border-radius: 0;
   }
 
+  .form-grid,
   .form-grid-70-30 {
-    grid-template-columns: 1fr; 
+    grid-template-columns: 1fr;
   }
 
   .modern-submit-btn {
-    width: 100%; 
+    width: 100%;
   }
 
   .register-branding h2 {
     font-size: 22px;
+  }
+
+  .terminos-modal {
+    max-height: 90vh;
   }
 }

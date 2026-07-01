@@ -45,5 +45,10 @@ export const getUser = () => {
   return user ? JSON.parse(user) : null;
 };
 
+export const setLocationId = (locationId) => {
+    localStorage.setItem("location_id", locationId || "");
+};
 
-
+export const getLocationId = () => {
+    return localStorage.getItem("location_id");
+};

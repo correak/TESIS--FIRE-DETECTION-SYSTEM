@@ -4,7 +4,7 @@ from passlib.context import CryptContext
 
 SECRET_KEY = "secreta-super-secreta-para-firmar-tokens"  
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 1440 
+ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 30 
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -27,7 +27,7 @@ def decode_access_token(token: str):
     
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        return payload # retorna el diccionario con 'sub' (email) y 'role'
+        return payload # retorna el diccionario con 'sub' email y 'role'
     except JWTError:
         # validamos si el token fue manipuladodo o si expiró
         return None
