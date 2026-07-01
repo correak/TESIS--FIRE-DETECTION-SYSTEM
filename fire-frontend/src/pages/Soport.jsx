@@ -233,7 +233,7 @@ export default function Soporte() {
 
     const fetchTickets = async () => {
         try {
-            const res = await fetch("/soporte/tickets", {
+            const res = await fetch(`${import.meta.env.VITE_API_URL}/soporte/tickets`, {
                 headers: { Authorization: `Bearer ${token}` },
             });
             const data = await res.json();
@@ -245,7 +245,7 @@ export default function Soporte() {
         e.preventDefault();
         setEnviando(true);
         try {
-            const res = await fetch("/soporte/ticket", {
+            const res = await fetch(`${import.meta.env.VITE_API_URL}/soporte/ticket`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
                 body: JSON.stringify(form),

@@ -142,20 +142,20 @@ function SensorSuperAdmin({ token }) {
             try {
                 setCargando(true);
 
-                const liveRes = await fetch("/monitoreo/monitor/live", {
+                const liveRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, {
                     headers: { Authorization: `Bearer ${token}` },
                 });
                 const live = await liveRes.json();
                 setLiveData(live);
                 if (live.length > 0 && !graficaLoc) setGraficaLoc(live[0].location_id);
 
-                const dispRes = await fetch("/device_iot/", {
+                const dispRes = await fetch(`${import.meta.env.VITE_API_URL}/device_iot/`, {
                     headers: { Authorization: `Bearer ${token}` },
                 });
                 const disps = await dispRes.json();
                 setDispositivos(Array.isArray(disps) ? disps : []);
 
-                const histEventosRes = await fetch("/monitoreo/historial/tabla", {
+                const histEventosRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial/tabla`, {
                     headers: { Authorization: `Bearer ${token}` },
                 });
                 const histEventos = await histEventosRes.json();
@@ -727,7 +727,7 @@ function SensorAdminLocal({ token }) {
             try {
                 setCargando(true);
 
-                const liveRes = await fetch("/monitoreo/monitor/live", {
+                const liveRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, {
                     headers: { Authorization: `Bearer ${token}` },
                 });
                 const live = await liveRes.json();
@@ -1112,7 +1112,7 @@ export default function Sensor() {
         }
         (async () => {
             try {
-                const histRes = await fetch("/monitoreo/historial", {
+                const histRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial`, {
                     headers: { Authorization: `Bearer ${token}` },
                 });
                 const histData = await histRes.json();

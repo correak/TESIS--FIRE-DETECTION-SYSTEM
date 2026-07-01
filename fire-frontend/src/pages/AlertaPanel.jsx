@@ -113,7 +113,7 @@ function AlertasResidente({ token }) {
 
   const fetchAlertas = async () => {
     try {
-      const res = await fetch("/alertas/historial?page=1&limit=20", {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/alertas/historial?page=1&limit=20`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();

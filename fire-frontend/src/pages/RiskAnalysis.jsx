@@ -190,9 +190,9 @@ function RiskSuperAdmin({ token }) {
             try {
                 setCargando(true);
                 const [liveRes, statsRes, histRes] = await Promise.all([
-                    fetch("/monitoreo/monitor/live", { headers: { Authorization: `Bearer ${token}` } }),
-                    fetch("/monitoreo/historial/analisis/stats", { headers: { Authorization: `Bearer ${token}` } }),
-                    fetch("/monitoreo/historial/analisis?limit=100", { headers: { Authorization: `Bearer ${token}` } }),
+                    fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, { headers: { Authorization: `Bearer ${token}` } }),
+                    fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial/analisis/stats`, { headers: { Authorization: `Bearer ${token}` } }),
+                    fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial/analisis?limit=100`, { headers: { Authorization: `Bearer ${token}` } }),
                 ]);
                 const live = await liveRes.json();
                 const st = await statsRes.json();
@@ -732,9 +732,9 @@ function RiskAdminLocal({ token }) {
             try {
                 setCargando(true);
                 const [liveRes, histRes, grafRes] = await Promise.all([
-                    fetch("/monitoreo/monitor/live", { headers: { Authorization: `Bearer ${token}` } }),
-                    fetch("/monitoreo/historial/analisis?limit=100", { headers: { Authorization: `Bearer ${token}` } }),
-                    fetch("/auth/dashboard/graficas", { headers: { Authorization: `Bearer ${token}` } }),
+                    fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, { headers: { Authorization: `Bearer ${token}` } }),
+                    fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial/analisis?limit=100`, { headers: { Authorization: `Bearer ${token}` } }),
+                    fetch(`${import.meta.env.VITE_API_URL}/auth/dashboard/graficas`, { headers: { Authorization: `Bearer ${token}` } }),
                 ]);
                 const live = await liveRes.json();
                 const hist = await histRes.json();

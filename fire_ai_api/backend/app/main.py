@@ -9,10 +9,12 @@ from app.alert.routes import router as alertas_router
 
 app = FastAPI()
 
-# configuracion de CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "https://tesis-fire-detection-system-ashen.vercel.app",
+    ],
     allow_credentials=True,
     allow_methods=["*"], 
     allow_headers=["*"], 

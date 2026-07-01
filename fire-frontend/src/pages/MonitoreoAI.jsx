@@ -701,7 +701,7 @@ function StreamPanel({ row, role, onClose }) {
                             autoPlay
                             loop
                             style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                            src={`http://localhost:8000/monitoreo/evidencia/video/stream/by-id/${row.video_id}?token=${localStorage.getItem("access_token")}`}
+                            src={`${import.meta.env.VITE_API_URL}/monitoreo/evidencia/video/stream/by-id/${row.video_id}?token=${localStorage.getItem("access_token")}`}
                         />
                     ) : puedeVer && row.frame_b64 ? (
                         <>
@@ -1637,7 +1637,7 @@ export default function MonitoreoAI() {
     useEffect(() => {
         if (!selected || !selected.isLocal || selected.status !== "online") return;
         const locationId = localStorage.getItem("location_id") || "test";
-        const ws = new WebSocket(`ws://localhost:8000/monitoreo/ws/${locationId}`);
+        const ws = new WebSocket(`${import.meta.env.VITE_WS_URL}/monitoreo/ws/${locationId}`);
         wsRef.current = ws;
         ws.onmessage = (event) => {
             const data = JSON.parse(event.data);

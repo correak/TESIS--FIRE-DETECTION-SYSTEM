@@ -160,7 +160,7 @@ export default function Mapa() {
         const cargar = async () => {
             try {
                 const token = localStorage.getItem("access_token");
-                const res = await fetch("/monitoreo/monitor/live", {
+                const res = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, {
                     headers: { Authorization: `Bearer ${token}` },
                 });
                 const data = await res.json();

@@ -64,7 +64,7 @@ export default function ModalAddSensor({ modo = "dispositivo", onCerrar, onSucce
         const fetchLocations = async () => {
             try {
                 const token = localStorage.getItem("access_token");
-                const res = await fetch("/monitoreo/monitor/live", {
+                const res = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, {
                     headers: { Authorization: `Bearer ${token}` },
                 });
                 if (!res.ok) return;  
@@ -122,7 +122,7 @@ export default function ModalAddSensor({ modo = "dispositivo", onCerrar, onSucce
 
             if (modo === "dispositivo") {
                
-                const res = await fetch("/device_iot/", {
+                const res = await fetch(`${import.meta.env.VITE_API_URL}/device_iot/`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
                     body: JSON.stringify(formDispositivo),
@@ -130,7 +130,7 @@ export default function ModalAddSensor({ modo = "dispositivo", onCerrar, onSucce
                 if (!res.ok) throw new Error("Error al registrar dispositivo");
             } else {
                 
-                const res = await fetch("/sensores/registrar", {
+                const res = await fetch(`${import.meta.env.VITE_API_URL}/sensores/registrar`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
                     body: JSON.stringify(formSensor),
