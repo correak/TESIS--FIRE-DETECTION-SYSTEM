@@ -2,23 +2,20 @@
 node_modules/
 dist/
 build/
-
 # Python
 __pycache__/
 *.pyc
 .venv/
 env/
-
 # Secrets
 .env
-
 # IA / archivos pesados
 *.h5
 *.pt
 *.pkl
 *.onnx
-
 # Sistema
 .DS_Store
-Thumbs.dbvideos_validacion/
+Thumbs.db
+videos_validacion/
 validation/
