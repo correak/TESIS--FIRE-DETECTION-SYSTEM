@@ -2,46 +2,80 @@ import os
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 from bson import ObjectId
+import asyncio
 
 load_dotenv()
-
-## base de datos no relacional local
 
 LOCAL_URI = os.getenv("MONGO_LOCAL", "mongodb://localhost:27017/")
 local_client = AsyncIOMotorClient(LOCAL_URI)
 local_db = local_client["fire_ai_database"]
 
-#sincronización con Atlas (nube)
 ATLAS_URI = os.getenv("MONGO_URI", "")
 atlas_client = AsyncIOMotorClient(ATLAS_URI) if ATLAS_URI else None
 atlas_db = atlas_client["fire_ai_database"] if atlas_client else None
 
-##por evaluar
-db = local_db
-users_collection = local_db["users"]
-sensors_collection = local_db["sensores"]
 
-# función para sincronizar datos a Atlas
+def _clean(document: dict) -> dict:
+    clean = {}
+    for k, v in document.items():
+        clean[k] = str(v) if isinstance(v, ObjectId) else v
+    return clean
+
 
 async def sync_to_atlas(collection_name: str, document: dict):
     if atlas_db is None:
         print(" Atlas no configurado")
         return
     try:
-        doc_id = document.get("_id")
-        doc = {}
-        for k, v in document.items():
-            if k == "_id":
-                continue
-            elif isinstance(v, ObjectId):
-                doc[k] = str(v)
-            else:
-                doc[k] = v
+        doc = _clean(document)
+        doc_id = doc.get("_id")
         await atlas_db[collection_name].update_one(
-            {"_id": doc_id},
-            {"$set": doc},
-            upsert=True
+            {"_id": doc_id}, {"$set": doc}, upsert=True
         )
         print(f" Sincronizado a Atlas: {collection_name}")
     except Exception as e:
         print(f" Error sincronizando a Atlas: {e}")
+
+
+class SyncedCollection:
+    def __init__(self, name, local_collection):
+        self._name = name
+        self._local = local_collection
+
+    def __getattr__(self, attr):
+        return getattr(self._local, attr)
+
+    async def insert_one(self, document, *args, **kwargs):
+        result = await self._local.insert_one(document, *args, **kwargs)
+        doc_copy = dict(document)
+        doc_copy["_id"] = result.inserted_id
+        asyncio.create_task(sync_to_atlas(self._name, doc_copy))
+        return result
+
+    async def insert_many(self, documents, *args, **kwargs):
+        result = await self._local.insert_many(documents, *args, **kwargs)
+        for doc, _id in zip(documents, result.inserted_ids):
+            doc_copy = dict(doc)
+            doc_copy["_id"] = _id
+            asyncio.create_task(sync_to_atlas(self._name, doc_copy))
+        return result
+
+    async def update_one(self, query, update, *args, **kwargs):
+        result = await self._local.update_one(query, update, *args, **kwargs)
+        updated = await self._local.find_one(query)
+        if updated:
+            asyncio.create_task(sync_to_atlas(self._name, updated))
+        return result
+
+
+class SyncedDatabase:
+    def __getattr__(self, name):
+        return SyncedCollection(name, local_db[name])
+
+    def __getitem__(self, name):
+        return SyncedCollection(name, local_db[name])
+
+
+db = SyncedDatabase()
+users_collection = db["users"]
+sensors_collection = db["sensores"]
