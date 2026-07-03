@@ -30,7 +30,7 @@ import { useNavigate } from "react-router-dom";
 import { GrNext } from "react-icons/gr";
 
 const token = localStorage.getItem("access_token");
-const role = localStorage.getItem("role") || "user";
+
 
 const NIVEL_COLOR = {
     CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#fbbf24",
@@ -228,6 +228,7 @@ function DonutChart({ data, total, label, colors }) {
 }
 
 export default function Dashboard() {
+    const role = localStorage.getItem("role") || "user";
     const [stats, setStats] = useState(null);
     const [residencias, setResidencias] = useState([]);
     const [alertas, setAlertas] = useState([]);
