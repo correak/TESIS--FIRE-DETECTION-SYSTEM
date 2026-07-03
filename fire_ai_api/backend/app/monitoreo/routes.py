@@ -60,17 +60,29 @@ async def detect_stream(
     camera_id:    str = Query(default=""),
     current_user: dict = Depends(get_current_user)
 ):
-    cap = cv2.VideoCapture(stream_url)
-    ret, frame = cap.read()
-    cap.release()
+    loop = asyncio.get_event_loop()
+
+    def leer_frame():
+        cap = cv2.VideoCapture(stream_url)
+        cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 3000)
+        cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, 3000)
+        ret, frame = cap.read()
+        cap.release()
+        return ret, frame
+
+    try:
+        ret, frame = await asyncio.wait_for(
+            loop.run_in_executor(None, leer_frame),
+            timeout=5.0
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Cámara no responde (timeout)")
 
     if not ret:
         raise HTTPException(status_code=400, detail="No se pudo leer el stream")
 
     _, buffer = cv2.imencode(".jpg", frame)
     frame_b64 = base64.b64encode(buffer).decode("utf-8")
-    
-    loop = asyncio.get_event_loop()
 
     if tipo_camara == "thermal":
         det_rgb     = []
