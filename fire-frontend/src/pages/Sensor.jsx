@@ -143,28 +143,28 @@ function SensorSuperAdmin({ token }) {
                 setCargando(true);
 
                 const liveRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, {
-                    headers: { Authorization: `Bearer ${token}` },
+                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 });
                 const live = await liveRes.json();
                 setLiveData(live);
                 if (live.length > 0 && !graficaLoc) setGraficaLoc(live[0].location_id);
 
                 const dispRes = await fetch(`${import.meta.env.VITE_API_URL}/device_iot/`, {
-                    headers: { Authorization: `Bearer ${token}` },
+                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 });
                 const disps = await dispRes.json();
                 setDispositivos(Array.isArray(disps) ? disps : []);
 
                 const histEventosRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial/tabla`, {
-                    headers: { Authorization: `Bearer ${token}` },
+                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 });
                 const histEventos = await histEventosRes.json();
                 setHistorialEventos(histEventos.data || []);
 
                 const histEntries = await Promise.all(
                     live.map(async (d) => {
-                        const r = await fetch(`/sensores/historial/${d.location_id}?limite=60`, {
-                            headers: { Authorization: `Bearer ${token}` },
+                        const r = await fetch(`${import.meta.env.VITE_API_URL}/sensores/historial/${d.location_id}?limite=60`, {
+                            headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                         });
                         const hist = await r.json();
                         return [
@@ -728,7 +728,7 @@ function SensorAdminLocal({ token }) {
                 setCargando(true);
 
                 const liveRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, {
-                    headers: { Authorization: `Bearer ${token}` },
+                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 });
                 const live = await liveRes.json();
                 const locId = userData?.vivienda?.location_id || "";
@@ -740,16 +740,16 @@ function SensorAdminLocal({ token }) {
                     setGraficaLoc(liveFiltrado[0].location_id);
                 }
 
-                const dispRes = await fetch(`/device_iot/complejo`, {
-                    headers: { Authorization: `Bearer ${token}` },
+                const dispRes = await fetch(`${import.meta.env.VITE_API_URL}/device_iot/complejo`, {
+                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 });
                 const disps = await dispRes.json();
                 setDispositivos(Array.isArray(disps) ? disps : []);
 
                 const histEntries = await Promise.all(
                     liveFiltrado.map(async (d) => {
-                        const r = await fetch(`/sensores/historial/${d.location_id}?limite=60`, {
-                            headers: { Authorization: `Bearer ${token}` },
+                        const r = await fetch(`${import.meta.env.VITE_API_URL}/sensores/historial/${d.location_id}?limite=60`, {
+                            headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                         });
                         const hist = await r.json();
                         return [
@@ -1113,7 +1113,7 @@ export default function Sensor() {
         (async () => {
             try {
                 const histRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial`, {
-                    headers: { Authorization: `Bearer ${token}` },
+                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 });
                 const histData = await histRes.json();
                 const arr = Array.isArray(histData) ? histData : (histData.data ?? []);
@@ -1129,8 +1129,8 @@ export default function Sensor() {
             try {
                 setCargando(true);
 
-                const dispRes = await fetch(`/device_iot/mi-dispositivo`, {
-                    headers: { Authorization: `Bearer ${token}` },
+                const dispRes = await fetch(`${import.meta.env.VITE_API_URL}/device_iot/mi-dispositivo`, {
+                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 });
                 const miDispositivo = await dispRes.json();
                 const disp = Array.isArray(miDispositivo) ? miDispositivo[0] : miDispositivo;
@@ -1140,9 +1140,8 @@ export default function Sensor() {
                 const locId = disp?.location_id || locationId;
 
                 const [ultRes, histRes] = await Promise.all([
-                    fetch(`/sensores/ultimos/${locId}`, { headers: { Authorization: `Bearer ${token}` } }),
-                    fetch(`/sensores/historial/${locId}?limite=60`, { headers: { Authorization: `Bearer ${token}` } }),
-                ]);
+                    fetch(`${import.meta.env.VITE_API_URL}/sensores/ultimos/${locId}`, { headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" } }),
+                    fetch(`${import.meta.env.VITE_API_URL}/sensores/historial/${locId}?limite=60`, { headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" } }),]);
                 const ult = await ultRes.json();
                 const hist = await histRes.json();
                 setUltimoDoc(ult);
