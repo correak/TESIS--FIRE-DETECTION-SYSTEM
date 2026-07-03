@@ -1360,6 +1360,10 @@ export default function AlertaPanel() {
   const role = localStorage.getItem("role") || "user";
   const token = localStorage.getItem("access_token");
 
+  useEffect(() => {
+    localStorage.setItem("ultima_visita_alertas", new Date().toISOString());
+  }, []);
+
   if (role === "user") return <AlertasResidente token={token} />;
   if (role === "adminlocal") return <AlertasAdminLocal token={token} />;
   if (role === "superadmin") return <AlertasSuperAdmin token={token} />;
