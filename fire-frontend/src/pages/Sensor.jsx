@@ -1445,7 +1445,7 @@ export default function Sensor() {
             )}
 
             {modalAbierto && (
-                <ModalAddSensor modo="dispositivo" onCerrar={() => setModalAbierto(false)} onSuccess={() => setModalAbierto(false)} />
+                <ModalAddSensor modo="sensor" onCerrar={() => setModalAbierto(false)} onSuccess={() => setModalAbierto(false)} />
             )}
 
         </div>
