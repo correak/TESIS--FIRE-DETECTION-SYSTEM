@@ -63,6 +63,7 @@ export default function ModalAddSensor({ modo = "dispositivo", onCerrar, onSucce
 
         const fetchLocations = async () => {
             try {
+                const token = localStorage.getItem("access_token"); 
                 const res = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, {
                     headers: {
                         Authorization: `Bearer ${token}`,
