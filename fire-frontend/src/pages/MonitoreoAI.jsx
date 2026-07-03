@@ -33,6 +33,7 @@ import { RxUpdate } from "react-icons/rx";
 import { FaCircle } from "react-icons/fa";
 import { TbWind } from "react-icons/tb";
 import { FaFire } from "react-icons/fa";
+import CameraImage from "../components/common/CameraImage";
 
 const NIVEL_ORDER = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, SAFE: 0 };
 const nivelColor = (n) => ({ CRITICAL: "#ffffff", HIGH: "#ffffff", MEDIUM: "#ffffff", LOW: "#ffffff", SAFE: "#22c55e" }[n] ?? "#94a3b8");
@@ -127,14 +128,15 @@ function CameraCard({ cam, onDelete, onTogglePause, paused, onViewStream, riskDa
                     </>
                 ) : (
                     <>
-                        <img src={`${cam.ip.replace("/video", "")}/shot.jpg`} alt="preview"
+                        <CameraImage
+                            src={`${cam.ip.replace("/video", "")}/shot.jpg`}
                             style={{
                                 width: "100%", height: "100%", objectFit: "cover", position: "absolute", top: 0, left: 0,
                                 filter: cam.filtroTermico
                                     ? "hue-rotate(200deg) saturate(3) contrast(1.4) brightness(0.85)"
                                     : "none"
                             }}
-                            onError={(e) => { e.target.style.display = "none"; }} />
+                        />
 
                         {hasDetections && cam.detections.slice(0, 2).map((d, i) => (
                             <div key={i} className="detect-box" style={{
@@ -966,11 +968,10 @@ function ResidenteCard({ residente, onVerEnVivo }) {
                                         alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                                 ) : cam.url_stream ? (
                                     <>
-                                        <img
+                                        <CameraImage
                                             src={`${cam.url_stream.replace("/video", "")}/shot.jpg`}
-                                            alt=""
                                             style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(3px) brightness(0.35)", position: "absolute", inset: 0 }}
-                                            onError={(e) => { e.target.style.display = "none"; }}
+                                            fallbackText=""
                                         />
                                         <BiLock size={12} color="#475569" style={{ position: "relative", zIndex: 1 }} />
                                     </>
@@ -1796,7 +1797,7 @@ export default function MonitoreoAI() {
 
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 16, alignItems: "start",}}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 16, alignItems: "start", }}>
 
                 <div>
                     {riskData && riskData.nivel !== "LOW" && (
