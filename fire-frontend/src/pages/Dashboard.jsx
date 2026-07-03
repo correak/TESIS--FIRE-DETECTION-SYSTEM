@@ -49,7 +49,7 @@ const apiFetch = (url) =>
             "ngrok-skip-browser-warning": "true"
         }
     }).then(r => r.json());
-    
+
 
 function IconImg({ src, size = 16, alt = "" }) {
     return <img src={src} alt={alt} style={{ width: size, height: size, objectFit: "contain", display: "inline-block", verticalAlign: "middle" }} />;
@@ -904,26 +904,35 @@ export default function Dashboard() {
                                     </button>
                                 </div>
                                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                    {alertas.slice(0, 5).map((a, i) => (
-                                        <div key={i}
-
-                                            onClick={() => navigate("/alertas")}
-                                            style={{
-                                                display: "flex", alignItems: "center", justifyContent: "space-between",
-                                                padding: "8px 10px", borderRadius: 6,
-                                                background: "rgba(255,255,255,0.03)", border: "1px solid #1e293b",
-                                                cursor: "pointer", transition: "background 0.15s"
-                                            }}
-                                            onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.06)"}
-                                            onMouseLeave={e => e.currentTarget.style.background = "rgba(255,255,255,0.03)"}
-                                        >
-                                            <div>
-                                                <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "#e2e8f0" }}>{a.camara}</p>
-                                                <p style={{ margin: "2px 0 0", fontSize: 10, color: "#475569" }}>{a.hora} · {a.tipo}</p>
+                                    {alertas.slice(0, 5).map((a, i) => {
+                                        const tipoAlerta = a.fuego > 0 ? "Fuego" : a.humo > 0 ? "Humo" : "Sensor";
+                                        const horaCorta = a.timestamp ? a.timestamp.split(" ")[1] : "—";
+                                        return (
+                                            <div key={i}
+                                                onClick={() => navigate("/alertas")}
+                                                style={{
+                                                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                                                    padding: "8px 10px", borderRadius: 6,
+                                                    background: "rgba(255,255,255,0.03)", border: "1px solid #1e293b",
+                                                    cursor: "pointer", transition: "background 0.15s"
+                                                }}
+                                                onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.06)"}
+                                                onMouseLeave={e => e.currentTarget.style.background = "rgba(255,255,255,0.03)"}
+                                            >
+                                                <div>
+                                                    <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "#e2e8f0" }}>
+                                                        {a.residente || a.location_id || "Alerta"}
+                                                    </p>
+                                                    <p style={{ margin: "2px 0 0", fontSize: 10, color: "#475569" }}>
+                                                        {horaCorta} · {tipoAlerta}
+                                                    </p>
+                                                </div>
+                                                <span style={{ fontSize: 9, fontWeight: 700, padding: "2px 7px", borderRadius: 99, color: NIVEL_COLOR[a.nivel], background: NIVEL_BG[a.nivel], border: `1px solid ${NIVEL_COLOR[a.nivel]}33` }}>
+                                                    {a.nivel}
+                                                </span>
                                             </div>
-                                            <span style={{ fontSize: 9, fontWeight: 700, padding: "2px 7px", borderRadius: 99, color: NIVEL_COLOR[a.nivel], background: NIVEL_BG[a.nivel], border: `1px solid ${NIVEL_COLOR[a.nivel]}33` }}>{a.nivel}</span>
-                                        </div>
-                                    ))}
+                                        );
+                                    })}
                                     {alertas.length === 0 && <p style={{ fontSize: 12, color: "#334155", textAlign: "center", padding: "16px 0" }}>Sin alertas recientes</p>}
                                 </div>
                             </div>
