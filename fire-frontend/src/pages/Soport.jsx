@@ -234,7 +234,7 @@ export default function Soporte() {
     const fetchTickets = async () => {
         try {
             const res = await fetch(`${import.meta.env.VITE_API_URL}/soporte/tickets`, {
-                headers: { Authorization: `Bearer ${token}` },
+                headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
             });
             const data = await res.json();
             setTickets(data);
@@ -247,7 +247,7 @@ export default function Soporte() {
         try {
             const res = await fetch(`${import.meta.env.VITE_API_URL}/soporte/ticket`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 body: JSON.stringify(form),
             });
             if (!res.ok) throw new Error("Error al enviar");
@@ -261,9 +261,9 @@ export default function Soporte() {
 
     const cambiarEstado = async (id, estado) => {
         try {
-            await fetch(`/soporte/tickets/${id}`, {
+            await fetch(`${import.meta.env.VITE_API_URL}/soporte/tickets/${id}`, {
                 method: "PATCH",
-                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 body: JSON.stringify({ estado }),
             });
             fetchTickets();

@@ -161,7 +161,7 @@ export default function Mapa() {
             try {
                 const token = localStorage.getItem("access_token");
                 const res = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, {
-                    headers: { Authorization: `Bearer ${token}` },
+                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 });
                 const data = await res.json();
                 setUbicaciones(data.filter(u => u.lat && u.lng));

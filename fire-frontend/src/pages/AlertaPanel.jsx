@@ -114,7 +114,7 @@ function AlertasResidente({ token }) {
   const fetchAlertas = async () => {
     try {
       const res = await fetch(`${import.meta.env.VITE_API_URL}/alertas/historial?page=1&limit=20`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" }
       });
       const data = await res.json();
       setAlertas(data.data || []);
@@ -501,7 +501,7 @@ function AlertasSuperAdmin({ token }) {
   const fetchAlertas = async (p = page) => {
     try {
       setCargando(true);
-      const res = await fetch(`/alertas/historial?page=${p}&limit=${LIMIT}`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/alertas/historial?page=${p}&limit=${LIMIT}`, { headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" } });
       const data = await res.json();
       setAlertas(data.data || []);
       setTotal(data.total || 0);
@@ -978,8 +978,8 @@ function AlertasAdminLocal({ token }) {
     const fetch_ = async () => {
       try {
         setCargando(true);
-        const res = await fetch(`/alertas/historial?page=1&limit=50`, {
-          headers: { Authorization: `Bearer ${token}` }
+        const res = await fetch(`${import.meta.env.VITE_API_URL}/alertas/historial?page=1&limit=50`, {
+          headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" }
         });
         const data = await res.json();
         setAlertas(data.data || []);
