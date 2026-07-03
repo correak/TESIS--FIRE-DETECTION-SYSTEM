@@ -43,10 +43,14 @@ const NIVEL_BG = {
 };
 
 const apiFetch = (url) =>
-       fetch(`${import.meta.env.VITE_API_URL}${url}`, {
-           headers: { Authorization: `Bearer ${token}` }
-       }).then(r => r.json());
-       
+    fetch(`${import.meta.env.VITE_API_URL}${url}`, {
+        headers: {
+            Authorization: `Bearer ${token}`,
+            "ngrok-skip-browser-warning": "true"
+        }
+    }).then(r => r.json());
+
+    
 function IconImg({ src, size = 16, alt = "" }) {
     return <img src={src} alt={alt} style={{ width: size, height: size, objectFit: "contain", display: "inline-block", verticalAlign: "middle" }} />;
 }
