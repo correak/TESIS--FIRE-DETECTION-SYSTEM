@@ -19,7 +19,7 @@ import { RiLogoutCircleRLine } from "react-icons/ri";
 import logo from "../../assets/images/firesy_icon2.png";
 import logoIcon from "../../assets/images/flint_ver4.png";
 import {
-  BiLineChart,
+    BiLineChart,
 } from "react-icons/bi";
 
 
@@ -29,12 +29,51 @@ export default function Sidebar() {
     const role = getRole();
     const [userName, setUserName] = useState("Usuario");
     const [isOpen, setIsOpen] = useState(false);
-    const alertCount = 3;
+    const [alertCount, setAlertCount] = useState(0);
 
     useEffect(() => {
         setUserName(getNombre());
     }, []);
 
+    // convierte "03/07/2026 04:35:02" -> objeto Date real
+    const parseTimestamp = (ts) => {
+        if (!ts) return null;
+        const [fecha, hora] = ts.split(" ");
+        const [dia, mes, anio] = fecha.split("/").map(Number);
+        const [h, m, s] = (hora || "0:0:0").split(":").map(Number);
+        return new Date(anio, mes - 1, dia, h, m, s);
+    };
+
+    useEffect(() => {
+        const fetchAlertCount = async () => {
+            try {
+                const token = localStorage.getItem("access_token");
+                const res = await fetch(`${import.meta.env.VITE_API_URL}/alertas/historial?page=1&limit=50`, {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "ngrok-skip-browser-warning": "true"
+                    },
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                const lista = data?.data || [];
+
+                const ultimaVisitaStr = localStorage.getItem("ultima_visita_alertas");
+                const ultimaVisita = ultimaVisitaStr ? new Date(ultimaVisitaStr) : new Date(0);
+
+                const nuevas = lista.filter(a => {
+                    const fechaAlerta = parseTimestamp(a.timestamp);
+                    return fechaAlerta && fechaAlerta > ultimaVisita;
+                });
+
+                setAlertCount(nuevas.length);
+            } catch (e) {
+                console.error("Error al cargar conteo de alertas:", e);
+            }
+        };
+        fetchAlertCount();
+    }, [location.pathname]); // 
+    
     const handleLogout = () => {
         removeToken();
         navigate("/login");
@@ -117,7 +156,7 @@ export default function Sidebar() {
                 </footer>
             </aside>
 
-           
+
         </>
     );
 }

@@ -11,7 +11,7 @@ async def simulate_sensor_data():
 
     url = "http://127.0.0.1:8000/sensores/datos"
     location_ids = ["TORRES-LIMA-01-402"]
-    escenario = "ciclo" 
+    escenario = "normal" 
 
     iteracion = 0
     while True:

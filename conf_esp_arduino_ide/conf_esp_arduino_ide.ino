@@ -14,10 +14,11 @@ const char* WIFI_PASSWORD = "241267hbjo";    // contraseña WiFi
 // Backend — IP de tu computadora donde corre FastAPI
 // Para saber tu IP: abre cmd y escribe "ipconfig"
 // Busca "IPv4 Address" — ejemplo: 192.168.1.100
+
 const char* BACKEND_URL = "http://192.168.1.37:8000/sensores/datos";
 
 // Location ID de la residencia
-const char* LOCATION_ID = "TORRES-LIMA-01-402";  // ← cambia según tu BD
+const char* LOCATION_ID = "TORRES-LIMA-01-402";  
 
 // ══════════════════════════════════════════════
 // PINES — según tu conexión física

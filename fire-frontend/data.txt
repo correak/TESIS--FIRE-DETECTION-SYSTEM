@@ -194,6 +194,20 @@ python app/sensor/simulator_sensor.py
 python validation_system.py
 
 
+VITE_API_URL=http://127.0.0.1:8000
+VITE_WS_URL=ws://127.0.0.1:8000VITE_API_URL=http://127.0.0.1:8000
+
+VITE_API_URL=http://127.0.0.1:8000
+   VITE_WS_URL=ws://127.0.0.1:8000
+
+# Windows (PowerShell)
+Get-Process | Where-Object {$_.Name -like "*ngrok*"}
+
+
+##correr ngroq
+
+ngrok http 8000
+
 Sistema propuesto:
 ┌─────────────────────────────────────────┐
 │  Módulo 1: Detección (YOLO + WBF)       │
