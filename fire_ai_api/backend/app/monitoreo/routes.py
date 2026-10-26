@@ -1,35 +1,35 @@
+from app.monitoreo.helper import con_proxy, url_frame_interna
+import requests
+from typing import Optional
+from pydantic import BaseModel
+from concurrent.futures import ThreadPoolExecutor
+import asyncio
+from fastapi.responses import Response
+from app.monitoreo.video_recorder import recorder
+from bson import ObjectId
+import random
+import base64
+import cv2
+import numpy as np
+from datetime import datetime, timezone, timedelta
+from app.database.mongo import db
+from app.auth.schemas import Sensores
+from app.alert.alerts_service import disparar_alerta_hibrida
+from app.monitoreo.fusion import wbf_fusion
+from app.monitoreo.risk import calcular_risk_score
+from app.auth.dependencies import get_current_user, get_current_user_query
+from app.auth.schemas import CameraCreate, CameraUpdate
+from fastapi import APIRouter, UploadFile, File, WebSocket, WebSocketDisconnect, Query, HTTPException, Depends, Request
+# NUEVO: agrega video_url y snapshot_url con proxy
+from app.monitoreo.helper import con_proxy
+from app.monitoreo.camera_service import create_camera, get_cameras_by_location, update_camera, delete_camera, get_cameras_by_user, get_historial
+from app.monitoreo.inference import rgb_detector, thermal_detector
 import os
 
 # IMPORTANTE: esto debe ir ANTES de importar cv2 (directa o indirectamente).
 # Hace que ffmpeg respete un timeout de 3 s desde la apertura del stream
 # (por defecto espera 30 s y deja hilos bloqueados cuando una cámara se cae).
 os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|timeout;3000000|stimeout;3000000"
-
-from app.monitoreo.inference import rgb_detector, thermal_detector
-from app.monitoreo.camera_service import create_camera, get_cameras_by_location, update_camera, delete_camera, get_cameras_by_user, get_historial
-from app.monitoreo.helper import con_proxy   # NUEVO: agrega video_url y snapshot_url con proxy
-from fastapi import APIRouter, UploadFile, File, WebSocket, WebSocketDisconnect, Query, HTTPException, Depends, Request
-from app.auth.schemas import CameraCreate, CameraUpdate
-from app.auth.dependencies import get_current_user, get_current_user_query
-from app.monitoreo.risk import calcular_risk_score
-from app.monitoreo.fusion import wbf_fusion
-from app.alert.alerts_service import disparar_alerta_hibrida
-from app.auth.schemas import Sensores
-from app.database.mongo import db
-from datetime import datetime, timezone, timedelta
-import numpy as np
-import cv2
-import base64
-import random
-from bson import ObjectId
-from app.monitoreo.video_recorder import recorder
-from fastapi.responses import Response
-import asyncio
-from concurrent.futures import ThreadPoolExecutor
-from pydantic import BaseModel
-from typing import Optional
-
-
 
 
 TZ_LIMA = timezone(timedelta(hours=-5))
@@ -97,7 +97,8 @@ async def actualizar_camara(
     current_user: dict = Depends(get_current_user),
 ):
     if current_user["role"] != "user":
-        raise HTTPException(status_code=403, detail="Sin permiso para editar cámaras")
+        raise HTTPException(
+            status_code=403, detail="Sin permiso para editar cámaras")
 
     # solo los campos que el front realmente envió
     cambios = data.model_dump(exclude_unset=True)
@@ -106,7 +107,8 @@ async def actualizar_camara(
 
     camera = await update_camera(camera_id, cambios, user_id=str(current_user["_id"]))
     if not camera:
-        raise HTTPException(status_code=404, detail="Cámara no encontrada o no te pertenece")
+        raise HTTPException(
+            status_code=404, detail="Cámara no encontrada o no te pertenece")
     return {"msg": "Cámara actualizada", "camera": camera}
 
 
@@ -116,17 +118,19 @@ async def eliminar_camara(
     current_user: dict = Depends(get_current_user),
 ):
     if current_user["role"] != "user":
-        raise HTTPException(status_code=403, detail="Sin permiso para eliminar cámaras")
+        raise HTTPException(
+            status_code=403, detail="Sin permiso para eliminar cámaras")
 
     ok = await delete_camera(camera_id, user_id=str(current_user["_id"]))
     if not ok:
-        raise HTTPException(status_code=404, detail="Cámara no encontrada o no te pertenece")
+        raise HTTPException(
+            status_code=404, detail="Cámara no encontrada o no te pertenece")
     return {"msg": "Cámara eliminada"}
 
 
 @router.post("/detect/stream")
 async def detect_stream(
-    stream_url:   str = Query(...),
+    stream_url:   str = Query(default=""),   # ya no se usa para leer; el front puede seguir mandándolo
     location_id:  str = Query(default="test"),
     tipo_camara:  str = Query(default="rgb"),
     camera_id:    str = Query(default=""),
@@ -135,27 +139,37 @@ async def detect_stream(
 ):
     loop = asyncio.get_event_loop()
 
-    # Si la cámara ya tiene una lectura en curso (p. ej. está caída y el hilo
-    # sigue esperando), no se lanza otra: así no se acumulan hilos bloqueados.
-    clave = camera_id or stream_url
+    # La cámara se busca por id y debe pertenecer al usuario
+    cam_doc = None
+    if camera_id:
+        try:
+            cam_doc = await db.cameras.find_one(
+                {"_id": ObjectId(camera_id), "user_id": str(current_user["_id"])}
+            )
+        except Exception:
+            pass
+    if not cam_doc:
+        raise HTTPException(status_code=404, detail="Cámara no encontrada")
+
+    url_frame = url_frame_interna(cam_doc)
+    if not url_frame:
+        raise HTTPException(status_code=400, detail="La cámara no tiene IP")
+
+    clave = camera_id
     if clave in _camaras_ocupadas:
         raise HTTPException(status_code=429, detail="La cámara aún responde la petición anterior")
     _camaras_ocupadas.add(clave)
 
     def leer_frame():
         try:
-            try:
-                cap = cv2.VideoCapture(stream_url, cv2.CAP_FFMPEG, [
-                    cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 3000,
-                    cv2.CAP_PROP_READ_TIMEOUT_MSEC, 3000,
-                ])
-            except TypeError:  # OpenCV antiguo sin soporte de parámetros en el constructor
-                cap = cv2.VideoCapture(stream_url)
-            ret, frame = cap.read()
-            cap.release()
-            return ret, frame
+            r = requests.get(url_frame, timeout=4,
+                             headers={"ngrok-skip-browser-warning": "true"})
+            r.raise_for_status()
+            frame = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+            return frame is not None, frame
+        except requests.RequestException:
+            return False, None
         finally:
-            # Se libera solo cuando el hilo termina de verdad
             _camaras_ocupadas.discard(clave)
 
     try:
@@ -173,14 +187,12 @@ async def detect_stream(
     frame_b64 = base64.b64encode(buffer).decode("utf-8")
 
     if tipo_camara == "thermal":
-        det_rgb     = []
-        # det_thermal = thermal_detector.predict(frame)
-        # Convertir frame RGB a colormap térmico (igual que las imágenes de entrenamiento)
+        det_rgb = []
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         thermal_frame = cv2.applyColorMap(gray, cv2.COLORMAP_INFERNO)
         det_thermal = await loop.run_in_executor(None, thermal_detector.predict, thermal_frame)
     else:
-        det_rgb     = await loop.run_in_executor(None, rgb_detector.predict, frame)
+        det_rgb = await loop.run_in_executor(None, rgb_detector.predict, frame)
         det_thermal = []
 
     fused = wbf_fusion(
@@ -197,9 +209,6 @@ async def detect_stream(
         temperatura=doc.get("temperatura", 25) if doc else 25,
     )
 
-    # FIX #2: se agrega tipo_camara=tipo_camara. Sin este parámetro, calcular_risk_score()
-    # siempre usaba el default "rgb" en expert_vision(), y la cámara térmica nunca recibía
-    # el bono de +0.10 de confianza que le corresponde por ser más confiable que RGB.
     risk = calcular_risk_score(
         fused,
         sensores_test,
@@ -217,7 +226,9 @@ async def detect_stream(
     if hay_alerta:
         _silencio_contador[location_id] = 0
         if not recorder.is_recording(location_id):
-            recorder.start(location_id, frame.shape, stream_url=stream_url)
+            # stream_url ya no es confiable (puede venir vacío o ser una IP privada):
+            # se pasa la URL interna del proxy. Ver nota sobre video_recorder.py abajo.
+            recorder.start(location_id, frame.shape, stream_url=url_frame)
 
         recorder.write(location_id, frame, fused)
         print(f"[RECORDER] Escribiendo frame: {location_id}")
@@ -255,21 +266,15 @@ async def detect_stream(
     frame_para_guardar = frame_b64 if conf_max >= 0.4 else (
         frame_b64 if random.random() < 0.1 else None)
 
-    # NUEVO: se busca la cámara para guardar su nombre y ubicación dentro de la detección.
-    # Así el historial conserva el detalle aunque la cámara se elimine o se renombre después.
-    cam_info = None
-    if camera_id:
-        try:
-            cam_info = await db.cameras.find_one({"_id": ObjectId(camera_id)})
-        except Exception:
-            pass
+    # Ya tenemos la cámara de arriba: se reutiliza en vez de consultarla otra vez
+    cam_info = cam_doc
 
     await db.detecciones_camara.insert_one({
         "user_id":           current_user["_id"],
         "location_id":       location_id,
         "camera_id":         camera_id,
-        "nombre_camara":     cam_info.get("nombre") if cam_info else None,
-        "ubicacion_camara":  cam_info.get("ubicacion") if cam_info else None,
+        "nombre_camara":     cam_info.get("nombre"),
+        "ubicacion_camara":  cam_info.get("ubicacion"),
         "tipo_camara":       tipo_camara,
         "total_detecciones": metricas_rgb["total_detecciones"] if tipo_camara == "rgb" else metricas_thermal["total_detecciones"],
         "confianza_max":     metricas_rgb["confianza_max"] if tipo_camara == "rgb" else metricas_thermal["confianza_max"],
@@ -277,40 +282,29 @@ async def detect_stream(
         "boxes":             metricas_rgb["boxes"] if tipo_camara == "rgb" else metricas_thermal["boxes"],
         "fuego":             metricas_rgb["fuego"] if tipo_camara == "rgb" else metricas_thermal["fuego"],
         "humo":              metricas_rgb["humo"] if tipo_camara == "rgb" else metricas_thermal["humo"],
-        # FIX #3 (parcial): se guarda "fused" completo (con class_id, confidence y box)
-        # para poder exponerlo luego en /monitor/live como raw_detections. Antes solo se
-        # guardaban las "boxes" planas sin class_id ni confidence, así que el HUD 3D del
-        # frontend (que necesita d.class_id, d.confidence, d.box) nunca tenía datos reales.
-        "raw_detections": risk.get("raw_detections", fused),
+        "raw_detections":    risk.get("raw_detections", fused),
         "timestamp":         now,
         "frame_b64":         frame_para_guardar,
     })
 
     await db.detecciones_fusion.insert_one({
-        "user_id":          current_user["_id"],
-        "location_id":      location_id,
-        "score":            risk["score"],
-        "score_base":       risk.get("score_base", 0),
-        "nivel":            risk["nivel"],
-        "fase":             risk.get("fase", "INDETERMINADO"),
-        # FIX #5: area_relativa vive dentro de risk["modelo_fisico"], no en la raíz del
-        # dict. risk.get("area_relativa", 0) siempre devolvía 0 y corrompía este campo
-        # en cada documento histórico. Se corrige leyendo del lugar correcto.
-        "area_relativa":    risk.get("modelo_fisico", {}).get("area_relativa", 0),
-        "evacuacion":       risk.get("evacuacion", {}),
-        "modelo_fisico":    risk.get("modelo_fisico", {}),
-        "factor_fisico":    risk.get("factores", {}).get("fisico", 1.0),
-        "factor_tendencia": risk.get("factores", {}).get("tendencia", 1.0),
-        "factor_area":      risk.get("factores", {}).get("area", 1.0),
-        "factor_velocidad": risk.get("factores", {}).get("velocidad", 1.0),
-        # FIX: se expone también el factor de correlación multimodal (ya calculado
-        # en risk.py por expert_correlation, pero antes nunca se guardaba). Sin esto,
-        # el frontend (CorrelacionMultimodal) no tenía forma de saber si cámara/sensores
-        # realmente coincidían y mostraba siempre un valor fijo hardcodeado.
+        "user_id":            current_user["_id"],
+        "location_id":        location_id,
+        "score":              risk["score"],
+        "score_base":         risk.get("score_base", 0),
+        "nivel":              risk["nivel"],
+        "fase":               risk.get("fase", "INDETERMINADO"),
+        "area_relativa":      risk.get("modelo_fisico", {}).get("area_relativa", 0),
+        "evacuacion":         risk.get("evacuacion", {}),
+        "modelo_fisico":      risk.get("modelo_fisico", {}),
+        "factor_fisico":      risk.get("factores", {}).get("fisico", 1.0),
+        "factor_tendencia":   risk.get("factores", {}).get("tendencia", 1.0),
+        "factor_area":        risk.get("factores", {}).get("area", 1.0),
+        "factor_velocidad":   risk.get("factores", {}).get("velocidad", 1.0),
         "factor_correlacion": risk.get("factores", {}).get("correlacion", 0.5),
-        "detecciones":      risk["detecciones"],
-        "sensores":         sensores_test.model_dump(),
-        "timestamp":        now,
+        "detecciones":        risk["detecciones"],
+        "sensores":           sensores_test.model_dump(),
+        "timestamp":          now,
     })
 
     await db.detecciones_riesgo.insert_one({
@@ -342,9 +336,9 @@ async def detect_stream(
         residente = user_doc.get("nombre", "") if user_doc else ""
 
         fuego_count = metricas_rgb["fuego"] if tipo_camara == "rgb" else metricas_thermal["fuego"]
-        humo_count       = metricas_rgb["humo"]  if tipo_camara == "rgb" else metricas_thermal["humo"]
+        humo_count = metricas_rgb["humo"] if tipo_camara == "rgb" else metricas_thermal["humo"]
         sensor_principal = "fuego" if fuego_count > 0 else "humo"
-        valor_principal  = round(risk["score"], 1)
+        valor_principal = round(risk["score"], 1)
 
         print(f"[ALERTA] nivel={nivel}, score={risk['score']}, residente={residente}, location={location_id}")
 
@@ -369,7 +363,6 @@ async def detect_stream(
         "frame_width":  frame.shape[1],
         "frame_height": frame.shape[0],
     }
-
 
 @router.get("/deteccion/ultima/{location_id}")
 async def ultima_deteccion(location_id: str):
@@ -537,9 +530,11 @@ async def monitor_live(request: Request, current_user: dict = Depends(get_curren
                 ts_sensor = sensores_doc["timestamp"]
                 if ts_sensor.tzinfo is None:
                     ts_sensor = ts_sensor.replace(tzinfo=timezone.utc)
-                segundos_desde_ultimo_envio = (ahora - ts_sensor).total_seconds()
+                segundos_desde_ultimo_envio = (
+                    ahora - ts_sensor).total_seconds()
                 esp32_activo = segundos_desde_ultimo_envio < VENTANA_SENSOR_SEGUNDOS
-                ultima_conexion_esp32 = ts_sensor.astimezone(TZ_LIMA).strftime("%d/%m/%Y %H:%M:%S")
+                ultima_conexion_esp32 = ts_sensor.astimezone(
+                    TZ_LIMA).strftime("%d/%m/%Y %H:%M:%S")
 
             return {
                 "user_id":         str(user["_id"]),
@@ -560,7 +555,7 @@ async def monitor_live(request: Request, current_user: dict = Depends(get_curren
                 "esp32_activo":                esp32_activo,
                 "ultima_conexion_esp32":       ultima_conexion_esp32,
                 "segundos_desde_ultimo_envio": segundos_desde_ultimo_envio,
-                # CAMBIO: con_proxy agrega video_url y snapshot_url a cada cámara
+                    
                 "camaras": [con_proxy({
                     "id":              str(c["_id"]),
                     "nombre":          c.get("nombre", "—"),
@@ -569,7 +564,8 @@ async def monitor_live(request: Request, current_user: dict = Depends(get_curren
                     "activa":          ref is not None and (ahora - ref).total_seconds() < 30,
                     "ultima_conexion": ref.astimezone(TZ_LIMA).strftime("%d/%m/%Y %H:%M:%S") if ref else None,
                     "url_stream":      c.get("url_stream"),
-                }) for c, ref in zip(camaras_docs, refs)],
+                }, request) for c, ref in zip(camaras_docs, refs)],
+
                 "lat":       vivienda.get("lat"),
                 "lng":       vivienda.get("lng"),
                 "direccion": vivienda.get("direccion"),
@@ -606,7 +602,8 @@ async def monitor_live(request: Request, current_user: dict = Depends(get_curren
         )
 
         resultado.sort(
-            key=lambda x: {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}.get(x["nivel"], 0),
+            key=lambda x: {"CRITICAL": 4, "HIGH": 3,
+                           "MEDIUM": 2, "LOW": 1}.get(x["nivel"], 0),
             reverse=True,
         )
         return resultado
@@ -893,7 +890,8 @@ async def alertas_recientes(current_user: dict = Depends(get_current_user)):
         {
             "location_id": location_id,
             "nivel": {"$in": ["HIGH", "CRITICAL"]},
-            "timestamp": {"$gte": hace_24h}  # filtro de tiempo para evitar datos antiguos
+            # filtro de tiempo para evitar datos antiguos
+            "timestamp": {"$gte": hace_24h}
         },
         sort=[("timestamp", -1)],
         limit=40
@@ -913,7 +911,8 @@ async def alertas_recientes(current_user: dict = Depends(get_current_user)):
             except Exception:
                 pass
 
-        conf = round((cam_doc.get("confianza_max", 0) or 0) * 100) if cam_doc else 0
+        conf = round((cam_doc.get("confianza_max", 0) or 0)
+                     * 100) if cam_doc else 0
         fuego = cam_doc.get("fuego", 0) if cam_doc else 0
         humo = cam_doc.get("humo", 0) if cam_doc else 0
 
@@ -923,8 +922,8 @@ async def alertas_recientes(current_user: dict = Depends(get_current_user)):
         resultado.append({
             "hora":   _hora_lima(d.get("timestamp")),
             "camara": (cam.get("nombre") if cam else None)
-                      or (cam_doc.get("nombre_camara") if cam_doc else None)
-                      or "Cámara eliminada",
+            or (cam_doc.get("nombre_camara") if cam_doc else None)
+            or "Cámara eliminada",
             "tipo":   "FIRE" if fuego > 0 else "SMOKE",
             "conf":   conf,
             "nivel":  d.get("nivel", "—"),
@@ -968,7 +967,7 @@ async def monitoreo_ws(websocket: WebSocket, location_id: str):
                 thermal_bytes, np.uint8), cv2.IMREAD_COLOR)
 
             loop = asyncio.get_event_loop()
-            det_rgb     = await loop.run_in_executor(None, rgb_detector.predict, frame_rgb)
+            det_rgb = await loop.run_in_executor(None, rgb_detector.predict, frame_rgb)
             # FIX CRÍTICO: la variable se asignaba como "ddet_thermal" (typo) pero se
             # usaba "det_thermal" más abajo en wbf_fusion(). Esto provocaba un
             # NameError en cada mensaje recibido por este websocket, tumbando la
@@ -1088,7 +1087,7 @@ async def historial_analisis(
             # esperaba (hace `.replace("T", " ")` sobre este campo).
             "timestamp":    ts.isoformat() if ts else None,
             "location_id":  d.get("location_id", "—"),
-            "residente":    f"{user.get('nombre','')} {user.get('apellido','')}".strip() if user else "—",
+            "residente":    f"{user.get('nombre', '')} {user.get('apellido', '')}".strip() if user else "—",
             "score":        round(d.get("score", 0), 1),
             "score_base":   round(d.get("score_base", 0), 1),
             "nivel":        d.get("nivel", "LOW"),
@@ -1110,18 +1109,22 @@ async def historial_analisis(
 @router.get("/historial/analisis/stats")
 async def analisis_stats(current_user: dict = Depends(get_current_user)):
     role = current_user["role"]
-    match = {} if role == "superadmin" else {"location_id": current_user.get("vivienda", {}).get("location_id")}
+    match = {} if role == "superadmin" else {
+        "location_id": current_user.get("vivienda", {}).get("location_id")}
 
     docs = await db.detecciones_fusion.find(match).sort("timestamp", -1).limit(200).to_list(200)
 
     niveles = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
-    fases   = {"SIN_FUEGO": 0, "IGNICION": 0, "CRECIMIENTO": 0, "FLASHOVER": 0, "DECAY": 0}
-    scores  = []
+    fases = {"SIN_FUEGO": 0, "IGNICION": 0,
+             "CRECIMIENTO": 0, "FLASHOVER": 0, "DECAY": 0}
+    scores = []
     hrr_serie = []
 
     for d in docs[:50]:
-        niveles[d.get("nivel", "LOW")] = niveles.get(d.get("nivel", "LOW"), 0) + 1
-        fases[d.get("fase", "SIN_FUEGO")] = fases.get(d.get("fase", "SIN_FUEGO"), 0) + 1
+        niveles[d.get("nivel", "LOW")] = niveles.get(
+            d.get("nivel", "LOW"), 0) + 1
+        fases[d.get("fase", "SIN_FUEGO")] = fases.get(
+            d.get("fase", "SIN_FUEGO"), 0) + 1
         scores.append(d.get("score", 0))
 
     for d in reversed(docs[:20]):
@@ -1258,7 +1261,8 @@ async def ranking_edificios(current_user: dict = Depends(get_current_user)):
 
     resultado = []
     for edificio, items in grupos.items():
-        peor = max(items, key=lambda d: peso_nivel.get(d.get("nivel", "LOW"), 0))
+        peor = max(items, key=lambda d: peso_nivel.get(
+            d.get("nivel", "LOW"), 0))
         resultado.append({
             "edificio":                edificio,
             "nivel":                   peor.get("nivel", "LOW"),

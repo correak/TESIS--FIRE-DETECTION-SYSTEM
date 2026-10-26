@@ -39,3 +39,10 @@ def con_proxy(cam: dict, request: Request | None = None) -> dict:
         cam["video_url"] = f"{base}/video?port={port}"
         cam["snapshot_url"] = f"{base}/shot.jpg?port={port}"
     return cam
+
+
+def url_frame_interna(cam: dict) -> str | None:
+    """URL desde la que el BACKEND lee el frame (túnel en la nube, localhost en dev)."""
+    host, port = _host_port(cam.get("url_stream"))
+    base = os.getenv("PUBLIC_BASE_URL", "").rstrip("/") or "http://127.0.0.1:8000"
+    return f"{base}/cam/{host}/shot.jpg?port={port}" if host else None

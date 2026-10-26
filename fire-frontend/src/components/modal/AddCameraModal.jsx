@@ -2,8 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { BiX, BiSolidWebcam, BiLock } from 'react-icons/bi';
 import { MdOutlineWifiTethering, MdArrowBackIos } from 'react-icons/md';
-import MonitoreoIcon from '../../assets/images/add_p.png'; 
+import MonitoreoIcon from '../../assets/images/add_p.png';
 import ModalMessage from './ModalMessage';
+import { urlSnapshotProxy } from '../../utils/camUrl';
 
 const normalizarUrl = (ip) => {
     if (!ip) return "";
@@ -17,7 +18,7 @@ const esIpValida = (valor) => {
         const host = new URL(normalizarUrl(valor)).hostname;
         const ipv4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
         const dominio = /^([a-z0-9-]+\.)+[a-z]{2,}$/i;
-        if (/^[\d.]+$/.test(host)) return ipv4.test(host); 
+        if (/^[\d.]+$/.test(host)) return ipv4.test(host);
         return host === "localhost" || dominio.test(host);
     } catch {
         return false;
@@ -41,6 +42,7 @@ export default function AddCameraModal({ onClose, onAdd }) {
     const [hoverCancel, setHoverCancel] = useState(false);
     const [hoverConnect, setHoverConnect] = useState(false);
     const [hoverAdd, setHoverAdd] = useState(false);
+    const [previewError, setPreviewError] = useState(false);
 
     // Validaciones de IP
     const ipValida = esIpValida(form.ip);
@@ -83,7 +85,7 @@ export default function AddCameraModal({ onClose, onAdd }) {
                 status: "online", recording: false, detections: [], temp: null, area: null, nv: false
             });
         } else {
-            if (!ipValida) return; 
+            if (!ipValida) return;
             onAdd({
                 id: Date.now(), name: form.name, zone: "Nueva zona", ip: form.ip,
                 type: form.type, isLocal: false, ubicacion: form.ubicacion,
@@ -116,12 +118,11 @@ export default function AddCameraModal({ onClose, onAdd }) {
             </style>
 
             <div
-                onClick={(e) => e.stopPropagation()}
-                style={{
-                    position: "fixed", inset: 0, zIndex: 99999,
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    background: "rgba(0, 0, 0, 0.77)", backdropFilter: "blur(4px)",
-                    fontFamily: "Inter, sans-serif",
+                onClick={() => {
+                    if (!ipValida) return;
+                    setPreviewError(false);
+                    setConnecting(true);
+                    setTimeout(() => { setConnecting(false); setConnected(true); }, 2000);
                 }}
             >
                 <div
@@ -306,16 +307,23 @@ export default function AddCameraModal({ onClose, onAdd }) {
                                         </div>
                                     )}
                                     {connected && (
-                                        <img
-                                            src={`${form.ip.replace("/video", "")}/shot.jpg`}
-                                            alt="preview"
-                                            style={{
-                                                width: "100%", height: "100%", objectFit: "cover",
-                                                filter: filtroTermico ? "hue-rotate(200deg) saturate(3) contrast(1.4) brightness(0.85)" : "none",
-                                                transition: "filter 0.4s"
-                                            }}
-                                            onError={(e) => { e.target.style.display = "none"; }}
-                                        />
+                                        previewError ? (
+                                            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, color: "#64748b" }}>
+                                                <BiSolidWebcam size={32} opacity={0.5} />
+                                                <span style={{ fontSize: 13 }}>Sin señal</span>
+                                            </div>
+                                        ) : (
+                                            <img
+                                                src={urlSnapshotProxy(form.ip)}
+                                                alt="preview"
+                                                onError={() => setPreviewError(true)}
+                                                style={{
+                                                    width: "100%", height: "100%", objectFit: "cover",
+                                                    filter: filtroTermico ? "hue-rotate(200deg) saturate(3) contrast(1.4) brightness(0.85)" : "none",
+                                                    transition: "filter 0.4s"
+                                                }}
+                                            />
+                                        )
                                     )}
                                 </div>
                             </div>
@@ -342,7 +350,7 @@ export default function AddCameraModal({ onClose, onAdd }) {
                                         <label style={{ display: "block", fontSize: 13, fontWeight: 500, color: "#94a3b8", marginBottom: 6 }}>Selecciona cámara</label>
                                         <div style={{ display: "flex", gap: 8 }}>
                                             <button
-                                                onClick={() => { setFacingMode("user"); startLocalPreview("user"); }}
+                                                onClick={() => { setMode(null); setConnected(false); setConnecting(false); setPreviewError(false); }}
                                                 style={{
                                                     flex: 1, padding: "10px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
                                                     background: facingMode === "user" ? "#9436f1" : "#020617",
@@ -411,10 +419,10 @@ export default function AddCameraModal({ onClose, onAdd }) {
 
                                 {mode === "ip" && !connected && (
                                     <button
-                                        onClick={() => { 
-                                            if (!ipValida) return; 
-                                            setConnecting(true); 
-                                            setTimeout(() => { setConnecting(false); setConnected(true); }, 2000); 
+                                        onClick={() => {
+                                            if (!ipValida) return;
+                                            setConnecting(true);
+                                            setTimeout(() => { setConnecting(false); setConnected(true); }, 2000);
                                         }}
                                         disabled={connecting || !ipValida}
                                         onMouseEnter={() => setHoverConnect(true)}
@@ -453,7 +461,7 @@ export default function AddCameraModal({ onClose, onAdd }) {
 
                 <ModalMessage
                     isOpen={showSuccess}
-                    onClose={() => {}}
+                    onClose={() => { }}
                     title="¡Cámara agregada!"
                     subtitle={form.name}
                     description="La cámara se registró correctamente."

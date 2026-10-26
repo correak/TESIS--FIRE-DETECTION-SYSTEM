@@ -4,6 +4,7 @@ import { BiX, BiTrash, BiLock, BiWifiOff } from 'react-icons/bi';
 import ModalDeleteUser from './ModalDeleteUser';
 import ModalMessage from './ModalMessage';
 import MonitoreoIcon from '../../assets/images/monitoreo_cam.png';
+import { urlSnapshotProxy } from '../../utils/camUrl';
 
 export default function EditCameraModal({
     cam,
@@ -40,15 +41,8 @@ export default function EditCameraModal({
     // Vista previa con debounce
     const [previewIp, setPreviewIp] = useState(cam.isLocal ? "" : cam.ip);
     const [previewError, setPreviewError] = useState(false);
+    
 
-    const proxyUrl = (ip, ruta) => {
-        try {
-            const host = new URL(normalizarUrl(ip)).hostname;
-            return `${import.meta.env.VITE_API_URL}/cam/${host}/${ruta}`;
-        } catch {
-            return "";
-        }
-    };
 
 
     const ipValida = cam.isLocal || (typeof esIpValida === 'function' ? esIpValida(form.ip) : true);
@@ -63,9 +57,7 @@ export default function EditCameraModal({
         return () => clearTimeout(t);
     }, [form.ip, cam.isLocal, ipValida]);
 
-    const previewSrc = previewIp && typeof normalizarUrl === 'function'
-        ? `${normalizarUrl(previewIp).replace(/\/video\/?$/, "").replace(/\/$/, "")}/shot.jpg`
-        : null;
+    const previewSrc = previewIp ? urlSnapshotProxy(previewIp) : null;
 
     const passwordInvalida = cambiarPassword && !form.password;
     const puedeGuardar = form.name.trim() && ipValida && !passwordInvalida && !saving;
