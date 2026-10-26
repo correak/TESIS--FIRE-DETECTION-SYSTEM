@@ -25,6 +25,8 @@ import EditCameraModal from "../components/modal/EditCameraModal";
 import AddCameraModal from "../components/modal/AddCameraModal";
 import ModalAviso from "../components/modal/ModalAviso";
 import * as XLSX from "xlsx-js-style";
+import { urlSnapshotProxy } from "../utils/camUrl.js";
+
 const estadoCache = {};
 
 
