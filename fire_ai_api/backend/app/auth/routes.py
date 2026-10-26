@@ -13,6 +13,10 @@ import jwt as pyjwt
 from bson import ObjectId
 from bson.errors import InvalidId
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 FB_APP_ID = os.getenv("FB_APP_ID")
 FB_APP_SECRET = os.getenv("FB_APP_SECRET")
 
@@ -24,6 +28,7 @@ COLECCIONES_POR_LOCATION = [
     "sensores_registrados",
     "detecciones_riesgo",
 ]
+
 
 def build_location_query(loc_id: str, extra: dict | None = None) -> dict:
     """
@@ -66,6 +71,8 @@ async def login(data: UserLogin):
         raise HTTPException(status_code=401, detail=str(e))
 
 # login con correo google
+
+
 @router.post("/google")
 async def google_login(data: dict):
     try:
@@ -133,11 +140,13 @@ async def facebook_login(data: dict):
     try:
         token = data.get("token")
         if not token:
-            raise HTTPException(status_code=400, detail="Falta el token de Facebook")
+            raise HTTPException(
+                status_code=400, detail="Falta el token de Facebook")
 
         if not FB_APP_ID or not FB_APP_SECRET:
             print(" ERROR FACEBOOK LOGIN: faltan FB_APP_ID / FB_APP_SECRET en el entorno")
-            raise HTTPException(status_code=500, detail="Facebook no está configurado en el servidor")
+            raise HTTPException(
+                status_code=500, detail="Facebook no está configurado en el servidor")
 
         async with httpx.AsyncClient() as client:
             # 1. Verificar que el token es válido y fue emitido para NUESTRA app
@@ -149,6 +158,7 @@ async def facebook_login(data: dict):
                 },
             )
             info = debug.json().get("data", {})
+            
             if not info.get("is_valid") or str(info.get("app_id")) != str(FB_APP_ID):
                 raise HTTPException(
                     status_code=401, detail="Token de Facebook inválido")
@@ -169,12 +179,14 @@ async def facebook_login(data: dict):
         fb_user = response.json()
         email = fb_user.get("email")
         nombre = fb_user.get("name")
+        print("FB EMAIL:", email) 
 
         if not email:
             raise HTTPException(
                 status_code=400, detail="Facebook no devolvió el email, verifica los permisos de tu app")
 
         user = await users_collection.find_one({"email": email})
+        print("USER ROLE:", user.get("role") if user else None)
 
         if not user:
             new_user = {

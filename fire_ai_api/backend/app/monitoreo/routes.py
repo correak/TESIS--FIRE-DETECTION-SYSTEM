@@ -7,6 +7,7 @@ os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|timeout;300000
 
 from app.monitoreo.inference import rgb_detector, thermal_detector
 from app.monitoreo.camera_service import create_camera, get_cameras_by_location, update_camera, delete_camera, get_cameras_by_user, get_historial
+from app.monitoreo.helper import con_proxy   # NUEVO: agrega video_url y snapshot_url con proxy
 from fastapi import APIRouter, UploadFile, File, WebSocket, WebSocketDisconnect, Query, HTTPException, Depends
 from app.auth.schemas import CameraCreate, CameraUpdate
 from app.auth.dependencies import get_current_user, get_current_user_query
@@ -78,7 +79,8 @@ async def registrar_camara(data: CameraCreate, current_user: dict = Depends(get_
 @router.get("/cameras/user/me")
 async def listar_camaras_usuario(current_user: dict = Depends(get_current_user)):
     cameras = await get_cameras_by_user(current_user["_id"])
-    return cameras
+    # CAMBIO: cada cámara sale con video_url y snapshot_url apuntando al proxy
+    return [con_proxy(c) for c in cameras]
 
 
 @router.get("/cameras/{location_id}")
@@ -557,7 +559,8 @@ async def monitor_live(current_user: dict = Depends(get_current_user)):
                 "esp32_activo":                esp32_activo,
                 "ultima_conexion_esp32":       ultima_conexion_esp32,
                 "segundos_desde_ultimo_envio": segundos_desde_ultimo_envio,
-                "camaras": [{
+                # CAMBIO: con_proxy agrega video_url y snapshot_url a cada cámara
+                "camaras": [con_proxy({
                     "id":              str(c["_id"]),
                     "nombre":          c.get("nombre", "—"),
                     "tipo":            c.get("tipo", "rgb").upper(),
@@ -565,7 +568,7 @@ async def monitor_live(current_user: dict = Depends(get_current_user)):
                     "activa":          ref is not None and (ahora - ref).total_seconds() < 30,
                     "ultima_conexion": ref.astimezone(TZ_LIMA).strftime("%d/%m/%Y %H:%M:%S") if ref else None,
                     "url_stream":      c.get("url_stream"),
-                } for c, ref in zip(camaras_docs, refs)],
+                }) for c, ref in zip(camaras_docs, refs)],
                 "lat":       vivienda.get("lat"),
                 "lng":       vivienda.get("lng"),
                 "direccion": vivienda.get("direccion"),

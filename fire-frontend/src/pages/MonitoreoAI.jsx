@@ -87,7 +87,7 @@ function LocalCameraStream({ facingMode = "user", paused }) {
 
 
 /* =====================================================================
-   VISTA RESIDENTE — SIN CAMBIOS (CameraCard, StreamModal y MonitoreoAI)
+   VISTA RESIDENTE (CameraCard, StreamModal y VistaResidente)
 ===================================================================== */
 function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData }) {
     const hasDetections = cam.detections?.length > 0;
@@ -191,7 +191,7 @@ function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData
                 ) : (
                     <>
                         <CameraImage
-                            src={`${cam.ip.replace("/video", "")}/shot.jpg`}
+                            src={cam.snapshotUrl}
                             style={{
                                 width: "100%", height: "100%", objectFit: "cover", position: "absolute", top: 0, left: 0,
                                 filter: cam.filtroTermico
@@ -378,7 +378,7 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
                         </>
                     ) : (
                         <img
-                            src={`${cam.ip.replace("/video", "")}/video`}
+                            src={cam.videoUrl}
                             alt="stream"
                             style={{
                                 display: "block", width: "100%", height: "100%", objectFit: "cover",
@@ -716,7 +716,7 @@ function ResidenteRows({ residente, onVerEnVivo }) {
                         ) : cam.url_stream ? (
                             <>
                                 <CameraImage
-                                    src={`${cam.url_stream.replace("/video", "")}/shot.jpg`}
+                                    src={cam.snapshot_url}
                                     style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(3px) brightness(0.35)", position: "absolute", inset: 0 }}
                                     fallbackText=""
                                 />
@@ -818,6 +818,13 @@ function HistorialDetecciones() {
 
     useEffect(() => { cargar(); }, []);
 
+    // Filtrado
+    const filtrados = historial.filter(d => {
+        if (filtroResidente !== "Todos" && d.residente !== filtroResidente) return false;
+        if (filtroTipo !== "Todos" && d.tipo_camara !== filtroTipo) return false;
+        return true;
+    });
+
     const handleExportarExcel = (scope) => {
         let data;
         let sufijo;
@@ -900,12 +907,6 @@ function HistorialDetecciones() {
             setAviso("No se pudo generar el archivo Excel. Inténtalo de nuevo.");
         }
     };
-    // Filtrado
-    const filtrados = historial.filter(d => {
-        if (filtroResidente !== "Todos" && d.residente !== filtroResidente) return false;
-        if (filtroTipo !== "Todos" && d.tipo_camara !== filtroTipo) return false;
-        return true;
-    });
 
     const residentes_unico = [...new Set(historial.map(d => d.residente))];
 
@@ -1121,10 +1122,10 @@ function HistorialDetecciones() {
 
 
 /* =====================================================================
-   MonitoreoAI — VISTA RESIDENTE SIN CAMBIOS
+   VistaResidente — antes era el cuerpo de MonitoreoAI.
+   Ahora está separada para no romper la regla de los hooks.
 ===================================================================== */
-export default function MonitoreoAI() {
-    const role = getRole();
+function VistaResidente() {
     const [cameras, setCameras] = useState([]);
     const [selected, setSelected] = useState(null);
     const [showModal, setShowModal] = useState(false);
@@ -1139,43 +1140,42 @@ export default function MonitoreoAI() {
     const [editingCamera, setEditingCamera] = useState(null);
     const ipCamKey = cameras.filter(c => !c.isLocal).map(c => `${c.id}|${c.ip}`).join(",");
 
-    if (["superadmin", "adminlocal"].includes(role)) {
-        return <HistorialDetecciones />;
-    }
+    // Pide la lista al backend (trae video_url y snapshot_url ya con proxy).
+    // seleccionarId: cámara que debe quedar seleccionada (por ejemplo la recién creada)
+    const cargarCamaras = async (seleccionarId) => {
+        try {
+            const res = await obtenerCamarasUsuario();
+            const cams = res.data.map(c => ({
+                id: c.id, name: c.nombre, zone: c.location_id,
+                ubicacion: c.ubicacion || "",
+                ip: c.url_stream || "local",
+                videoUrl: c.video_url,
+                snapshotUrl: c.snapshot_url,
+                type: c.tipo === "rgb" ? "RGB" : "Térmica",
+                isLocal: !c.url_stream,
+                status: c.url_stream ? (estadoCache[c.id] ?? "online") : "online",
+                recording: false, detections: [], temp: null, area: null, nv: false,
+                filtroTermico: c.filtro_termico || false,
+            }));
+            setCameras(cams);
+            setSelected(prev =>
+                cams.find(c => c.id === (seleccionarId ?? prev?.id)) || cams[0] || null
+            );
+            setStreamCamera(prev => prev ? (cams.find(c => c.id === prev.id) || null) : prev);
+        } catch (err) {
+            console.error("Error cargando cámaras:", err);
+        } finally {
+            setLoading(false);
+        }
+    };
 
-    useEffect(() => {
-        const cargarCamaras = async () => {
-            try {
-                const res = await obtenerCamarasUsuario();
-                const cams = res.data.map(c => ({
-                    id: c.id, name: c.nombre, zone: c.location_id,
-                    ubicacion: c.ubicacion || "",
-                    ip: c.url_stream || "local",
-                    type: c.tipo === "rgb" ? "RGB" : "Térmica",
-                    isLocal: !c.url_stream,
-                    status: c.url_stream ? (estadoCache[c.id] ?? "online") : "online",
-                    recording: false, detections: [], temp: null, area: null, nv: false,
-                    filtroTermico: c.filtro_termico || false,
-                }));
-                setCameras(cams);
-                if (cams.length > 0) setSelected(cams[0]);
-            } catch (err) {
-                console.error("Error cargando cámaras:", err);
-            } finally {
-                setLoading(false);
-            }
-        };
-        cargarCamaras();
-    }, []);
+    useEffect(() => { cargarCamaras(); }, []);
 
     useEffect(() => {
         const cargarAlertas = async () => {
             try {
                 const res = await obtenerAlertasRecientes();
-                const alertasValidas = (res.data || []).filter(alerta => {
-                    return true;
-                });
-                setAlertasRecientes(alertasValidas);
+                setAlertasRecientes(res.data || []);
             } catch (err) {
                 console.error("Error cargando alertas:", err);
                 setAlertasRecientes([]);
@@ -1299,13 +1299,15 @@ export default function MonitoreoAI() {
         let cancelado = false;
         const fallos = {};   // fallos consecutivos por cámara
 
+        // Prueba la cámara a través del proxy del backend (snapshotUrl)
         const probar = (cam) => new Promise(resolve => {
+            if (!cam.snapshotUrl) { resolve(false); return; }
             const img = new Image();
             const t = setTimeout(() => { img.src = ""; resolve(false); }, 8000);
             img.onload = () => { clearTimeout(t); resolve(true); };
             img.onerror = () => { clearTimeout(t); resolve(false); };
-            const base = normalizarUrl(cam.ip).replace(/\/video\/?$/, "").replace(/\/$/, "");
-            img.src = `${base}/shot.jpg?t=${Date.now()}`;
+            const sep = cam.snapshotUrl.includes("?") ? "&" : "?";
+            img.src = `${cam.snapshotUrl}${sep}t=${Date.now()}`;
         });
 
         const verificar = async () => {
@@ -1356,10 +1358,8 @@ export default function MonitoreoAI() {
                 filtro_termico: cam.filtroTermico || false,
                 ...(cam.password ? { password: cam.password } : {}),
             });
-            const { password, ...sinPassword } = cam;     // no guardamos la contraseña en el estado
-            const nueva = { ...sinPassword, id: res.data.camera.id };
-            setCameras(prev => [...prev, nueva]);
-            setSelected(nueva);
+            // Se vuelve a pedir la lista para que traiga videoUrl y snapshotUrl
+            await cargarCamaras(res.data.camera.id);
         } catch (err) { console.error("Error registrando cámara:", err); }
     };
 
@@ -1373,13 +1373,8 @@ export default function MonitoreoAI() {
                 filtro_termico: updatedCam.filtroTermico || false,
                 ...(updatedCam.password ? { password: updatedCam.password } : {}),
             });
-
-            // La contraseña nunca se guarda en el estado del front
-            const { password, ...sinPassword } = updatedCam;
-
-            setCameras(prev => prev.map(c => c.id === sinPassword.id ? { ...c, ...sinPassword } : c));
-            setSelected(prev => (prev?.id === sinPassword.id ? { ...prev, ...sinPassword } : prev));
-            setStreamCamera(prev => (prev?.id === sinPassword.id ? { ...prev, ...sinPassword } : prev));
+            // La contraseña nunca queda en el estado: se recarga la lista desde el backend
+            await cargarCamaras();
         } catch (err) {
             console.error("Error actualizando cámara:", err);
             throw err;                      // el modal muestra el error y NO se cierra
@@ -1640,4 +1635,16 @@ export default function MonitoreoAI() {
 
         </div>
     );
+}
+
+
+/* =====================================================================
+   MonitoreoAI — elige la vista según el rol
+===================================================================== */
+export default function MonitoreoAI() {
+    const role = getRole();
+    if (["superadmin", "adminlocal"].includes(role)) {
+        return <HistorialDetecciones />;
+    }
+    return <VistaResidente />;
 }
