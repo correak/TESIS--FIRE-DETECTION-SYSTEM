@@ -432,39 +432,65 @@ async def update_profile(
 ):
     es_superadmin = current_user["role"] == "superadmin"
     es_propio = str(current_user.get("_id")) == user_id
- 
+
     if not (es_superadmin or es_propio):
         raise HTTPException(status_code=403, detail="No tienes permiso para editar este usuario")
- 
+
+    try:
+        oid = ObjectId(user_id)
+    except (InvalidId, TypeError):
+        raise HTTPException(status_code=400, detail="ID de usuario inválido")
+
     try:
         update_dict = data.model_dump(exclude_none=True)
- 
+
         if "role" in update_dict and not es_superadmin:
             raise HTTPException(status_code=403, detail="Solo el superadmin puede cambiar roles")
- 
-        # Un usuario normal NO puede cambiar su propia ubicación (location_id) ni su tipo de vivienda:
-        # con eso podría "mudarse" a otro edificio y ver sus datos. Solo el superadmin.
-        if not es_superadmin and update_dict.get("vivienda"):
+
+        # Leemos al usuario que se está editando para saber si ya tiene ubicación.
+        usuario_objetivo = await users_collection.find_one({"_id": oid})
+        if not usuario_objetivo:
+            raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+        ya_tiene_ubicacion = bool(
+            (usuario_objetivo.get("vivienda") or {}).get("location_id")
+        )
+
+        # Un usuario normal NO puede cambiar su ubicación (location_id) ni su tipo
+        # de vivienda una vez asignados: podría "mudarse" a otro edificio y ver sus datos.
+        # Pero SÍ puede definirlos la primera vez (registro con Google/Facebook/Apple).
+        if not es_superadmin and update_dict.get("vivienda") and ya_tiene_ubicacion:
             update_dict["vivienda"].pop("location_id", None)
             update_dict["vivienda"].pop("tipo", None)
- 
+
+        # Actualizar la vivienda campo por campo, para que editar la dirección
+        # no borre location_id ni tipo.
+        if "vivienda" in update_dict:
+            vivienda_nueva = update_dict.pop("vivienda")
+            for campo, valor in vivienda_nueva.items():
+                update_dict[f"vivienda.{campo}"] = valor
+
         # El email no puede repetirse con otro usuario
         if "email" in update_dict:
             repetido = await users_collection.find_one({
                 "email": update_dict["email"],
-                "_id": {"$ne": ObjectId(user_id)},
+                "_id": {"$ne": oid},
             })
             if repetido:
                 raise HTTPException(status_code=400, detail="Ese email ya está en uso")
- 
+
         await update_user_profile(user_id, update_dict)
-        return {"msg": "Perfil actualizado", "id": user_id}
+
+        # Devolvemos el usuario actualizado para que el frontend lo guarde tal cual
+        actualizado = await users_collection.find_one({"_id": oid}, {"password": 0})
+        actualizado["_id"] = str(actualizado["_id"])
+
+        return {"msg": "Perfil actualizado", "id": user_id, "user": actualizado}
     except HTTPException:
         raise
     except Exception as e:
         print(f" ERROR UPDATE PROFILE: {e}")
         raise HTTPException(status_code=400, detail=str(e))
-
 
 @router.get("/dashboard/stats", response_model=DashboardStats)
 async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):

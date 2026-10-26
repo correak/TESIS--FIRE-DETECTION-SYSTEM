@@ -1,6 +1,6 @@
 import re
 from bson import ObjectId
-from app.database.mongo import users_collection, sync_to_atlas  
+from app.database.mongo import users_collection, sync_to_atlas
 from app.auth.security import verify_password, create_access_token, hash_password
 from app.auth.schemas import RoleEnum, LocationTypeEnum, UserRegister
 

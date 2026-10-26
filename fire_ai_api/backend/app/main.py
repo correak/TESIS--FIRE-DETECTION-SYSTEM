@@ -9,23 +9,21 @@ from app.sensor.sensor_routes import router as sensor_router
 from app.device_iot.device_iot_routes import router as device_iot_routes
 from app.soporte.soporte_routes import router as soporte_router
 from app.alert.routes import router as alertas_router
-
+from app.camara_proxy import router as camara_proxy_router
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):         
+async def lifespan(app: FastAPI):
     tarea = asyncio.create_task(vigilar_camaras())
     yield
     tarea.cancel()
 
 
-app = FastAPI(lifespan=lifespan)           
+app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "https://tesis-fire-detection-system-ashen.vercel.app",
-    ],
+    allow_origins=["http://localhost:5173"],
+    allow_origin_regex=r"https://firesy-detection-system.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -37,3 +35,4 @@ app.include_router(sensor_router)
 app.include_router(device_iot_routes)
 app.include_router(soporte_router)
 app.include_router(alertas_router)
+app.include_router(camara_proxy_router)
