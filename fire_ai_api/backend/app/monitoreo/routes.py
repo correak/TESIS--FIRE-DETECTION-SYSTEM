@@ -8,7 +8,7 @@ os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|timeout;300000
 from app.monitoreo.inference import rgb_detector, thermal_detector
 from app.monitoreo.camera_service import create_camera, get_cameras_by_location, update_camera, delete_camera, get_cameras_by_user, get_historial
 from app.monitoreo.helper import con_proxy   # NUEVO: agrega video_url y snapshot_url con proxy
-from fastapi import APIRouter, UploadFile, File, WebSocket, WebSocketDisconnect, Query, HTTPException, Depends
+from fastapi import APIRouter, UploadFile, File, WebSocket, WebSocketDisconnect, Query, HTTPException, Depends, Request
 from app.auth.schemas import CameraCreate, CameraUpdate
 from app.auth.dependencies import get_current_user, get_current_user_query
 from app.monitoreo.risk import calcular_risk_score
@@ -28,6 +28,8 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from pydantic import BaseModel
 from typing import Optional
+
+
 
 
 TZ_LIMA = timezone(timedelta(hours=-5))
@@ -77,10 +79,9 @@ async def registrar_camara(data: CameraCreate, current_user: dict = Depends(get_
 
 
 @router.get("/cameras/user/me")
-async def listar_camaras_usuario(current_user: dict = Depends(get_current_user)):
+async def listar_camaras_usuario(request: Request, current_user: dict = Depends(get_current_user)):
     cameras = await get_cameras_by_user(current_user["_id"])
-    # CAMBIO: cada cámara sale con video_url y snapshot_url apuntando al proxy
-    return [con_proxy(c) for c in cameras]
+    return [con_proxy(c, request) for c in cameras]
 
 
 @router.get("/cameras/{location_id}")
@@ -451,7 +452,7 @@ async def descargar_video_evidencia(
 
 
 @router.get("/monitor/live")
-async def monitor_live(current_user: dict = Depends(get_current_user)):
+async def monitor_live(request: Request, current_user: dict = Depends(get_current_user)):
     if current_user["role"] not in ("superadmin", "adminlocal"):
         raise HTTPException(status_code=403, detail="Sin acceso")
     try:
