@@ -14,32 +14,49 @@ async def create_camera(data: CameraCreate, user_id: str):
     del camera_dict["_id"]
     return camera_dict
 
-#funcion para obtener camaras por location_id
 async def get_cameras_by_location(location_id: str):
-    cursor = cameras_collection.find({"location_id": location_id})
+    cursor = cameras_collection.find({"location_id": location_id}, {"password": 0})
     cameras = await cursor.to_list(length=50)
     for c in cameras:
         c["id"] = str(c["_id"])
-        del c["_id"]         
+        del c["_id"]
     return cameras
 
-#fucion para actualizar camara
-async def update_camera(camera_id: str, update_data: dict):
-    update_data = {k: v for k, v in update_data.items() if v is not None}
-    await cameras_collection.update_one(
-        {"_id": ObjectId(camera_id)},
-        {"$set": update_data}
-    )
-    return True
+async def update_camera(camera_id: str, update_data: dict, user_id: str | None = None):
+    try:
+        oid = ObjectId(camera_id)
+    except Exception:
+        return None
 
-#funcion para eliminar camara
-async def delete_camera(camera_id: str):
-    await cameras_collection.delete_one({"_id": ObjectId(camera_id)})
-    return True
+    filtro = {"_id": oid}
+    if user_id:
+        filtro["user_id"] = user_id          
 
-#funcion para obtener camaras por user_id
+    result = await cameras_collection.update_one(filtro, {"$set": update_data})
+    if result.matched_count == 0:
+        return None
+
+    doc = await cameras_collection.find_one({"_id": oid})
+    doc["id"] = str(doc["_id"])
+    del doc["_id"]
+    doc.pop("password", None)                
+    return doc
+
+async def delete_camera(camera_id: str, user_id: str | None = None):
+    try:
+        oid = ObjectId(camera_id)
+    except Exception:
+        return False
+
+    filtro = {"_id": oid}
+    if user_id:
+        filtro["user_id"] = user_id
+
+    result = await cameras_collection.delete_one(filtro)
+    return result.deleted_count > 0
+
 async def get_cameras_by_user(user_id: str):
-    cursor = cameras_collection.find({"user_id": user_id})
+    cursor = cameras_collection.find({"user_id": user_id}, {"password": 0})
     cameras = await cursor.to_list(length=50)
     for c in cameras:
         c["id"] = str(c["_id"])
@@ -54,7 +71,6 @@ async def get_historial_by_location(location_id: str):
         del h["_id"]
     return historial
 
-# en camera_service.py
 async def get_historial(role: str, location_id: str = None):
     if role == "superadmin":
         cursor = db.detecciones_camara.find()

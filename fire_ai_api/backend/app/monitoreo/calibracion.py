@@ -72,3 +72,18 @@ async def get_umbrales_adaptivos(location_id: str) -> dict:
             "critical": baseline["aire"] * 3.5,
         },
     }
+
+
+async def tiene_deteccion_camara_reciente(location_id: str, minutos: int = 2) -> bool:
+    """
+    Verifica si el motor de fusión (cámara + sensores) analizó
+    esta ubicación en los últimos `minutos`. Si es así, significa
+    que el sistema de cámara está activo y debe ser la fuente
+    oficial de alertas — el módulo de sensores no debe duplicar.
+    """
+    limite = datetime.now(timezone.utc) - timedelta(minutes=minutos)
+    doc = await db.detecciones_fusion.find_one({
+        "location_id": location_id,
+        "timestamp": {"$gte": limite}
+    })
+    return doc is not None

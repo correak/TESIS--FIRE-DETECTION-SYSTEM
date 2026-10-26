@@ -1,17 +1,61 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-    FaUser, FaIdCard, FaPhone, FaTrash, FaSave, FaTimes,
-    FaEye, FaEyeSlash, FaRegUser, FaHome, FaLock, FaChevronDown
-} from "react-icons/fa";
-import { LuLockKeyhole } from "react-icons/lu";
-import { getRole, removeToken, setUser, getUser, setNombre } from "../utils/auth";
+import { FaTrash, FaSave, FaTimes, FaEye, FaEyeSlash, FaChevronDown } from "react-icons/fa";
+import { removeToken, setUser, getUser, setNombre } from "../utils/auth";
 import API from "../services/api_fire";
 import "../styles/configuracionPerfil.css";
-import { FaUserAlt } from "react-icons/fa";
-import { PiLockKeyFill } from "react-icons/pi";
-import { useToast } from "../utils/useToast";
 import { useToastGlobal } from "../components/ui/ToastContext";
+import ModalDeleteUser from "../components/modal/ModalDeleteUser";
+import ModalMessage from "../components/modal/ModalMessage";
+import perfilIcon from "../assets/images/perfil.png";
+
+// ─── Etiqueta del rol (el color lo da la clase pf-local: celeste solo para adminlocal) ───
+const BADGE_ROL = {
+    superadmin: "Super Admin",
+    analista: "Analista",
+    user: "Residente",
+    adminlocal: "Admin Local",
+};
+
+// ─── Banner de cabecera ──────────────────────────────────────────────────────
+function BannerPerfil({ badge, titulo, subtitulo }) {
+    return (
+        <div className="pf-banner">
+            <div className="pf-banner-bg" style={{ backgroundImage: `url(${perfilIcon})` }} />
+            <div className="pf-banner-overlay" />
+
+            <div className="pf-banner-main">
+                <div className="pf-banner-avatar">
+                    <img src={perfilIcon} alt="Perfil" />
+                </div>
+                <div>
+                    <h2 className="pf-banner-title">{titulo}</h2>
+                    <p className="pf-banner-sub">{subtitulo}</p>
+                    <span className="pf-banner-badge">{badge}</span>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// ─── Helpers de formulario ───────────────────────────────────────────────────
+function Panel({ title, children }) {
+    return (
+        <div className="pf-panel">
+            <div className="pf-panel-head"><span>{title}</span></div>
+            <div className="pf-panel-body">{children}</div>
+        </div>
+    );
+}
+
+function Campo({ label, children }) {
+    return (
+        <div className="pf-field">
+            <label>{label}</label>
+            {children}
+        </div>
+    );
+}
 
 export default function ConfiguracionPerfil() {
     const navigate = useNavigate();
@@ -21,16 +65,26 @@ export default function ConfiguracionPerfil() {
     const [isOpen, setIsOpen] = useState(false);
     const dropdownRef = useRef(null);
     const { showToast } = useToastGlobal();
+
+    // Guardado de perfil
+    const [perfilGuardado, setPerfilGuardado] = useState(false);
+    const [veniaIncompleto, setVeniaIncompleto] = useState(false);
+
+    // Eliminación de cuenta
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+    const [cuentaEliminada, setCuentaEliminada] = useState(false);
+
     const [userData, setUserData] = useState({
         nombre: "", apellido: "", email: "", password: "",
         dni: "", telefono: "", rol: "",
         vivienda: {
             location_id: "", tipo: "casa", nombre_lugar: "",
-            direccion: "", numero_residencia: "", referencia: ""
+            direccion: "", numero_residencia: "", referencia: "",
+            lat: "", lng: ""
         }
     });
 
-    // al cargar, si perfil incompleto entra en modo edición automáticamente
     useEffect(() => {
         const currentUser = getUser();
         if (!currentUser || !currentUser._id) {
@@ -51,14 +105,14 @@ export default function ConfiguracionPerfil() {
                 nombre_lugar: currentUser.vivienda?.nombre_lugar || "",
                 direccion: currentUser.vivienda?.direccion || "",
                 numero_residencia: currentUser.vivienda?.numero_residencia || "",
-                referencia: currentUser.vivienda?.referencia || ""
+                referencia: currentUser.vivienda?.referencia || "",
+                lat: currentUser.vivienda?.lat ?? "",
+                lng: currentUser.vivienda?.lng ?? ""
             }
         });
 
         // si perfil incompleto, activa edición automáticamente
-        if (!currentUser.perfil_completo) {
-            setIsEditing(true);
-        }
+        if (!currentUser.perfil_completo) setIsEditing(true);
 
         setLoading(false);
     }, [navigate]);
@@ -94,10 +148,27 @@ export default function ConfiguracionPerfil() {
         setIsOpen(false);
     };
 
+    const handleUsarMiUbicacion = () => {
+        if (!navigator.geolocation) {
+            showToast("No disponible", "Tu navegador no soporta geolocalización", "warning");
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            (pos) => setUserData(prev => ({
+                ...prev,
+                vivienda: {
+                    ...prev.vivienda,
+                    lat: pos.coords.latitude.toFixed(6),
+                    lng: pos.coords.longitude.toFixed(6),
+                }
+            })),
+            () => showToast("No se pudo obtener la ubicación", "Revisa los permisos del navegador", "warning"),
+            { enableHighAccuracy: true, timeout: 10000 }
+        );
+    };
     const handleUpdate = async () => {
         const currentUser = getUser();
 
-        // validaciones
         if (!userData.dni || !/^\d{8}$/.test(userData.dni)) {
             showToast("DNI inválido", "El DNI debe tener exactamente 8 dígitos", "warning");
             return;
@@ -111,8 +182,24 @@ export default function ConfiguracionPerfil() {
             return;
         }
 
+        const { lat, lng } = userData.vivienda;
+        const hayGps = lat !== "" || lng !== "";
+        if (hayGps) {
+            const la = Number(lat), lo = Number(lng);
+            if (lat === "" || lng === "" || Number.isNaN(la) || Number.isNaN(lo)
+                || la < -90 || la > 90 || lo < -180 || lo > 180) {
+                showToast("GPS inválido", "Latitud entre -90 y 90, longitud entre -180 y 180", "warning");
+                return;
+            }
+        }
+        const viviendaFinal = {
+            ...userData.vivienda,
+            lat: hayGps ? Number(lat) : undefined,
+            lng: hayGps ? Number(lng) : undefined,
+        };
+
         try {
-            const updatePayload = { ...userData };
+            const updatePayload = { ...userData, vivienda: viviendaFinal };
             delete updatePayload.rol;
             delete updatePayload.email;
             if (!updatePayload.password || updatePayload.password.trim() === "") {
@@ -120,34 +207,46 @@ export default function ConfiguracionPerfil() {
             }
             updatePayload.perfil_completo = true;
             await API.put(`/auth/profile/update/${currentUser._id}`, updatePayload);
-            const storageUser = { ...currentUser, ...userData, perfil_completo: true };
+
+            setVeniaIncompleto(!currentUser.perfil_completo);
+
+            const storageUser = { ...currentUser, ...userData, vivienda: viviendaFinal, perfil_completo: true };
             delete storageUser.password;
             setUser(storageUser);
             setNombre(userData.nombre);
             setIsEditing(false);
             setUserData(prev => ({ ...prev, password: "" }));
-            showToast("¡Perfil actualizado!", "Datos de usuario actualizados", "success");
 
-            if (!currentUser.perfil_completo) {
-                navigate("/dashboard");
-            }
+            setPerfilGuardado(true);
         } catch (error) {
             showToast("Error", error.response?.data?.detail || "Error al actualizar", "error");
         }
     };
 
+    const cerrarPerfilGuardado = () => {
+        setPerfilGuardado(false);
+        if (veniaIncompleto) navigate("/dashboard");
+    };
 
     const handleDelete = async () => {
         const currentUser = getUser();
-        if (window.confirm("¿Estás segura? Esta acción es permanente.")) {
-            try {
-                await API.delete(`/auth/profile/delete/${currentUser._id}`);
-                removeToken();
-                navigate("/login");
-            } catch (error) {
-                alert("Error al eliminar cuenta.");
-            }
+        setDeleting(true);
+        try {
+            await API.delete(`/auth/profile/delete/${currentUser._id}`);
+            setConfirmDelete(false);
+            setCuentaEliminada(true);
+        } catch (error) {
+            setConfirmDelete(false);
+            showToast("Error", error.response?.data?.detail || "Error al eliminar la cuenta", "error");
+        } finally {
+            setDeleting(false);
         }
+    };
+
+    const finalizarEliminacion = () => {
+        setCuentaEliminada(false);
+        removeToken();
+        navigate("/login");
     };
 
     if (loading) return <div className="loading-screen">Cargando...</div>;
@@ -156,9 +255,11 @@ export default function ConfiguracionPerfil() {
     const isStaffGlobal = userData.rol === "superadmin" || userData.rol === "analista";
     const canEditLocationID = isEditing && isResidente && userData.vivienda.tipo === "casa";
     const canEditDireccion = isEditing && isResidente && userData.vivienda.tipo === "casa";
+    const canEditGps = isEditing && isResidente;
+
     const perfilIncompleto = (() => {
         if (getUser()?.perfil_completo === true) return false;
-        if (["superadmin", "analista"].includes(userData.rol)) return false; 
+        if (["superadmin", "analista"].includes(userData.rol)) return false;
         if (!userData.dni || !userData.telefono) return true;
         if (["user", "adminlocal"].includes(userData.rol)) {
             if (!userData.vivienda?.location_id) return true;
@@ -166,150 +267,168 @@ export default function ConfiguracionPerfil() {
         return false;
     })();
 
-
     return (
-        <>
-            <div className="perfil-container">
-                <div className="perfil-card">
-                    <div className="perfil-header">
-                        <h2>Mi Perfil de Usuario</h2>
-                        {perfilIncompleto}
+        <div className={`pf-page ${userData.rol === "adminlocal" ? "pf-local" : ""}`}>
+            <BannerPerfil
+                badge={BADGE_ROL[userData.rol] || BADGE_ROL.user}
+                titulo="Mi perfil de usuario"
+                subtitulo="Administra tu información personal y de seguridad"
+            />
 
+            <form className="pf-form" onSubmit={(e) => e.preventDefault()}>
+
+                <Panel title="Información personal">
+                    <div className="pf-row">
+                        <Campo label="Nombre">
+                            <input className="pf-input" name="nombre" value={userData.nombre} onChange={handleChange} disabled={!isEditing} />
+                        </Campo>
+                        <Campo label="Apellido">
+                            <input className="pf-input" name="apellido" value={userData.apellido} onChange={handleChange} disabled={!isEditing} />
+                        </Campo>
                     </div>
+                    <div className="pf-row">
+                        <Campo label="DNI">
+                            <input className="pf-input" name="dni" value={userData.dni} onChange={handleChange} disabled={!isEditing} />
+                        </Campo>
+                        <Campo label="Teléfono">
+                            <input className="pf-input" name="telefono" value={userData.telefono} onChange={handleChange} disabled={!isEditing} />
+                        </Campo>
+                    </div>
+                </Panel>
 
-                    <form className="perfil-form" onSubmit={(e) => e.preventDefault()}>
-
-                        <div className="personal-section">
-                            <h3><FaUserAlt /> Información Personal</h3>
-                            <div className="input-row">
-                                <div className="input-field1">
-                                    <label>Nombre</label>
-                                    <input name="nombre" value={userData.nombre} onChange={handleChange} disabled={!isEditing} />
-                                </div>
-                                <div className="input-field1">
-                                    <label>Apellido</label>
-                                    <input name="apellido" value={userData.apellido} onChange={handleChange} disabled={!isEditing} />
-                                </div>
-                            </div>
-                            <div className="input-row">
-                                <div className="input-field1">
-                                    <label>DNI</label>
-                                    <input name="dni" value={userData.dni} onChange={handleChange} disabled={!isEditing} />
-                                </div>
-                                <div className="input-field1">
-                                    <label>Teléfono</label>
-                                    <input name="telefono" value={userData.telefono} onChange={handleChange} disabled={!isEditing} />
-                                </div>
-                            </div>
-                        </div>
-
-                        {!isStaffGlobal && (
-                            <div className="location-section">
-                                <h3><FaHome /> Ubicación Residencial</h3>
-                                <div className="input-row">
-                                    {/* COMBOBOX MODERNO ACTUALIZADO */}
-                                    <div className="input-field1">
-                                        <label>Tipo de Vivienda</label>
-                                        <div className="custom-combobox-container" ref={dropdownRef}>
-                                            <div
-                                                className={`combobox-display ${isOpen ? 'active' : ''} ${(!isEditing || !isResidente) ? 'disabled-combo' : ''}`}
-                                                onClick={() => isEditing && isResidente && setIsOpen(!isOpen)}
-                                            >
-                                                <span className="selected-text">
-                                                    {userData.vivienda.tipo === "casa" ? "Casa Independiente" : "Edificio / Complejo"}
-                                                </span>
-                                                {isEditing && isResidente && <FaChevronDown className={`select-arrow ${isOpen ? 'rotate' : ''}`} />}
-                                            </div>
-
-                                            {isOpen && (
-                                                <ul className="combobox-dropdown">
-                                                    <li onClick={() => handleSelectTipo("casa")} className={userData.vivienda.tipo === "casa" ? "active" : ""}>
-                                                        Casa Independiente
-                                                    </li>
-                                                    <li onClick={() => handleSelectTipo("complejo")} className={userData.vivienda.tipo === "complejo" ? "active" : ""}>
-                                                        Edificio / Complejo
-                                                    </li>
-                                                </ul>
-                                            )}
-                                        </div>
+                {!isStaffGlobal && (
+                    <Panel title="Ubicación residencial">
+                        <div className="pf-row">
+                            <Campo label="Tipo de vivienda">
+                                <div className="pf-combo" ref={dropdownRef}>
+                                    <div
+                                        className={`pf-combo-display${isOpen ? " is-open" : ""}${(!isEditing || !isResidente) ? " is-disabled" : ""}`}
+                                        onClick={() => isEditing && isResidente && setIsOpen(!isOpen)}
+                                    >
+                                        <span>{userData.vivienda.tipo === "casa" ? "Casa independiente" : "Edificio / Complejo"}</span>
+                                        {isEditing && isResidente && <FaChevronDown className={`pf-combo-arrow${isOpen ? " is-open" : ""}`} />}
                                     </div>
-
-                                    <div className="input-field1">
-                                        <label>ID de Ubicación</label>
-                                        <input name="location_id" value={userData.vivienda.location_id} onChange={handleViviendaChange} disabled={!canEditLocationID} className={!canEditLocationID ? "input-readonly" : ""} />
-                                    </div>
-                                </div>
-                                <div className="input-field1 full-width">
-                                    <label>Dirección Base</label>
-                                    <input name="direccion" value={userData.vivienda.direccion} onChange={handleViviendaChange} disabled={!canEditDireccion} className={!canEditDireccion ? "input-readonly" : ""} />
-                                </div>
-                                <div className="input-row">
-                                    <div className="input-field1">
-                                        <label>N° / Departamento</label>
-                                        <input name="numero_residencia" value={userData.vivienda.numero_residencia} onChange={handleViviendaChange} disabled={!isEditing} />
-                                    </div>
-                                    <div className="input-field1">
-                                        <label>Referencia</label>
-                                        <input name="referencia" value={userData.vivienda.referencia} onChange={handleViviendaChange} disabled={!isEditing} />
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        <div className="personal-section">
-                            <h3><PiLockKeyFill /> Seguridad de la Cuenta</h3>
-                            <div className="input-field1 password-group" style={{ position: 'relative' }}>
-                                <label>Nueva Contraseña</label>
-                                <div className="password-wrapper">
-
-                                    <input
-                                        type={showPassword ? "text" : "password"}
-                                        name="password"
-                                        placeholder="Nueva contraseña"
-                                        value={userData.password}
-                                        onChange={handleChange}
-                                        disabled={!isEditing}
-                                        className="password-input-perfil"
-                                    />
-                                    {isEditing && (
-                                        <button type="button" className="password-toggle-perfil" onClick={() => setShowPassword(!showPassword)}>
-                                            {showPassword ? <FaEyeSlash /> : <FaEye />}
-                                        </button>
+                                    {isOpen && (
+                                        <ul className="pf-combo-list">
+                                            <li className={userData.vivienda.tipo === "casa" ? "is-active" : ""} onClick={() => handleSelectTipo("casa")}>
+                                                Casa independiente
+                                            </li>
+                                            <li className={userData.vivienda.tipo === "complejo" ? "is-active" : ""} onClick={() => handleSelectTipo("complejo")}>
+                                                Edificio / Complejo
+                                            </li>
+                                        </ul>
                                     )}
                                 </div>
-                                <p className="password-info-label"> !Cifrado de seguridad activo</p>
-                            </div>
+                            </Campo>
+                            <Campo label="ID de ubicación">
+                                <input className="pf-input" name="location_id" value={userData.vivienda.location_id} onChange={handleViviendaChange} disabled={!canEditLocationID} />
+                            </Campo>
+                        </div>
+                        <div className="pf-row pf-row--single">
+                            <Campo label="Dirección base">
+                                <input className="pf-input" name="direccion" value={userData.vivienda.direccion} onChange={handleViviendaChange} disabled={!canEditDireccion} />
+                            </Campo>
+                        </div>
+                        <div className="pf-row">
+                            <Campo label="N° / Departamento">
+                                <input className="pf-input" name="numero_residencia" value={userData.vivienda.numero_residencia} onChange={handleViviendaChange} disabled={!isEditing} />
+                            </Campo>
+                            <Campo label="Referencia">
+                                <input className="pf-input" name="referencia" value={userData.vivienda.referencia} onChange={handleViviendaChange} disabled={!isEditing} />
+                            </Campo>
                         </div>
 
-                        <div className="perfil-actions">
-                            {/* oculta eliminar si perfil incompleto */}
-                            {!perfilIncompleto && (
-                                <button type="button" className="btn-delete" onClick={handleDelete}>
-                                    <FaTrash /> Eliminar Cuenta
-                                </button>
-                            )}
+                        <Campo label="Ubicación">
+                            <button
+                                type="button"
+                                className="pf-btn pf-btn--primary"
+                                onClick={handleUsarMiUbicacion}
+                                disabled={!canEditGps}
+                                style={{ width: "100%" }}
+                            >
+                                Actualizar mi ubicación actual
+                            </button>
+                        </Campo>
+                    </Panel>
+                )}
 
-                            {/* si perfil incompleto solo muestra guardar */}
-                            {perfilIncompleto ? (
-                                <div className="edit-group">
-                                    <button type="button" className="btn-save" onClick={handleUpdate}>
-                                        <FaSave /> Guardar y continuar
-                                    </button>
-                                </div>
-                            ) : !isEditing ? (
-                                <button type="button" className="btn-edit" onClick={() => setIsEditing(true)}>
-                                    Modificar Mi Perfil
+                <Panel title="Seguridad de la cuenta">
+                    <Campo label="Nueva contraseña">
+                        <div className="pf-pass">
+                            <input
+                                className="pf-input"
+                                type={showPassword ? "text" : "password"}
+                                name="password"
+                                placeholder="Déjalo vacío para mantener la actual"
+                                value={userData.password}
+                                onChange={handleChange}
+                                disabled={!isEditing}
+                            />
+                            {isEditing && (
+                                <button type="button" className="pf-pass-toggle" onClick={() => setShowPassword(!showPassword)}>
+                                    {showPassword ? <FaEyeSlash /> : <FaEye />}
                                 </button>
-                            ) : (
-                                <div className="edit-group">
-                                    <button type="button" className="btn-save" onClick={handleUpdate}><FaSave /> Guardar Cambios</button>
-                                    <button type="button" className="btn-cancel" onClick={() => setIsEditing(false)}><FaTimes /> Cancelar</button>
-                                </div>
                             )}
                         </div>
-                    </form>
+                    </Campo>
+                </Panel>
+
+                <div className="pf-actions">
+                    {!perfilIncompleto && (
+                        <button type="button" className="pf-btn pf-btn--danger" onClick={() => setConfirmDelete(true)}>
+                            <FaTrash /> Eliminar cuenta
+                        </button>
+                    )}
+
+                    <div className="pf-actions-right">
+                        {perfilIncompleto ? (
+                            <button type="button" className="pf-btn pf-btn--primary" onClick={handleUpdate}>
+                                <FaSave /> Guardar y continuar
+                            </button>
+                        ) : !isEditing ? (
+                            <button type="button" className="pf-btn pf-btn--primary" onClick={() => setIsEditing(true)}>
+                                Modificar mi perfil
+                            </button>
+                        ) : (
+                            <>
+                                <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setIsEditing(false)}>
+                                    <FaTimes /> Cancelar
+                                </button>
+                                <button type="button" className="pf-btn pf-btn--primary" onClick={handleUpdate}>
+                                    <FaSave /> Guardar cambios
+                                </button>
+                            </>
+                        )}
+                    </div>
                 </div>
-            </div>
-        </>
+            </form>
+
+            {/* Mensaje de éxito después de guardar */}
+            <ModalMessage
+                isOpen={perfilGuardado}
+                onClose={cerrarPerfilGuardado}
+                title="¡Perfil actualizado!"
+                description="Tus datos se guardaron correctamente."
+                buttonText="Aceptar"
+            />
+
+            {/* Confirmación antes de eliminar */}
+            <ModalDeleteUser
+                isOpen={confirmDelete}
+                onClose={() => setConfirmDelete(false)}
+                onDelete={handleDelete}
+                loading={deleting}
+                message="¿Estás seguro de eliminar tu cuenta? Esta acción es permanente."
+            />
+
+            {/* Mensaje de éxito después de eliminar */}
+            <ModalMessage
+                isOpen={cuentaEliminada}
+                onClose={finalizarEliminacion}
+                title="¡Cuenta eliminada!"
+                description="Tu cuenta se eliminó correctamente. Te redirigiremos al inicio de sesión."
+                buttonText="Aceptar"
+            />
+        </div>
     );
 }

@@ -14,6 +14,11 @@ ATLAS_URI = os.getenv("MONGO_URI", "")
 atlas_client = AsyncIOMotorClient(ATLAS_URI) if ATLAS_URI else None
 atlas_db = atlas_client["fire_ai_database"] if atlas_client else None
 
+# Interruptor para activar/desactivar la sincronización con Atlas.
+# Por defecto está DESACTIVADA. Para reactivarla, agrega en tu .env:
+#   SYNC_ATLAS_ACTIVO=true
+SYNC_ATLAS_ACTIVO = os.getenv("SYNC_ATLAS_ACTIVO", "false").lower() == "true"
+
 
 def _clean(document: dict) -> dict:
     clean = {}
@@ -23,6 +28,8 @@ def _clean(document: dict) -> dict:
 
 
 async def sync_to_atlas(collection_name: str, document: dict):
+    if not SYNC_ATLAS_ACTIVO:
+        return
     if atlas_db is None:
         print(" Atlas no configurado")
         return
@@ -47,24 +54,27 @@ class SyncedCollection:
 
     async def insert_one(self, document, *args, **kwargs):
         result = await self._local.insert_one(document, *args, **kwargs)
-        doc_copy = dict(document)
-        doc_copy["_id"] = result.inserted_id
-        asyncio.create_task(sync_to_atlas(self._name, doc_copy))
+        if SYNC_ATLAS_ACTIVO:
+            doc_copy = dict(document)
+            doc_copy["_id"] = result.inserted_id
+            asyncio.create_task(sync_to_atlas(self._name, doc_copy))
         return result
 
     async def insert_many(self, documents, *args, **kwargs):
         result = await self._local.insert_many(documents, *args, **kwargs)
-        for doc, _id in zip(documents, result.inserted_ids):
-            doc_copy = dict(doc)
-            doc_copy["_id"] = _id
-            asyncio.create_task(sync_to_atlas(self._name, doc_copy))
+        if SYNC_ATLAS_ACTIVO:
+            for doc, _id in zip(documents, result.inserted_ids):
+                doc_copy = dict(doc)
+                doc_copy["_id"] = _id
+                asyncio.create_task(sync_to_atlas(self._name, doc_copy))
         return result
 
     async def update_one(self, query, update, *args, **kwargs):
         result = await self._local.update_one(query, update, *args, **kwargs)
-        updated = await self._local.find_one(query)
-        if updated:
-            asyncio.create_task(sync_to_atlas(self._name, updated))
+        if SYNC_ATLAS_ACTIVO:
+            updated = await self._local.find_one(query)
+            if updated:
+                asyncio.create_task(sync_to_atlas(self._name, updated))
         return result
 
 

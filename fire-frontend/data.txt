@@ -39,6 +39,49 @@
   }
 }
 
+##otro
+
+{
+  "email": "miguel.garcia@gmail.com",
+  "password": "12345",
+  "nombre": "Miguel",
+  "apellido": "Garcia",
+  "dni": "45879632",
+  "telefono": "987654321",
+  "role": "user",
+  "vivienda": {
+    "location_id": "CASA-CENTRO-LIMA-01",
+    "tipo": "casa",
+    "nombre_lugar": "Casa Garcia",
+    "direccion": "Jr. Camaná 850, Cercado de Lima",
+    "numero_residencia": "Casa 1",
+    "referencia": "Cerca de la Plaza San Martín",
+    "lat": -12.0484,
+    "lng": -77.0355
+  }
+}
+
+{
+  "email": "vecino.rojas@gmail.com",
+  "password": "12345",
+  "nombre": "Daniel",
+  "apellido": "Rojas",
+  "dni": "63482157",
+  "telefono": "965432187",
+  "role": "user",
+  "vivienda": {
+    "location_id": "CASA-CENTRO-LIMA-02",
+    "tipo": "casa",
+    "nombre_lugar": "Casa Rojas",
+    "direccion": "Jr. Junín 1240, Cercado de Lima",
+    "numero_residencia": "Casa 2",
+    "referencia": "A dos cuadras de la Plaza Bolívar",
+    "lat": -12.0468,
+    "lng": -77.0295
+  }
+}
+
+
 ###SUPER ADMIN
 
 {
@@ -169,7 +212,47 @@ asyncio.run(exportar())
 
 *********************************************************
 
+# Ejemplo de cómo procesar la matriz 8x8 del VL53L5CX
+import numpy as np
 
+def expert_tof_3d(matriz_8x8_mm: np.ndarray, baseline_8x8_mm: np.ndarray) -> ExpertResult:
+    """
+    matriz_8x8_mm: Lectura actual del VL53L5CX (64 zonas de distancia)
+    baseline_8x8_mm: Cuarto vacío en reposo
+    """
+    # Detectar cambios de profundidad (algo se interpuso o hay columna de fuego/humo)
+    diferencia = baseline_8x8_mm - matriz_8x8_mm
+    
+    # Filtrar píxeles donde hubo un objeto/llama nueva
+    pixeles_activos = diferencia > 50  # Cambio > 5 cm
+    n_zonas_afectadas = np.sum(pixeles_activos)
+    
+    if n_zonas_afectadas == 0:
+        return ExpertResult(name="ToF_3D", p_fire=0.02, confidence=0.90, level="LOW", reason="Espacio en reposo 3D")
+    
+    # Calcular distancia media al objeto/fuego para calibrar escala
+    distancia_media_m = np.mean(matriz_8x8_mm[pixeles_activos]) / 1000.0
+    
+    # Estimación del diámetro real D (en metros) usando la apertura del FOV del VL53L5CX (63°)
+    # Ancho de cada zona a esa distancia ≈ distancia * tan(FOV_zona)
+    ancho_zona_m = distancia_media_m * 0.138 
+    diametro_estimado_m = np.sqrt(n_zonas_afectadas) * ancho_zona_m
+    
+    # Potencia térmica (Heskestad) con el diámetro real derivado del ToF
+    Q_kW = round(1.9 * (diametro_estimado_m ** 2.5), 2)
+    
+    reason = f"Volumen 3D alterado en {n_zonas_afectadas}/64 zonas a {distancia_media_m:.2f}m (HRR est. {Q_kW} kW)"
+    
+    # Evaluar riesgo según el tamaño físico 3D real
+    p_fire = min(Q_kW / 50.0, 0.95) if Q_kW > 0.5 else 0.05
+    
+    return ExpertResult(
+        name="ToF_3D",
+        p_fire=round(p_fire, 3),
+        confidence=0.92,  # Confianza altísima: es medición láser directa
+        level=_nivel_desde_p(p_fire),
+        reason=reason
+    )
 
 
 
@@ -206,3 +289,7 @@ Sistema propuesto:
 │            ├── Tiempo al flashover      │
 │            └── Alerta anticipada        │
 └─────────────────────────────────────────┘
+
+
+VITE_API_URL=https://police-kite-trouble.ngrok-free.dev
+VITE_WS_URL=wss://police-kite-trouble.ngrok-free.dev

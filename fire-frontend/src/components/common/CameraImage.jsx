@@ -4,7 +4,6 @@ import { BiWifiOff } from "react-icons/bi";
 export default function CameraImage({ src, alt = "", style = {}, filtroTermico = false, fallbackText = "Cámara inactiva" }) {
     const [error, setError] = useState(false);
 
-    // resetea el error cada vez que cambia la URL (nueva cámara, reconexión, etc.)
     useEffect(() => {
         setError(false);
     }, [src]);

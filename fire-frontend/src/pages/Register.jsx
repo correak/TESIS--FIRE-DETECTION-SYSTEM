@@ -1,29 +1,26 @@
-import { useState, useRef, useEffect } from "react";
-import { FaUser, FaLock, FaIdCard, FaPhone, FaMapMarkerAlt, FaEnvelope, FaHome, FaChevronDown, FaBuilding, FaHashtag, FaInfoCircle, FaArrowRight, FaCheckCircle, FaCrosshairs, FaShieldAlt, FaTimes } from "react-icons/fa";
+import { useState } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
 import API from "../services/api_fire";
 import "../styles/register.css";
-import { FaMapMarker } from "react-icons/fa";
 import { useToastGlobal } from "../components/ui/ToastContext";
 import { setToken, setRole, setNombre, setUser, setLocationId } from "../utils/auth";
+import MonitoreoIcon from "../assets/images/register.png";
 
 function ModalTerminos({ onCerrar }) {
   return (
     <div className="terminos-overlay" onClick={onCerrar}>
-      <div className="terminos-modal" onClick={e => e.stopPropagation()}>
+      <div className="terminos-modal" onClick={(e) => e.stopPropagation()}>
         <div className="terminos-header">
-          <div className="terminos-header-left">
-            <FaShieldAlt className="terminos-icono" />
-            <div>
-              <h3 className="terminos-titulo">Política de Privacidad y Seguridad</h3>
-              <p className="terminos-subtitulo">Basado en ISO/IEC 27001:2022</p>
-            </div>
+          <div>
+            <h3 className="terminos-titulo">Política de Privacidad y Seguridad</h3>
+            <p className="terminos-subtitulo">Basado en ISO/IEC 27001:2022</p>
           </div>
-          <button className="terminos-close" onClick={onCerrar}><FaTimes /></button>
+          <button type="button" className="terminos-close" onClick={onCerrar}>
+            Cerrar
+          </button>
         </div>
-        <div className="terminos-divider"></div>
-        <div className="terminos-contenido">
 
+        <div className="terminos-contenido">
           <div className="terminos-seccion">
             <h4>1. Objeto y Ámbito de Aplicación</h4>
             <p>El presente documento establece la Política de Seguridad de la Información del Sistema FireSy, desarrollado para la detección temprana de incendios en hogares de Lima Metropolitana. Esta política es de cumplimiento obligatorio para todos los usuarios registrados en la plataforma y se alinea con los principios del estándar internacional ISO/IEC 27001:2022.</p>
@@ -85,7 +82,7 @@ function ModalTerminos({ onCerrar }) {
           </div>
 
           <div className="terminos-version">
-            Versión 1.0 — FireSy © 2026 — Basado en ISO/IEC 27001:2022
+            FireSy © 2026
           </div>
         </div>
       </div>
@@ -111,32 +108,15 @@ export default function Register() {
   const [aceptaTerminos, setAceptaTerminos] = useState(false);
   const [mostrarTerminos, setMostrarTerminos] = useState(false);
 
-  const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
-  const dropdownRef = useRef(null);
   const { showToast } = useToastGlobal();
 
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
-
-  const handleSelect = (value) => {
-    setForm({ ...form, tipo_location: value });
-    setIsOpen(false);
-  };
 
   const obtenerUbicacion = () => {
     if (!navigator.geolocation) {
       setUbicacionEstado("error");
-      return showToast("Tu navegador no soporta geolocalización.", "error");
+      return showToast("Geolocalización no disponible", "Tu navegador no la soporta.", "error");
     }
     setUbicacionEstado("cargando");
     navigator.geolocation.getCurrentPosition(
@@ -146,7 +126,7 @@ export default function Register() {
       },
       () => {
         setUbicacionEstado("error");
-        showToast("No se pudo obtener tu ubicación. Actívala e inténtalo de nuevo.", "error");
+        showToast("Ubicación no disponible", "Actívala e inténtalo de nuevo.", "error");
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
@@ -156,17 +136,17 @@ export default function Register() {
     e.preventDefault();
 
     if (!aceptaTerminos) {
-      return showToast("Debes aceptar la Política de Privacidad y Seguridad para registrarte.", "error");
+      return showToast("Términos requeridos", "Debes aceptar la Política de Privacidad y Seguridad.", "error");
     }
     if (coords.lat === null || coords.lng === null) {
-      return showToast("Necesitamos tu ubicación. Presiona 'Usar mi ubicación actual' antes de continuar.", "error");
+      return showToast("Falta tu ubicación", "Presiona 'Usar mi ubicación actual' antes de continuar.", "error");
     }
 
     let locationIdBase = form.location_id;
     if (form.tipo_location === "casa") {
       locationIdBase = `CA${form.nombre?.charAt(0).toUpperCase()}${form.dni}1`;
     } else {
-      if (!locationIdBase) return showToast("Ingresa el ID del complejo.", "error");
+      if (!locationIdBase) return showToast("Falta el ID", "Ingresa el ID del complejo.", "error");
     }
 
     const vivienda = {
@@ -189,8 +169,11 @@ export default function Register() {
           vivienda,
           perfil_completo: true,
         });
-        showToast("¡Perfil completado con éxito!", "success");
-        setTimeout(() => navigate("/dashboard"), 1200);
+        sessionStorage.setItem("firesy_welcome", JSON.stringify({
+          titulo: "¡Perfil completado!",
+          descripcion: "Tu cuenta ya está activa",
+        }));
+        navigate("/dashboard");
       } else {
         // registro tradicional
         const { data } = await API.post("/auth/register", { ...form, vivienda });
@@ -208,18 +191,27 @@ export default function Register() {
         });
         setLocationId(data.vivienda?.location_id);
 
-        showToast(`¡Bienvenid@ ${data.nombre}! Tu cuenta fue creada.`, "success");
-        setTimeout(() => navigate("/dashboard"), 1200);
+        sessionStorage.setItem("firesy_welcome", JSON.stringify({
+          titulo: `¡Bienvenid@ ${data.nombre}!`,
+          descripcion: "Tu cuenta fue creada",
+        }));
+        navigate("/dashboard");
       }
     } catch (err) {
-      showToast(err.response?.data?.detail || "Error de conexión", "error");
+      showToast("Error", err.response?.data?.detail || "Error de conexión", "error");
     }
   };
 
   return (
-    <div className="login-page-wrapper1">
-      <div className="login-content-center1">
-        <div className="modern-register-card">
+    <div className="register-split-wrapper">
+      <div className="register-split-left">
+        <div className="register-left-image-container">
+          <img src={MonitoreoIcon} alt="FireSy" />
+        </div>
+      </div>
+
+      <div className="register-split-right">
+        <div className="register-form-container-clean">
           <div className="register-branding">
             <h2>{completarPerfil ? "Completa tu perfil" : "Crea tu cuenta"}</h2>
             {completarPerfil && (
@@ -230,104 +222,93 @@ export default function Register() {
           </div>
 
           <form onSubmit={handleSubmit} className="modern-form">
-
             {!completarPerfil && (
               <>
-                <div className="form-section-header">
-                  <span> <FaUser />  Información Personal</span>
-                </div>
+                <div className="form-section-header">Información personal</div>
                 <div className="form-grid">
                   <div className="input-field">
-                    <input name="nombre" placeholder="Nombres" value={form.nombre} onChange={handleChange} required />
+                    <label htmlFor="nombre">Nombres</label>
+                    <input id="nombre" name="nombre" placeholder="Ej. María" value={form.nombre} onChange={handleChange} required />
                   </div>
                   <div className="input-field">
-                    <input name="apellido" placeholder="Apellidos" value={form.apellido} onChange={handleChange} required />
+                    <label htmlFor="apellido">Apellidos</label>
+                    <input id="apellido" name="apellido" placeholder="Ej. Quispe Rojas" value={form.apellido} onChange={handleChange} required />
                   </div>
                 </div>
               </>
             )}
 
-            {completarPerfil && (
-              <div className="form-section-header">
-                <span> <FaIdCard />  Datos adicionales</span>
-              </div>
-            )}
+            {completarPerfil && <div className="form-section-header">Datos adicionales</div>}
 
             <div className="form-grid">
               <div className="input-field">
-                <input name="dni" placeholder="DNI" onChange={handleChange} required maxLength={8} />
+                <label htmlFor="dni">DNI</label>
+                <input id="dni" name="dni" placeholder="8 dígitos" inputMode="numeric" onChange={handleChange} required maxLength={8} />
               </div>
               <div className="input-field">
-                <input name="telefono" placeholder="Teléfono" onChange={handleChange} required />
+                <label htmlFor="telefono">Teléfono</label>
+                <input id="telefono" name="telefono" placeholder="Ej. 987 654 321" inputMode="tel" onChange={handleChange} required />
               </div>
             </div>
 
             {!completarPerfil && (
               <>
                 <div className="input-field">
-                  <input name="email" type="email" placeholder="Correo electrónico" onChange={handleChange} required />
+                  <label htmlFor="email">Correo electrónico</label>
+                  <input id="email" name="email" type="email" placeholder="correo@ejemplo.com" onChange={handleChange} required />
                 </div>
                 <div className="input-field">
-                  <input name="password" type="password" placeholder="Contraseña de acceso" onChange={handleChange} required />
+                  <label htmlFor="password">Contraseña</label>
+                  <input id="password" name="password" type="password" placeholder="Crea una contraseña" autoComplete="new-password" onChange={handleChange} required />
                 </div>
               </>
             )}
 
-            <div className="form-section-header">
-              <span> <FaMapMarker />     Ubicación y Vivienda</span>
-            </div>
+            <div className="form-section-header">Ubicación y vivienda</div>
 
-            <div className="custom-combobox-container" ref={dropdownRef}>
-              <div className={`combobox-display ${isOpen ? 'active' : ''}`} onClick={() => setIsOpen(!isOpen)}>
-                <span className="selected-text">
-                  {form.tipo_location === "casa" ? "Vivienda Independiente (Casa)" : "Departamento / Condominio"}
-                </span>
-                <FaChevronDown className={`select-arrow ${isOpen ? 'rotate' : ''}`} />
-              </div>
-
-              {isOpen && (
-                <ul className="combobox-dropdown">
-                  <li onClick={() => handleSelect("casa")} className={form.tipo_location === "casa" ? "active" : ""}>
-                    Vivienda Independiente (Casa)
-                  </li>
-                  <li onClick={() => handleSelect("complejo")} className={form.tipo_location === "complejo" ? "active" : ""}>
-                    Departamento / Condominio
-                  </li>
-                </ul>
-              )}
+            <div className="input-field">
+              <label htmlFor="tipo_location">Tipo de vivienda</label>
+              <select id="tipo_location" name="tipo_location" value={form.tipo_location} onChange={handleChange}>
+                <option value="casa">Vivienda independiente (casa)</option>
+                <option value="complejo">Departamento / Condominio</option>
+              </select>
             </div>
 
             {form.tipo_location === "complejo" && (
-              <div className="input-field highlight">
-                <input name="location_id" placeholder="ID del Complejo (ej: TORRES-LIMA-01)" onChange={handleChange} required />
+              <div className="input-field">
+                <label htmlFor="location_id">ID del complejo</label>
+                <input id="location_id" name="location_id" placeholder="Ej. TORRES-LIMA-01" onChange={handleChange} required />
               </div>
             )}
 
             <div className="input-field">
-              <input name="nombre_lugar" placeholder="Nombre del Edificio / Residencial" onChange={handleChange} />
+              <label htmlFor="nombre_lugar">Nombre del edificio / residencial <span className="opcional">(opcional)</span></label>
+              <input id="nombre_lugar" name="nombre_lugar" placeholder="Ej. Residencial Los Olivos" onChange={handleChange} />
             </div>
 
             <div className="form-grid-70-30">
               <div className="input-field">
-                <input name="direccion" placeholder="Dirección exacta" onChange={handleChange} required />
+                <label htmlFor="direccion">Dirección</label>
+                <input id="direccion" name="direccion" placeholder="Calle, avenida y número" onChange={handleChange} required />
               </div>
               <div className="input-field">
-                <input name="numero_residencia" placeholder="N°/Dpto" onChange={handleChange} />
+                <label htmlFor="numero_residencia">N° / Dpto.</label>
+                <input id="numero_residencia" name="numero_residencia" placeholder="302" onChange={handleChange} />
               </div>
             </div>
 
             <div className="input-field">
-              <input name="referencia" placeholder="Referencia de ubicación" onChange={handleChange} />
+              <label htmlFor="referencia">Referencia <span className="opcional">(opcional)</span></label>
+              <input id="referencia" name="referencia" placeholder="Ej. Frente al parque" onChange={handleChange} />
             </div>
 
             <div className="ubicacion-gps-box">
               <button type="button" className="ubicacion-gps-btn" onClick={obtenerUbicacion}>
-                <FaCrosshairs />
                 {ubicacionEstado === "cargando" ? "Obteniendo ubicación..." : "Usar mi ubicación actual"}
               </button>
               {ubicacionEstado === "ok" && (
                 <span className="ubicacion-gps-ok">
-                  <FaCheckCircle /> Ubicación capturada ({coords.lat.toFixed(4)}, {coords.lng.toFixed(4)})
+                  Ubicación capturada ({coords.lat.toFixed(4)}, {coords.lng.toFixed(4)})
                 </span>
               )}
               {ubicacionEstado === "error" && (
@@ -352,14 +333,13 @@ export default function Register() {
             </div>
 
             <button type="submit" className="modern-submit-btn" disabled={!aceptaTerminos}>
-              <span>{completarPerfil ? "Completar registro" : "Registrarse"}</span>
-              <FaArrowRight />
+              {completarPerfil ? "Completar registro" : "Registrarse"}
             </button>
           </form>
 
           <div className="modern-register-footer">
             <p>¿Ya tienes una cuenta?</p>
-            <Link to="/login" className="login-accent-link">Iniciar Sesión</Link>
+            <Link to="/login" className="login-accent-link">Iniciar sesión</Link>
           </div>
         </div>
       </div>

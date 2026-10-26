@@ -2,37 +2,58 @@ import { useState } from "react";
 import API from "../services/api_fire";
 import "../styles/login.css";
 import { useNavigate, Link } from "react-router-dom";
-import { setToken, setRole, setNombre, setUser } from "../utils/auth";
+import { setToken, setRole, setNombre, setUser, setLocationId } from "../utils/auth";
 import logoFireSy from "../assets/images/fireSy_log3.png";
 import { useGoogleLogin } from "@react-oauth/google";
-import { setLocationId } from "../utils/auth";
 import { useToastGlobal } from "../components/ui/ToastContext";
-import logoFireSy1 from "../assets/images/fireSy_log4.png";
-
 
 export default function Login() {
   const [email, setEmail] = useState("");
-  const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [step, setStep] = useState("email");
   const [password, setPassword] = useState("");
   const navigate = useNavigate();
   const { showToast } = useToastGlobal();
 
+  // Lógica común para email, Google, Facebook y Apple
+  const handleAuthSuccess = (data) => {
+    setToken(data.access_token);
+    setRole(data.role);
+    setNombre(data.nombre);
+    setUser({ ...data, _id: data._id || data.id });
+    setLocationId(data.vivienda?.location_id);
+
+    if (data.perfil_completo === false) {
+      showToast("¡Bienvenid@!", "Completa tus datos para continuar", "warning");
+      setTimeout(() => {
+        navigate("/register", {
+          state: {
+            completarPerfil: true,
+            userId: data._id || data.id,
+            email: data.email,
+            nombre: data.nombre,
+            apellido: data.apellido || "",
+          },
+        });
+      }, 1000);
+    } else {
+      sessionStorage.setItem("firesy_welcome", JSON.stringify({
+        titulo: "¡Bienvenid@ de nuevo!",
+        descripcion: "Accede a tu panel",
+      }));
+      navigate("/dashboard");
+    }
+  };
+
   const handleContinue = async (e) => {
     e.preventDefault();
-    if (step === "email") { setStep("password"); return; }
+    if (step === "email") {
+      setStep("password");
+      return;
+    }
     try {
       const { data } = await API.post("/auth/login", { email, password });
-      if (data.access_token) {
-        setToken(data.access_token);
-        setRole(data.role);
-        setNombre(data.nombre);
-        setUser({ ...data, _id: data._id || data.id });
-        setLocationId(data.vivienda?.location_id);
-        showToast("¡Bienvenid@ de nuevo!", "Accede a tu panel", "success");
-        setTimeout(() => navigate("/dashboard"), 1000);
-      }
+      if (data.access_token) handleAuthSuccess(data);
     } catch (err) {
       setError(err.response?.data?.detail || "Credenciales incorrectas");
     }
@@ -45,31 +66,7 @@ export default function Login() {
         const { data } = await API.post("/auth/google", {
           token: tokenResponse.access_token,
         });
-        if (data.access_token) {
-          setToken(data.access_token);
-          setRole(data.role);
-          setNombre(data.nombre);
-          setUser({ ...data, _id: data._id || data.id });
-          setLocationId(data.vivienda?.location_id);
-          if (data.perfil_completo === false) {
-            showToast("¡Bienvenid@!", "Completa tus datos para continuar", "warning");
-            setTimeout(() => {
-              navigate("/register", {
-                state: {
-                  completarPerfil: true,
-                  userId: data._id || data.id,
-                  email: data.email,
-                  nombre: data.nombre,
-                  apellido: data.apellido || "",
-                }
-              });
-            }, 1000);
-          } else {
-            setMsg("¡Bienvenid@ de nuevo!");
-            showToast("¡Bienvenid@ de nuevo!", "Accede a tu panel", "success");
-            setTimeout(() => navigate("/dashboard"), 1000);
-          }
-        }
+        if (data.access_token) handleAuthSuccess(data);
       } catch {
         setError("Error al iniciar sesión con Google");
       }
@@ -90,31 +87,7 @@ export default function Login() {
             const { data } = await API.post("/auth/facebook", {
               token: response.authResponse.accessToken,
             });
-            if (data.access_token) {
-              setToken(data.access_token);
-              setRole(data.role);
-              setNombre(data.nombre);
-              setUser({ ...data, _id: data._id || data.id });
-              setLocationId(data.vivienda?.location_id);
-              if (data.perfil_completo === false) {
-                showToast("¡Bienvenid@!", "Completa tus datos para continuar", "warning");
-                setTimeout(() => {
-                  navigate("/register", {
-                    state: {
-                      completarPerfil: true,
-                      userId: data._id || data.id,
-                      email: data.email,
-                      nombre: data.nombre,
-                      apellido: data.apellido || "",
-                    }
-                  });
-                }, 1000);
-              } else {
-                setMsg("¡Bienvenid@ de nuevo!");
-                showToast("¡Bienvenid@ de nuevo!", "Accede a tu panel", "success");
-                setTimeout(() => navigate("/dashboard"), 1000);
-              }
-            }
+            if (data.access_token) handleAuthSuccess(data);
           } catch (err) {
             setError(err.response?.data?.detail || "Error al iniciar sesión con Facebook");
           }
@@ -139,30 +112,7 @@ export default function Login() {
         code: response.authorization.code,
         user: response.user || {},
       });
-      if (data.access_token) {
-        setToken(data.access_token);
-        setRole(data.role);
-        setNombre(data.nombre);
-        setUser({ ...data, _id: data._id || data.id });
-        if (data.perfil_completo === false) {
-          showToast("¡Bienvenid@!", "Completa tus datos para continuar", "warning");
-          setTimeout(() => {
-            navigate("/register", {
-              state: {
-                completarPerfil: true,
-                userId: data._id || data.id,
-                email: data.email,
-                nombre: data.nombre,
-                apellido: data.apellido || "",
-              }
-            });
-          }, 1000);
-        } else {
-          setMsg("¡Bienvenid@ de nuevo!");
-          showToast("¡Bienvenid@ de nuevo!", "Accede a tu panel", "success");
-          setTimeout(() => navigate("/dashboard"), 1000);
-        }
-      }
+      if (data.access_token) handleAuthSuccess(data);
     } catch (err) {
       if (err?.error === "popup_closed_by_user") {
         setError("Login con Apple cancelado");
@@ -174,7 +124,6 @@ export default function Login() {
 
   return (
     <div className="firesy-wrapper">
-
       <div className="firesy-left" />
 
       <div className="firesy-right">
@@ -189,21 +138,32 @@ export default function Login() {
             favoritos, las búsquedas guardadas ¡y más!
           </p>
 
-          {msg && <div className="firesy-alert success">{msg}</div>}
           {error && <div className="firesy-alert error">{error}</div>}
 
           <form onSubmit={handleContinue} className="firesy-form">
             {step === "email" ? (
               <>
                 <label className="firesy-label">Ingresa tu email</label>
-                <input type="email" placeholder="example@domain.com" value={email}
-                  onChange={(e) => setEmail(e.target.value)} className="firesy-input" required />
+                <input
+                  type="email"
+                  placeholder="example@domain.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="firesy-input"
+                  required
+                />
               </>
             ) : (
               <>
                 <label className="firesy-label">Contraseña</label>
-                <input type="password" placeholder="**********" value={password}
-                  onChange={(e) => setPassword(e.target.value)} className="firesy-input" required />
+                <input
+                  type="password"
+                  placeholder="**********"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="firesy-input"
+                  required
+                />
               </>
             )}
             <button type="submit" className="firesy-btn-primary">Continuar</button>

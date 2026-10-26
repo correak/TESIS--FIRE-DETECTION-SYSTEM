@@ -13,8 +13,8 @@
 
 .mas-modal {
     background: #0d0f1a;
-    border: 1px solid #1e293b;
-    border-radius: 16px;
+    border: none;
+    border-radius: 1px;
     width: 100%;
     max-width: 780px;
     animation: slideUp 0.3s ease;
@@ -68,7 +68,7 @@
 .mas-close {
     background: transparent;
     border: none;
-    color: #818cf8;
+    color: #921dff;
     font-size: 1.1rem;
     cursor: pointer;
     transition: color 0.2s;
@@ -113,16 +113,16 @@
 }
 
 .mas-label-icon {
-    color: #818cf8;
+    color: #921dff;
     display: flex;
     align-items: center;
 }
 
 .mas-input,
 .mas-select {
-    background: #1e293b;
-    border: 1px solid #334155;
-    border-radius: 10px;
+    background: #111822;
+    border: 1px solid #1c232e56;
+    border-radius: 1px;
     padding: 0.75rem 1rem;
     font-size: 0.875rem;
     color: #e2e8f0;
@@ -133,12 +133,12 @@
 }
 
 .mas-input::placeholder {
-    color: #475569;
+    color: #4a586b;
 }
 
 .mas-input:focus,
 .mas-select:focus {
-    border-color: #818cf8;
+    border-color: #921dff;
     box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.15);
 }
 
@@ -153,8 +153,8 @@
 /* ── Card conexión ── */
 .mas-conexion-card {
     background: rgba(30, 41, 59, 0.4);
-    border: 1px solid #334155;
-    border-radius: 12px;
+    border: 1px solid #222b38;
+    border-radius: 1px;
     overflow: hidden;
     height: 100%;
 }
@@ -165,10 +165,10 @@
     gap: 0.6rem;
     padding: 0.85rem 1rem;
     background: rgba(129, 140, 248, 0.08);
-    border-bottom: 1px solid #334155;
+    border-bottom: none;
     font-size: 0.72rem;
     font-weight: 700;
-    color: #818cf8;
+    color: #a042f8;
     text-transform: uppercase;
     letter-spacing: 0.05em;
 }
@@ -210,7 +210,6 @@
 
 /* ── Ring de señal ── */
 .mas-signal-ring {
-    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -221,7 +220,7 @@
     position: absolute;
     font-size: 0.7rem;
     font-weight: 700;
-    color: #818cf8;
+    color: #921dff;
     right: -28px;
     top: 50%;
     transform: translateY(-50%);
@@ -238,8 +237,8 @@
 
 .mas-btn-cancelar {
     background: #1e293b;
-    border: 1px solid #334155;
-    border-radius: 10px;
+    border: 1px solid #3341552c;
+    border-radius: 1px;
     color: #94a3b8;
     padding: 0.7rem 1.25rem;
     font-size: 0.875rem;
@@ -254,7 +253,7 @@
 }
 
 .mas-btn-guardar {
-    background: #7c3aed;
+    background: #8110c2;
     border: none;
     border-radius: 10px;
     color: white;

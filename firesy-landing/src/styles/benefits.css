@@ -1,0 +1,142 @@
+.galeria {
+  --fs-violet-claro: #a58bff;
+
+  background: #111a2b;
+  padding: 80px 20px;
+  font-family: var(--font-body, 'Poppins', sans-serif);
+  scroll-margin-top: 90px;
+}
+
+.galeria__container {
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.galeria__encabezado {
+  text-align: center;
+  margin-bottom: 40px;
+}
+
+.galeria__titulo {
+  margin: 0 0 10px;
+  font-family: var(--font-display, 'Sora', sans-serif);
+  font-weight: 800;
+  font-size: clamp(30px, 4.6vw, 44px);
+  line-height: 1.1;
+  letter-spacing: -0.5px;
+  color: #ffffff;
+}
+
+.galeria__logo {
+  display: block;
+  height: clamp(56px, 8vw, 84px);
+  width: auto;
+  margin: 0 auto;
+}
+
+/* Texto solo para lectores de pantalla (el título visible es el logo) */
+.galeria__solo-lectores {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.galeria__subtitulo {
+  margin: 0;
+  font-size: 15px;
+  color: #aab4c8;
+}
+
+.galeria__principal {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0b1120;
+  overflow: hidden;
+}
+
+.galeria__imagen {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0;
+}
+
+.galeria__leyenda {
+  margin: 14px 0 22px;
+  text-align: center;
+  font-family: var(--font-display, 'Sora', sans-serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--fs-violet-claro);
+}
+
+.galeria__miniaturas {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.galeria__miniatura {
+  position: relative;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: #0b1120;
+  cursor: pointer;
+  opacity: 0.5;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  transition: opacity 0.25s ease;
+}
+
+.galeria__miniatura:hover {
+  opacity: 0.85;
+}
+
+.galeria__miniatura--activa {
+  opacity: 1;
+}
+
+.galeria__miniatura--activa::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--fs-violet-claro);
+}
+
+.galeria__miniatura:focus-visible {
+  outline: 3px solid var(--fs-violet-claro);
+  outline-offset: 2px;
+}
+
+.galeria__miniatura img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (max-width: 640px) {
+  .galeria {
+    padding: 60px 16px;
+  }
+
+  .galeria__miniaturas {
+    gap: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .galeria__miniatura {
+    transition: none;
+  }
+}

@@ -107,6 +107,14 @@ class CameraCreate(BaseModel):
     user_id:     Optional[str] = None
     filtro_termico: bool = False
 
+class CameraUpdate(BaseModel):
+    nombre: Optional[str] = None
+    ubicacion: Optional[str] = None
+    url_stream: Optional[str] = None
+    tipo: Optional[str] = None
+    filtro_termico: Optional[bool] = None
+    password: Optional[str] = None
+
 class TipoDispositivo(str, Enum):
     ESP32     = "esp32"
     RASPBERRY = "raspberry"

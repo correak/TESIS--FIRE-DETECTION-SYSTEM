@@ -27,3 +27,6 @@ export const descargarVideoEvidencia = (locationId) =>
     API.get(`/monitoreo/evidencia/video/${locationId}`, { responseType: "blob" });
 
 export const obtenerAlertasRecientes = () => API.get("/monitoreo/alertas/recientes");
+
+export const obtenerCamarasReporte = () => API.get("/auth/camaras/reportes");
+export const obtenerDispositivosReporte = () => API.get("/auth/dispositivos/reportes");

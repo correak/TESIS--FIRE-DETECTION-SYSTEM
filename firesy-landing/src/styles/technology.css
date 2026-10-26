@@ -1,0 +1,140 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
+
+.tech {
+  --tech-navy: #131c2e;
+  --tech-muted: #5d6678;
+  --tech-purple: #6b1190;
+  --tech-coral: #f2535a;
+  --tech-thread: #d9c9ee;
+
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 56px 20px 64px;
+  text-align: center;
+  background: #fff;
+  color: var(--tech-navy);
+  font-family: "Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.tech-tag {
+  display: inline-block;
+  font-size: 0.78rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-weight: 600;
+  background: linear-gradient(120deg, var(--tech-purple), var(--tech-coral));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.tech-title {
+  font-size: clamp(1.6rem, 4vw, 2.5rem);
+  margin: 0.35em 0 0.3em;
+  line-height: 1.2;
+  font-weight: 700;
+}
+
+.tech-sub {
+  color: var(--tech-muted);
+  max-width: 600px;
+  margin: 0 auto 8px;
+  line-height: 1.6;
+}
+
+.tech-web {
+  width: 100%;
+  height: auto;
+  max-height: 860px;
+  display: block;
+  margin: 0 auto;
+}
+
+.tech-thread {
+  fill: none;
+  stroke: var(--tech-thread);
+  stroke-width: 1.5;
+}
+
+.tech-core text {
+  fill: #fff;
+  font-weight: 700;
+  text-anchor: middle;
+  font-family: inherit;
+}
+
+.tech-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.tech-node .tech-pop {
+  transition: transform 0.3s cubic-bezier(0.3, 1.4, 0.5, 1);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.tech-node:hover .tech-pop,
+.tech-node:focus .tech-pop,
+.tech-node.on .tech-pop {
+  transform: scale(1.12);
+}
+
+.tech-halo {
+  fill: var(--tech-coral);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.tech-node:hover .tech-halo,
+.tech-node.on .tech-halo {
+  opacity: 0.12;
+}
+
+.tech-node text {
+  font-family: inherit;
+  font-size: 21px;
+  font-weight: 600;
+  fill: var(--tech-navy);
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 6px;
+  stroke-linejoin: round;
+}
+
+.tech-ico {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tech-info {
+  background: #fff;
+  border-radius: 18px;
+  box-shadow: 0 14px 40px rgba(107, 17, 144, 0.14);
+  padding: 20px 26px;
+  max-width: 540px;
+  min-height: 104px;
+  margin: 6px auto 0;
+  text-align: left;
+}
+
+.tech-info b {
+  display: block;
+  font-size: 1.05rem;
+  margin-bottom: 4px;
+  width: fit-content;
+  background: linear-gradient(120deg, var(--tech-purple), var(--tech-coral));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.tech-info span {
+  color: var(--tech-muted);
+  line-height: 1.6;
+  font-size: 0.95rem;
+}

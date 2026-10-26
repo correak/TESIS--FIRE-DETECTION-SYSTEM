@@ -1,0 +1,145 @@
+.faq {
+  --fs-bg: #111a2b;
+  --fs-blue: #5b6cff;
+  --fs-violet: #a46bff;
+  --fs-white: #ffffff;
+  --fs-text: #aab4c8;
+  --fs-line: rgba(255, 255, 255, 0.12);
+  --fs-line-active: rgba(139, 124, 255, 0.55);
+
+  background: var(--fs-bg);
+  padding: 30px 20px;
+  font-family: var(--font-body, 'Poppins', sans-serif);
+  scroll-margin-top: 90px;
+}
+
+.faq__container {
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.faq__title {
+  text-align: center;
+  font-family: var(--font-display, 'Sora', sans-serif);
+  font-weight: 800;
+  font-size: clamp(22px, 5vw, 52px);
+  letter-spacing: -0.5px;
+  text-transform: uppercase;
+  margin: 0 0 10px;
+  line-height: 1.1;
+
+  /* Degradado de la llama */
+  background: linear-gradient(135deg, var(--fs-blue), var(--fs-violet));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: var(--fs-violet); /* fallback */
+
+  transform: skewX(-6deg) scaleY(1.15);
+  transform-origin: center;
+}
+
+.faq__list {
+  display: flex;
+  flex-direction: column;
+}
+
+.faq__item {
+  border-bottom: 1.5px solid var(--fs-line);
+  transition: border-color 0.25s ease;
+}
+
+.faq__item--activo {
+  border-bottom-color: var(--fs-line-active);
+}
+
+.faq__pregunta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  padding: 18px 4px;
+  font-size: 16px;
+  font-weight: 700;
+  font-style: italic;
+  color: var(--fs-white);
+  transition: color 0.25s ease;
+}
+
+.faq__pregunta:hover {
+  color: #a246f8;
+}
+
+.faq__pregunta:focus-visible {
+  outline: 2px solid var(--fs-violet);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.faq__icono {
+  position: relative;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+}
+
+.faq__icono-linea {
+  position: absolute;
+  background: linear-gradient(135deg, var(--fs-blue), var(--fs-violet));
+  border-radius: 2px;
+  transition: transform 0.3s ease, opacity 0.3s ease;
+}
+
+.faq__icono-linea--v {
+  left: 50%;
+  top: 0;
+  width: 3px;
+  height: 100%;
+  transform: translateX(-50%);
+}
+
+.faq__icono-linea--h {
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  transform: translateY(-50%);
+}
+
+.faq__item--activo .faq__icono-linea--v {
+  transform: translateX(-50%) rotate(90deg);
+  opacity: 0;
+}
+
+.faq__respuesta-wrapper {
+  overflow: hidden;
+}
+
+.faq__respuesta {
+  padding: 0 4px 22px;
+  margin: 0;
+  max-width: 62ch;
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: var(--fs-text);
+}
+
+@media (max-width: 640px) {
+  .faq {
+    padding: 60px 18px;
+  }
+
+  .faq__title {
+    margin-bottom: 34px;
+  }
+
+  .faq__pregunta {
+    font-size: 14.5px;
+    gap: 14px;
+  }
+}

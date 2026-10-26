@@ -1,0 +1,95 @@
+/* Fondo semitransparente oscuro */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 50;
+}
+
+/* Caja principal del modal con la estética de tu app */
+.modal-container {
+  background-color: #0b0f19;
+  border: 1px solid #1e293b;
+  border-radius: 20px;
+  padding: 36px 40px;
+  box-shadow: 0 25px 30px -10px rgba(0, 0, 0, 0.6);
+  text-align: center;
+  width: 90%;
+  max-width: 480px;
+}
+
+/* Título morado/violeta */
+.modal-title {
+  color: #a855f7; /* Tono violeta similar a la imagen */
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+/* Subtítulo blanco */
+.modal-subtitle {
+  color: #f1f5f9;
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-bottom: 24px;
+}
+
+/* Contenedor del ícono */
+.modal-icon-container {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 24px;
+}
+
+/* Ícono de check por defecto con gradiente */
+.default-check-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #8b5cf6 0%, #06b6d4 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 2rem;
+  font-weight: bold;
+  box-shadow: 0 10px 15px -3px rgba(139, 92, 246, 0.3);
+}
+
+/* Texto descriptivo de soporte */
+.modal-description {
+  color: #94a3b8;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  font-style: italic;
+  margin-bottom: 30px;
+}
+
+/* Botón principal */
+.btn-primary {
+  background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 12px 32px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s ease, transform 0.1s ease;
+  width: 100%;
+}
+
+.btn-primary:hover {
+  opacity: 0.9;
+}
+
+.btn-primary:active {
+  transform: scale(0.98);
+}

@@ -5,85 +5,60 @@ import {
 } from "recharts";
 import ModalAddSensor from "../components/modal/ModalAddSensor";
 import "../styles/sensor.css";
-import humoIcon from "../assets/images/smoke_icon.png";
-import gasIcon from "../assets/images/gas_icon.png";
-import co2Icon from "../assets/images/co2_icon.png";
-import temperatureIcon from "../assets/images/temperature_icon.png";
-import riskIcon from "../assets/images/risk_icon.png";
-import deviceIcon from "../assets/images/device_iot_icon.png";
-import onlineIcon from "../assets/images/online_icon.png";
-import offlineIcon from "../assets/images/offline_icon.png";
-import sensorActiveIcon from "../assets/images/sensor_actve_icon.png";
-import humedadIcon from "../assets/images/humedad_icon.png";
-import coIcon from "../assets/images/co_icon.png";
-import { FaCircle } from "react-icons/fa";
-import { RiFileExcel2Fill } from "react-icons/ri";
-import { IoAddOutline } from "react-icons/io5";
-import { MdOutlineCleaningServices } from "react-icons/md";
+import { FaCircle, FaFire } from "react-icons/fa";
+import { RiFileExcel2Fill, RiFireFill } from "react-icons/ri";
+import { IoAddOutline, IoWaterOutline } from "react-icons/io5";
+import { MdOutlineCleaningServices, MdAir, MdOutlineDevicesOther, MdWifi, MdWifiOff, MdSensors } from "react-icons/md";
+import { TbWind } from "react-icons/tb";
+import { WiThermometer } from "react-icons/wi";
+import { BsCloudFog2 } from "react-icons/bs";
+import SensorIcon from "../assets/images/sensor_sen.png";
+import ExcelJS from "exceljs";
+import { saveAs } from "file-saver";
 
-const NIVEL_COLOR = {
+const API = import.meta.env.VITE_API_URL;
 
-    CRITICAL: "#f5a8a8", HIGH: "#fde1ca", MEDIUM: "#feffd9", LOW: "#eef8ec",
+/* ═════════════ Constantes ═════════════ */
 
-};
+const NIVEL_COLOR = { CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#eab308", LOW: "#22c55e" };
 const NIVEL_BG = {
-
-    CRITICAL: "rgba(15, 15, 15, 0.83)", HIGH: "rgba(15, 15, 15, 0.83)", MEDIUM: "rgba(15, 15, 15, 0.83)", LOW: "rgba(15, 15, 15, 0.83)",
-
+    CRITICAL: "rgba(239, 68, 68, 0.15)", HIGH: "rgba(249, 115, 22, 0.15)",
+    MEDIUM: "rgba(234, 179, 8, 0.15)", LOW: "rgba(34, 197, 94, 0.15)",
 };
-const SENSOR_LINES = [
-    { key: "humo", label: "Humo", color: "#f97316" },
-    { key: "gas", label: "Gas", color: "#fbbf24" },
-    { key: "temperatura", label: "Temperatura", color: "#ef4444" },
-    { key: "aire", label: "Aire (CO₂)", color: "#818cf8" },
-    { key: "co", label: "CO", color: "#a78bfa" },
-    { key: "humedad", label: "Humedad", color: "#148baf" },
-];
-
-const CARDS_CONFIG = [
-    { key: "humo", label: "Humo", color: "#f97316", unidad: "ppm", umbral: { medium: 300, high: 600, critical: 900 } },
-    { key: "gas", label: "Gas", color: "#fbbf24", unidad: "ppm", umbral: { medium: 200, high: 500, critical: 800 } },
-    { key: "temperatura", label: "Temperatura", color: "#ef4444", unidad: "°C", umbral: { medium: 45, high: 65, critical: 85 } },
-    { key: "aire", label: "Aire (CO₂)", color: "#818cf8", unidad: "ppm", umbral: { medium: 800, high: 1200, critical: 1500 } },
-    { key: "co", label: "CO", icono: <img src={humedadIcon} style={{ width: 70, height: 70, objectFit: "contain" }} />, color: "#a78bfa", unidad: "ppm", umbral: { medium: 50, high: 100, critical: 200 } },
-    { key: "humedad", label: "Humedad", color: "#148baf", unidad: "%", umbral: { medium: 80, high: 90, critical: 100 } },
-];
-
+const NIVEL_CIRCLE_COLOR = { CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#eab308", LOW: "#22c55e" };
+const NIVEL_TEXTO = { CRITICAL: "Crítico", HIGH: "Alto", MEDIUM: "Medio", LOW: "Bajo" };
 
 const CARDS_USER = [
-    { key: "humo", label: "Humo", icono: <img src={humoIcon} style={{ width: 70, height: 70, objectFit: "contain" }} />, color: "#f97316", unidad: "ppm", umbral: { medium: 300, high: 600, critical: 900 } },
-    { key: "gas", label: "Gas", icono: <img src={gasIcon} style={{ width: 70, height: 70, objectFit: "contain" }} />, color: "#fbbf24", unidad: "ppm", umbral: { medium: 200, high: 500, critical: 800 } },
-    { key: "temperatura", label: "Temperatura", icono: <img src={temperatureIcon} style={{ width: 70, height: 70, objectFit: "contain" }} />, color: "#ef4444", unidad: "°C", umbral: { medium: 45, high: 65, critical: 85 } },
-    { key: "aire", label: "Aire (CO₂)", icono: <img src={co2Icon} style={{ width: 70, height: 70, objectFit: "contain" }} />, color: "#818cf8", unidad: "ppm", umbral: { medium: 800, high: 1200, critical: 1500 } },
+    { key: "humo", label: "Humo", icono: TbWind, color: "#e5e7eb", unidad: "ppm", umbral: { medium: 300, high: 600, critical: 900 } },
+    { key: "gas", label: "Gas", icono: FaFire, color: "#2b8fe6", unidad: "ppm", umbral: { medium: 200, high: 500, critical: 800 } },
+    { key: "temperatura", label: "Temperatura", icono: WiThermometer, color: "#ec1f78", unidad: "°C", umbral: { medium: 45, high: 65, critical: 85 } },
+    { key: "aire", label: "Aire (CO₂)", icono: MdAir, color: "#818cf8", unidad: "ppm", umbral: { medium: 800, high: 1200, critical: 1500 } },
 ];
 
 const CARDS_FULL = [
     ...CARDS_USER,
-    { key: "co", label: "CO", icono: <img src={coIcon} style={{ width: 70, height: 70, objectFit: "contain" }} />, color: "#b29cf5", unidad: "ppm", umbral: { medium: 50, high: 100, critical: 200 } },
-    { key: "humedad", label: "Humedad", icono: <img src={humedadIcon} style={{ width: 70, height: 70, objectFit: "contain" }} />, color: "#467e8f", unidad: "%", umbral: { medium: 80, high: 90, critical: 100 } },
-];
-
-const SENSOR_GRAFICAS = [
-    { key: "humo", label: "Humo", color: "#f97316" },
-    { key: "gas", label: "Gas", color: "#fbbf24" },
-    { key: "temperatura", label: "Temperatura", color: "#ef4444" },
-    { key: "aire", label: "Aire (CO₂)", color: "#818cf8" },
-    { key: "co", label: "CO", color: "#a78bfa" },
-    { key: "humedad", label: "Humedad", color: "#148baf" },
+    { key: "co", label: "CO", icono: BsCloudFog2, color: "#a855f7", unidad: "ppm", umbral: { medium: 50, high: 100, critical: 200 } },
+    { key: "humedad", label: "Humedad", icono: IoWaterOutline, color: "#bef264", unidad: "%", umbral: { medium: 80, high: 90, critical: 100 } },
 ];
 
 const SENSOR_KEYS_MAP = {
-    "MQ-2": [{ key: "humo", label: "Humo", color: "#f97316" }, { key: "gas", label: "Gas", color: "#fbbf24" }],
-    "MQ-7": [{ key: "co", label: "CO", color: "#a78bfa" }],
+    "MQ-2": [{ key: "humo", label: "Humo", color: "#e5e7eb" }, { key: "gas", label: "Gas", color: "#2b8fe6" }],
+    "MQ-7": [{ key: "co", label: "CO", color: "#a855f7" }],
     "MQ-135": [{ key: "aire", label: "Aire (CO₂)", color: "#818cf8" }],
-    "DS18B20": [{ key: "temperatura", label: "Temperatura", color: "#ef4444" }],
-    "DHT22": [{ key: "temperatura", label: "Temperatura", color: "#ef4444" }, { key: "humedad", label: "Humedad", color: "#148baf" }],
-    "DHT11": [{ key: "temperatura", label: "Temperatura", color: "#ef4444" }, { key: "humedad", label: "Humedad", color: "#148baf" }],
+    "DS18B20": [{ key: "temperatura", label: "Temperatura", color: "#ec1f78" }],
+    "DHT22": [{ key: "temperatura", label: "Temperatura", color: "#ec1f78" }, { key: "humedad", label: "Humedad", color: "#bef264" }],
+    "DHT11": [{ key: "temperatura", label: "Temperatura", color: "#ec1f78" }, { key: "humedad", label: "Humedad", color: "#bef264" }],
 };
 
-const DEVICE_INFO_MOCK = {
-    señal: "Excelente", firmware: "v1.2.0", latencia: "80 ms", ultimoEnvio: "Hace 5 seg.",
-};
+const DEVICE_INFO_MOCK = { señal: "Excelente", firmware: "v1.2.0", latencia: "80 ms", ultimoEnvio: "Hace 5 seg." };
+
+const OPCIONES_FILAS = [10, 20, 50];
+const FILTROS_VACIOS = { residente: "", locationId: "", nivel: "", fechaDesde: "", fechaHasta: "" };
+
+/* ═════════════ Helpers ═════════════ */
+
+const authHeaders = (token) => ({ Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" });
+
 function calcularNivel(valor, umbral) {
     if (valor >= umbral.critical) return "CRITICAL";
     if (valor >= umbral.high) return "HIGH";
@@ -91,128 +66,571 @@ function calcularNivel(valor, umbral) {
     return "LOW";
 }
 
-const NIVEL_CIRCLE_COLOR = {
-    CRITICAL: "#ef4444",
-    HIGH: "#f97316",
-    MEDIUM: "#fbbf24",
-    LOW: "#019e3b",
+function nivelLabel(n) {
+    return <span>{NIVEL_TEXTO[n] || "—"}</span>;
+}
+
+const formatearHistorial = (hist) =>
+    (Array.isArray(hist) ? hist : []).map((h) => {
+        let horaFormateada = "—";
+        let fechaFormateada = "—";
+        let fechaISOStr = "";
+
+        if (h.timestamp) {
+            try {
+                let isoStr = h.timestamp;
+                if (!isoStr.endsWith("Z") && !isoStr.includes("+") && !isoStr.includes("-")) {
+                    isoStr += "Z";
+                }
+                const fecha = new Date(isoStr);
+                if (!isNaN(fecha.getTime())) {
+                    fecha.setHours(fecha.getHours() - 5);
+
+                    const yyyy = fecha.getFullYear();
+                    const mm = String(fecha.getMonth() + 1).padStart(2, '0');
+                    const dd = String(fecha.getDate()).padStart(2, '0');
+                    const hh = String(fecha.getHours()).padStart(2, '0');
+                    const min = String(fecha.getMinutes()).padStart(2, '0');
+                    const ss = String(fecha.getSeconds()).padStart(2, '0');
+
+                    fechaISOStr = `${yyyy}-${mm}-${dd}`;
+                    fechaFormateada = `${dd}/${mm}/${String(yyyy).slice(-2)}`;
+                    horaFormateada = `${hh}:${min}:${ss}`;
+                }
+            } catch (e) {
+                fechaISOStr = h.timestamp.slice(0, 10);
+            }
+        }
+
+        return {
+            ...h,
+            hora: horaFormateada,
+            fecha: fechaFormateada,
+            fechaISO: fechaISOStr,
+        };
+    });
+
+function cardsDeSensores(sensores) {
+    const seen = new Set();
+    return (sensores || [])
+        .flatMap((s) => SENSOR_KEYS_MAP[s] || [])
+        .filter(({ key }) => (seen.has(key) ? false : seen.add(key)))
+        .map(({ key }) => CARDS_FULL.find((c) => c.key === key))
+        .filter(Boolean);
+}
+
+/* ═════════════ Exportar a Excel (compartido) ═════════════ */
+
+const UMBRALES_EXCEL = {
+    humo: [300, "FFF97316"],
+    gas: [200, "FFFBBF24"],
+    temperatura: [45, "FFEF4444"],
+    co: [50, "FFA855F7"],
+    aire: [800, "FF818CF8"],
+};
+const COLOR_NIVEL_EXCEL = { LOW: "FF22C55E", MEDIUM: "FFEAB308", HIGH: "FFF97316", CRITICAL: "FFEF4444" };
+
+async function exportarExcelHistorial({ filas, dispositivos, titulo, incluirAire, archivo }) {
+    try {
+        const workbook = new ExcelJS.Workbook();
+        workbook.creator = "Sistema IoT";
+        workbook.created = new Date();
+        const ws = workbook.addWorksheet("Historial Sensores");
+
+        const columnas = [
+            { header: "Fecha", key: "fecha", width: 14 },
+            { header: "Hora", key: "hora", width: 12 },
+            { header: "Residente", key: "residente", width: 25 },
+            { header: "Residencia", key: "location_id", width: 18 },
+            { header: "Dispositivo", key: "dispositivo", width: 22 },
+            { header: "Humo", key: "humo", width: 12 },
+            { header: "Gas", key: "gas", width: 12 },
+            { header: "Temperatura", key: "temperatura", width: 16 },
+            { header: "CO", key: "co", width: 12 },
+            { header: "Humedad", key: "humedad", width: 14 },
+            ...(incluirAire ? [{ header: "Aire CO₂", key: "aire", width: 14 }] : []),
+            { header: "Riesgo", key: "nivel", width: 14 },
+            { header: "Estado", key: "estado", width: 14 },
+        ];
+        const total = columnas.length;
+
+        ws.mergeCells(1, 1, 1, total);
+        const t = ws.getCell(1, 1);
+        t.value = titulo;
+        t.font = { bold: true, size: 16, color: { argb: "FFFFFFFF" } };
+        t.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF492158" } };
+        t.alignment = { horizontal: "center", vertical: "middle" };
+        ws.getRow(1).height = 30;
+
+        ws.mergeCells(2, 1, 2, total);
+        const f = ws.getCell(2, 1);
+        f.value = `Fecha de exportación: ${new Date().toLocaleString("es-PE")}`;
+        f.font = { italic: true, color: { argb: "FF666666" } };
+        f.alignment = { horizontal: "center" };
+
+        const headerRow = ws.getRow(4);
+        columnas.forEach((col, i) => {
+            const cell = headerRow.getCell(i + 1);
+            cell.value = col.header;
+            cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2188A1" } };
+            cell.alignment = { horizontal: "center", vertical: "middle" };
+            cell.border = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
+            ws.getColumn(i + 1).width = col.width;
+        });
+        headerRow.height = 25;
+
+        const borde = { style: "thin", color: { argb: "FFD1D5DB" } };
+        const idxNivel = columnas.findIndex((c) => c.key === "nivel") + 1;
+
+        filas.forEach((d) => {
+            const disp = dispositivos.find((x) => x.location_id === d.location_id);
+            const valores = {
+                fecha: d.fecha || "—",
+                hora: d.hora || "—",
+                residente: d.residente || "—",
+                location_id: d.location_id || "—",
+                dispositivo: disp?.nombre || "—",
+                humo: d.humo ?? 0,
+                gas: d.gas ?? 0,
+                temperatura: d.temperatura !== undefined ? `${d.temperatura} °C` : "—",
+                co: d.co ?? 0,
+                humedad: d.humedad !== undefined ? `${d.humedad} %` : "—",
+                aire: d.aire ?? 0,
+                nivel: d.nivel || "LOW",
+                estado: "Activo",
+            };
+            const row = ws.addRow(columnas.map((c) => valores[c.key]));
+
+            row.eachCell((cell) => {
+                cell.alignment = { horizontal: "center", vertical: "middle" };
+                cell.border = { top: borde, left: borde, bottom: borde, right: borde };
+            });
+
+            row.getCell(idxNivel).font = { bold: true, color: { argb: COLOR_NIVEL_EXCEL[valores.nivel] || COLOR_NIVEL_EXCEL.LOW } };
+
+            Object.entries(UMBRALES_EXCEL).forEach(([key, [umbral, argb]]) => {
+                const idx = columnas.findIndex((c) => c.key === key) + 1;
+                if (idx > 0 && d[key] > umbral) row.getCell(idx).font = { bold: true, color: { argb } };
+            });
+        });
+
+        ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: total } };
+        ws.views = [{ state: "frozen", ySplit: 4 }];
+
+        for (let i = 5; i <= ws.rowCount; i++) {
+            if (i % 2 === 0) {
+                ws.getRow(i).eachCell((cell) => {
+                    if (!cell.fill || !cell.fill.fgColor) {
+                        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+                    }
+                });
+            }
+        }
+
+        const buffer = await workbook.xlsx.writeBuffer();
+        saveAs(
+            new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+            archivo
+        );
+    } catch (error) {
+        console.error("Error al exportar Excel:", error);
+    }
+}
+
+/* ═════════════ Componentes compartidos ═════════════ */
+
+const ESTILO_INSIGNIA_ROL = {
+    display: "inline-flex", alignItems: "center",
+    padding: "4px 12px", borderRadius: 999,
+    fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase",
+    color: "#c7d2fe",
+    background: "#10111d",
+    border: "1px solid rgba(129, 140, 248, 0.35)",
 };
 
-
-function nivelLabel(n) {
-    console.log("nivelLabel recibe:", n);
-    const labels = {
-        CRITICAL: "Crítico",
-        HIGH: "Alto",
-        MEDIUM: "Medio",
-        LOW: "Bajo",
-    };
+function SensorHeroBanner({ titulo, subtitulo, badge, metricas }) {
     return (
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-            <FaCircle style={{ fontSize: 10, color: NIVEL_CIRCLE_COLOR[n] }} />
-            <span>{labels[n] || "—"}</span>
-        </span>
+        <div className="sen-banner">
+            <div className="sen-banner-bg" style={{ backgroundImage: `url(${SensorIcon})` }} />
+            <div className="sen-banner-overlay" />
+
+            <div className="sen-banner-main">
+                <div className="sen-banner-avatar">
+                    <img src={SensorIcon} alt="" />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                    <p className="sen-banner-title">{titulo}</p>
+                    <p className="sen-banner-sub">{subtitulo}</p>
+                    <span className="sen-banner-badge" style={ESTILO_INSIGNIA_ROL}>{badge}</span>
+                </div>
+            </div>
+
+            <div className="sen-banner-stats">
+                {metricas.map((m, i) => (
+                    <div key={m.label} style={{ display: "flex", alignItems: "center" }}>
+                        <div className="sen-banner-stat">
+                            <div className="sen-banner-stat-top">
+                                <span className="sen-banner-num" style={{ color: m.color }}>{m.val}</span>
+                                {m.icon}
+                            </div>
+                            <p className="sen-banner-lbl">{m.label}</p>
+                        </div>
+                        {i < metricas.length - 1 && <div className="sen-banner-sep" />}
+                    </div>
+                ))}
+            </div>
+        </div>
     );
 }
 
-function SensorSuperAdmin({ token }) {
+function BarraAcciones({ children }) {
+    return (
+        <>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", marginBottom: 10 }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>{children}</div>
+            </div>
+            <div style={{ height: 1, borderBottom: "1px solid #344053", margin: "0 10px 15px" }} />
+        </>
+    );
+}
+
+function ResumenCards({ stats }) {
+    const items = [
+        { label: "Dispositivos totales", valor: stats.totalDisp, icono: MdOutlineDevicesOther },
+        { label: "En línea", valor: stats.dispOnline, icono: MdWifi },
+        { label: "Sin conexión", valor: stats.dispOffline, icono: MdWifiOff },
+        { label: "Alertas críticas", valor: stats.criticos, icono: RiFireFill },
+        { label: "Nº de Sensores", valor: stats.totalSensors, icono: MdSensors },
+    ];
+    return (
+        <div className="sen-resumen-grid">
+            {items.map(({ label, valor, icono: Icono }) => (
+                <div key={label} className="sen-resumen-card">
+                    <div className="sen-resumen-icono"><Icono size={22} color="#ffffff" /></div>
+                    <div>
+                        <span className="sen-resumen-label">{label}</span>
+                        <span className="sen-resumen-valor">{valor}</span>
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function GraficaHistorial({ titulo, selectorIzq, opciones, valor, onChange, data, lineas }) {
+    return (
+        <div className="sen-grafica-card">
+            <div className="sen-grafica-header">
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <p className="sen-grafica-titulo">{titulo}</p>
+                    {selectorIzq}
+                </div>
+                <select className="sen-grafica-select" value={valor} onChange={(e) => onChange(e.target.value)}>
+                    {opciones.length > 0
+                        ? opciones.map((s) => <option key={s} value={s}>{s}</option>)
+                        : <option value="">Sin sensores</option>}
+                </select>
+            </div>
+            <ResponsiveContainer width="100%" height={180}>
+                <LineChart data={data} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#2f3c50" vertical={false} />
+                    <XAxis
+                        dataKey="hora"
+                        tickFormatter={(val) => {
+                            if (!val || val === "—") return "";
+                            const p = val.split(":");
+                            return `${p[0]}:${p[1]}`;
+                        }}
+                        tick={{ fontSize: 10, fill: "#a2a9b4" }}
+                        interval="preserveStartEnd"
+                        axisLine={{ stroke: "#22242c" }}
+                        tickLine={false}
+                    />
+                    <YAxis tick={{ fontSize: 10, fill: "#a2a9b4" }} domain={["auto", "auto"]} axisLine={false} tickLine={false} />
+                    <Tooltip
+                        contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 12 }}
+                        labelStyle={{ color: "#94a3b8" }}
+                        cursor={{ stroke: "#22242c", strokeWidth: 1 }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    {lineas.map(({ key, label, color }) => (
+                        <Line key={key} type="monotone" dataKey={key} name={label}
+                            stroke={color} strokeWidth={2} dot={false} isAnimationActive={false}
+                            activeDot={{ r: 4, fill: color, stroke: "#111216", strokeWidth: 2 }} />
+                    ))}
+                </LineChart>
+            </ResponsiveContainer>
+        </div>
+    );
+}
+
+function Tabs({ tabs, tab, onChange }) {
+    return (
+        <div style={{ display: "flex", gap: 0, borderBottom: "1px solid #1e293b", marginBottom: "1.25rem" }}>
+            {tabs.map(({ key, label }) => (
+                <button
+                    key={key}
+                    onClick={() => onChange(key)}
+                    onMouseEnter={(e) => { if (tab !== key) e.currentTarget.style.color = "#e2e8f0"; }}
+                    onMouseLeave={(e) => { if (tab !== key) e.currentTarget.style.color = "#4b5563"; }}
+                    style={{
+                        background: "transparent",
+                        border: "none",
+                        borderBottom: `4px solid ${tab === key ? "#a305ff" : "transparent"}`,
+                        color: tab === key ? "#ffffff" : "#4b5563",
+                        padding: "10px 20px",
+                        fontSize: 13, fontWeight: 500,
+                        cursor: "pointer",
+                        letterSpacing: "0.05em",
+                        marginBottom: -1,
+                        transition: "color 0.15s",
+                    }}>
+                    {label}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+function Paginador({ pagina, setPagina, totalPaginas, filasPorPagina, onFilasChange }) {
+    return (
+        <div className="sen-paginador">
+            <div className="sen-pag-grupo">
+                <span>Mostrar:</span>
+                <select className="sen-pag-select" value={filasPorPagina} onChange={(e) => onFilasChange(Number(e.target.value))}>
+                    {OPCIONES_FILAS.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <span>registros por página</span>
+            </div>
+            <div className="sen-pag-grupo">
+                <button className="sen-pag-btn" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)}>Anterior</button>
+                <span className="sen-pag-info">Página {pagina} de {totalPaginas}</span>
+                <button className="sen-pag-btn" disabled={pagina >= totalPaginas} onClick={() => setPagina(pagina + 1)}>Siguiente</button>
+            </div>
+        </div>
+    );
+}
+
+function BotonLimpiar({ onClick }) {
+    return (
+        <div className="sen-filtro-field" style={{ alignSelf: "flex-end" }}>
+            <button className="sen-btn-limpiar" onClick={onClick}>
+                <MdOutlineCleaningServices /> Limpiar
+            </button>
+        </div>
+    );
+}
+
+function CardSensor({ card, valor }) {
+    const nivel = calcularNivel(valor, card.umbral);
+    const Icono = card.icono;
+    return (
+        <div className={`sen-card sen-card-${card.key}`} style={{ padding: "0.75rem", minHeight: "unset" }}>
+            <div style={{ position: "absolute", top: "0.5rem", right: "0.5rem", opacity: 0.75 }}>
+                {Icono && <Icono size={32} color={card.color} />}
+            </div>
+            <div className="sen-card-label">{card.label}</div>
+            <p className="sen-card-valor" style={{ color: NIVEL_COLOR[nivel], fontSize: 22 }}>
+                {valor}<span className="sen-card-unidad">{card.unidad}</span>
+            </p>
+            <span className="sen-card-badge" style={{ color: NIVEL_COLOR[nivel], background: NIVEL_BG[nivel] }}>
+                {nivelLabel(nivel)}
+            </span>
+            <div className="sen-card-barra-track">
+                <div className="sen-card-barra-fill"
+                    style={{ width: `${Math.min((valor / card.umbral.critical) * 100, 100)}%`, background: card.color }} />
+            </div>
+        </div>
+    );
+}
+
+const ChipsSensores = ({ sensores, grande = false }) => (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: grande ? 6 : 4 }}>
+        {(sensores || []).map((s) => (
+            <span key={s} style={{
+                fontSize: grande ? 12 : 10, padding: grande ? "4px 10px" : "1px 6px", borderRadius: 999,
+                background: "rgba(129,140,248,0.15)", color: "#818cf8", fontWeight: 600,
+            }}>{s}</span>
+        ))}
+    </div>
+);
+
+/* ═════════════ Drawer de dispositivo ═════════════ */
+
+function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal }) {
+    const loc = liveData.find((l) => l.location_id === disp.location_id);
+    const ult = historialMap[disp.location_id]?.slice(-1)[0];
+    const cards = esLocal ? cardsDeSensores(disp.sensores) : CARDS_FULL;
+
+    const info = [
+        { label: "MAC", valor: disp.mac_address || "—" },
+        { label: "Tipo", valor: disp.tipo?.toUpperCase() || "ESP32" },
+        { label: "Firmware", valor: DEVICE_INFO_MOCK.firmware },
+        { label: "Latencia", valor: DEVICE_INFO_MOCK.latencia },
+        { label: "Señal", valor: DEVICE_INFO_MOCK.señal },
+        { label: "Últ. envío", valor: loc?.ultima_conexion_esp32 || "—" },
+    ];
+
+    return (
+        <>
+            <div className="sen-drawer-overlay" onClick={onClose} />
+            <div className="sen-drawer">
+                <div className="sen-drawer-header">
+                    <div>
+                        <p className="sen-drawer-titulo">{disp.nombre}</p>
+                        <p className="sen-drawer-sub">{disp.location_id}</p>
+                    </div>
+                    <button className="sen-drawer-close" onClick={onClose}>✕</button>
+                </div>
+                <div className="sen-divider" />
+
+                <div className="sen-drawer-section">
+                    <p className="sen-section-label">Estado actual</p>
+                    {ult && (
+                        <div style={{ marginBottom: "1rem" }}>
+                            <span style={{ color: "#aab0b9", fontSize: 12 }}>Últ. lectura: {ult.hora}</span>
+                        </div>
+                    )}
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                        {cards.map((card) => (
+                            <CardSensor key={card.key} card={card} valor={ult?.[card.key] ?? 0} />
+                        ))}
+                    </div>
+                </div>
+
+                <div className="sen-drawer-section">
+                    <p className="sen-section-label">Sensores asociados</p>
+                    <ChipsSensores sensores={disp.sensores} grande />
+                </div>
+
+                {!esLocal && (
+                    <div className="sen-drawer-section">
+                        <p className="sen-section-label">Información</p>
+                        <div className="sen-drawer-info-grid">
+                            {info.map(({ label, valor }) => (
+                                <div key={label} className="sen-drawer-info-item">
+                                    <span className="sen-drawer-info-label">{label}</span>
+                                    <span className="sen-drawer-info-val">{valor}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+            </div>
+        </>
+    );
+}
+
+/* ═════════════ Carga de datos ═════════════ */
+
+function useSensoresData(token, esLocal) {
     const [liveData, setLiveData] = useState([]);
     const [historialMap, setHistorialMap] = useState({});
     const [dispositivos, setDispositivos] = useState([]);
     const [cargando, setCargando] = useState(true);
-    const [modalAbierto, setModalAbierto] = useState(false);
-    const [graficaKey, setGraficaKey] = useState("humo");
-    const [graficaLoc, setGraficaLoc] = useState("");
-    const [drawerDisp, setDrawerDisp] = useState(null);
-    const [historialEventos, setHistorialEventos] = useState([]);
-    const [pagina, setPagina] = useState(1);
-    const POR_PAGINA = 20;
-    const [tab, setTab] = useState("historial");
-
-    const [filtros, setFiltros] = useState({
-        residente: "",
-        locationId: "",
-        nivel: "",
-        fechaDesde: "",
-        fechaHasta: "",
-    });
 
     useEffect(() => {
+        let activo = true;
+        const headers = authHeaders(token);
+
         const fetchAll = async () => {
             try {
-                setCargando(true);
+                const userData = JSON.parse(localStorage.getItem("userData") || "{}");
+                const locId = userData?.vivienda?.location_id || "";
 
-                const liveRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, {
-                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
-                });
+                const [liveRes, dispRes] = await Promise.all([
+                    fetch(`${API}/monitoreo/monitor/live`, { headers }),
+                    fetch(`${API}/device_iot/${esLocal ? "complejo" : ""}`, { headers }),
+                ]);
                 const live = await liveRes.json();
-                setLiveData(live);
-                if (live.length > 0 && !graficaLoc) setGraficaLoc(live[0].location_id);
-
-                const dispRes = await fetch(`${import.meta.env.VITE_API_URL}/device_iot/`, {
-                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
-                });
                 const disps = await dispRes.json();
-                setDispositivos(Array.isArray(disps) ? disps : []);
 
-                const histEventosRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial/tabla`, {
-                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
-                });
-                const histEventos = await histEventosRes.json();
-                setHistorialEventos(histEventos.data || []);
+                let lista = Array.isArray(live) ? live : [];
+                if (esLocal) lista = lista.filter((d) => d.location_id?.startsWith(locId));
 
-                const histEntries = await Promise.all(
-                    live.map(async (d) => {
-                        const r = await fetch(`${import.meta.env.VITE_API_URL}/sensores/historial/${d.location_id}?limite=60`, {
-                            headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
-                        });
-                        const hist = await r.json();
-                        return [
-                            d.location_id,
-                            hist.map(h => ({
-                                ...h,
-                                hora: h.timestamp
-                                    ? new Date(h.timestamp).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-                                    : "—",
-                                fecha: h.timestamp
-                                    ? new Date(h.timestamp).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "2-digit" })
-                                    : "—",
-                                fechaISO: h.timestamp ? h.timestamp.slice(0, 10) : "",
-                            })),
-                        ];
+                const entries = await Promise.all(
+                    lista.map(async (d) => {
+                        const r = await fetch(`${API}/sensores/historial/${d.location_id}?limite=60`, { headers });
+                        return [d.location_id, formatearHistorial(await r.json())];
                     })
                 );
-                setHistorialMap(Object.fromEntries(histEntries));
-            } catch (e) { console.error(e); }
-            finally { setCargando(false); }
+
+                if (!activo) return;
+                setLiveData(lista);
+                setDispositivos(Array.isArray(disps) ? disps : []);
+                setHistorialMap(Object.fromEntries(entries));
+            } catch (e) {
+                console.error(e);
+            } finally {
+                if (activo) setCargando(false);
+            }
         };
+
         fetchAll();
         const iv = setInterval(fetchAll, 15000);
-        return () => clearInterval(iv);
-    }, []);
+        return () => { activo = false; clearInterval(iv); };
+    }, [token, esLocal]);
 
-    // ── Stats ──
+    return { liveData, historialMap, dispositivos, cargando };
+}
+
+/* ═════════════ Panel Super Admin / Admin Local ═════════════ */
+
+function SensorAdmin({ token, esLocal }) {
+    const userData = JSON.parse(localStorage.getItem("userData") || "{}");
+    const { liveData, historialMap, dispositivos, cargando } = useSensoresData(token, esLocal);
+
+    const [modalAbierto, setModalAbierto] = useState(false);
+    const [graficaKey, setGraficaKey] = useState("");
+    const [graficaLoc, setGraficaLoc] = useState("");
+    const [drawerDisp, setDrawerDisp] = useState(null);
+    const [tab, setTab] = useState(esLocal ? "dispositivos" : "historial");
+    const [pagina, setPagina] = useState(1);
+    const [filasPorPagina, setFilasPorPagina] = useState(20);
+    const [filtros, setFiltros] = useState(FILTROS_VACIOS);
+
+    const cambiarTab = (key) => { setTab(key); setFiltros(FILTROS_VACIOS); setPagina(1); };
+    useEffect(() => { setPagina(1); }, [filtros]);
+
+    useEffect(() => {
+        if (liveData.length > 0 && !liveData.some((d) => d.location_id === graficaLoc)) {
+            setGraficaLoc(liveData[0].location_id);
+        }
+    }, [liveData, graficaLoc]);
+
+    const dispGrafica = dispositivos.find((d) => d.location_id === graficaLoc);
+    const graficaOpciones = dispGrafica?.sensores || [];
+
+    useEffect(() => {
+        if (graficaOpciones.length && !graficaOpciones.includes(graficaKey)) setGraficaKey(graficaOpciones[0]);
+    }, [graficaOpciones, graficaKey]);
+
+    const lineasActivas = SENSOR_KEYS_MAP[graficaKey] || [];
+    const histGrafica = historialMap[graficaLoc] || [];
+    const locations = useMemo(() => [...new Set(liveData.map((d) => d.location_id).filter(Boolean))], [liveData]);
+
     const stats = useMemo(() => {
         const totalDisp = dispositivos.length;
-        const dispOnline = liveData.filter(d => d.esp32_activo).length;   // 🔧 antes: esOnline(d.ultima_conexion)
-        const dispOffline = totalDisp - dispOnline;
-        const criticos = liveData.filter(d => d.nivel === "CRITICAL").length;
-        const totalSensors = dispositivos.reduce((acc, d) => acc + (d.sensores?.length || 0), 0);
-        return { totalDisp, dispOnline, dispOffline, criticos, totalSensors };
+        const dispOnline = liveData.filter((d) => d.esp32_activo).length;
+        return {
+            totalDisp,
+            dispOnline,
+            dispOffline: totalDisp - dispOnline,
+            criticos: liveData.filter((d) => d.nivel === "CRITICAL").length,
+            totalSensors: dispositivos.reduce((acc, d) => acc + (d.sensores?.length || 0), 0),
+        };
     }, [liveData, dispositivos]);
 
-    // ── Tabla filtrada ──
-    const tablaFiltrada = useMemo(() => {
+    const historialFiltrado = useMemo(() => {
         const rows = [];
         liveData.forEach((loc) => {
-            const hist = historialMap[loc.location_id] || [];
-            hist.forEach(d => {
-                rows.push({ ...d, location_id: loc.location_id, residente: loc.residente || "—" });
-            });
+            (historialMap[loc.location_id] || []).forEach((d) =>
+                rows.push({ ...d, location_id: loc.location_id, residente: loc.residente || "—" })
+            );
         });
-
         return rows
-            .filter(r => {
+            .filter((r) => {
                 if (filtros.residente && !r.residente.toLowerCase().includes(filtros.residente.toLowerCase())) return false;
                 if (filtros.locationId && r.location_id !== filtros.locationId) return false;
                 if (filtros.nivel && (r.nivel || "LOW") !== filtros.nivel) return false;
@@ -223,190 +641,185 @@ function SensorSuperAdmin({ token }) {
             .sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
     }, [liveData, historialMap, filtros]);
 
-    const totalPaginas = Math.ceil(tablaFiltrada.length / POR_PAGINA);
-    const tablaPaginada = tablaFiltrada.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+    const totalPaginas = Math.max(1, Math.ceil(historialFiltrado.length / filasPorPagina));
+    const historialPaginado = historialFiltrado.slice((pagina - 1) * filasPorPagina, pagina * filasPorPagina);
 
-    const histGraficaDetalle = historialMap[graficaLoc] || [];
-    const dispGraficaSeleccionado = dispositivos.find(d => d.location_id === graficaLoc);
-    const graficaOpciones = dispGraficaSeleccionado?.sensores || [];
-    const lineasActivas = SENSOR_KEYS_MAP[graficaKey] || [];
+    const dispositivosFiltrados = useMemo(() => dispositivos.filter((d) => {
+        if (filtros.residente && !d.nombre?.toLowerCase().includes(filtros.residente.toLowerCase())) return false;
+        if (filtros.locationId && d.location_id !== filtros.locationId) return false;
+        if (filtros.nivel) {
+            const online = liveData.find((l) => l.location_id === d.location_id)?.esp32_activo ?? false;
+            if (filtros.nivel === "online" && !online) return false;
+            if (filtros.nivel === "offline" && online) return false;
+        }
+        return true;
+    }), [dispositivos, liveData, filtros]);
 
-    useEffect(() => {
-        if (graficaOpciones.length) setGraficaKey(graficaOpciones[0]);
-    }, [graficaLoc, dispositivos]);
+    const exportar = () => exportarExcelHistorial({
+        filas: historialFiltrado,
+        dispositivos,
+        incluirAire: !esLocal,
+        titulo: esLocal
+            ? `REPORTE DE HISTORIAL — ${userData?.vivienda?.nombre_lugar || "Mi Complejo"}`
+            : "REPORTE DE HISTORIAL DE SENSORES IoT",
+        archivo: `Reporte_Sensores${esLocal ? "_Complejo" : ""}_${Date.now()}.xlsx`,
+    });
 
-    const exportarCSV = () => {
-        const cols = ["fecha", "hora", "residente", "location_id", "humo", "gas", "temperatura", "co", "humedad", "aire", "nivel"];
-        const blob = new Blob(
-            [[cols.join(","), ...tablaFiltrada.map(d => cols.map(c => d[c] ?? "").join(","))].join("\n")],
-            { type: "text/csv;charset=utf-8;" }
-        );
-        const a = Object.assign(document.createElement("a"), {
-            href: URL.createObjectURL(blob),
-            download: `sensores_superadmin_${Date.now()}.csv`,
-        });
-        a.click();
-    };
+    const setFiltro = (k) => (e) => setFiltros((f) => ({ ...f, [k]: e.target.value }));
+    const limpiar = () => setFiltros(FILTROS_VACIOS);
 
-    const locations = [...new Set(liveData.map(d => d.location_id).filter(Boolean))];
+    const metricas = esLocal
+        ? [
+            { label: "Dispositivos Edge", val: stats.totalDisp, color: "#fff", icon: <MdOutlineDevicesOther size={20} color="#c9b8de" /> },
+            { label: "En línea", val: stats.dispOnline, color: "#22c55e", icon: <MdWifi size={20} color="#22c55e" /> },
+            { label: "Críticos", val: stats.criticos, color: "#ef4444", icon: <RiFireFill size={20} color="#ef4444" /> },
+        ]
+        : [
+            { label: "Dispositivos Edge", val: stats.totalDisp, color: "#c4a4f5", icon: <MdOutlineDevicesOther size={20} color="#a855f7" /> },
+            { label: "En línea", val: stats.dispOnline, color: "#22c55e", icon: <MdWifi size={20} color="#22c55e" /> },
+            { label: "Sin conexión", val: stats.dispOffline, color: "#94a3b8", icon: <MdWifiOff size={20} color="#94a3b8" /> },
+            { label: "Críticos", val: stats.criticos, color: "#ef4444", icon: <RiFireFill size={20} color="#a855f7" /> },
+        ];
+
+    const selectorResidencia = (
+        <select className="sen-filtro-select" style={{ width: "auto", fontSize: 12 }}
+            value={graficaLoc} onChange={(e) => setGraficaLoc(e.target.value)}>
+            {liveData.map((d) => (
+                <option key={d.location_id} value={d.location_id}>
+                    {esLocal ? `Dep. N° ${d.location_id.split("-").pop()}` : d.location_id}
+                </option>
+            ))}
+        </select>
+    );
+
+    const tabs = esLocal
+        ? [{ key: "dispositivos", label: "Dispositivos del complejo" }, { key: "historial", label: "Historial de eventos" }]
+        : [{ key: "historial", label: "Historial" }, { key: "dispositivos", label: "Dispositivos registrados" }];
 
     return (
         <div className="sen-page">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <h1 className="sen-titulo" style={{ letterSpacing: "0.04em", margin: 0 }}>
-                        Sensores IoT
-                    </h1>
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                    <button className="sen-btn-export" onClick={exportarCSV}><RiFileExcel2Fill /> Exportar</button>
+            <BarraAcciones>
+                <button className="sen-btn-export" onClick={exportar}><RiFileExcel2Fill /> Exportar</button>
+                {!esLocal && (
                     <button className="sen-btn-agregar" onClick={() => setModalAbierto(true)}>
                         <IoAddOutline /> Registrar Dispositivo
                     </button>
-                </div>
-            </div>
+                )}
+            </BarraAcciones>
 
-            <div style={{ height: 1, borderBottom: "1px solid #344053", margin: "0 10px 15px" }} />
+            <SensorHeroBanner
+                titulo="Sensores IoT"
+                subtitulo={esLocal ? "Gestión de dispositivos y monitoreo de datos en tiempo real" : "Gestión de todos los Dispositivos IoT"}
+                badge={esLocal ? "Admin Local" : "Super Admin"}
+                metricas={metricas}
+            />
 
             {cargando ? (
                 <div className="sen-spinner-wrap"><div className="sen-spinner" /></div>
             ) : (
                 <>
-                    {/* cards resumen */}
+                    <ResumenCards stats={stats} />
 
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 10, marginBottom: "1.25rem" }}>
-                        {[
-                            { label: "Dispositivos totales", valor: stats.totalDisp, icono: deviceIcon },
-                            { label: "En línea", valor: stats.dispOnline, icono: onlineIcon },
-                            { label: "Sin conexión", valor: stats.dispOffline, icono: offlineIcon },
-                            { label: "Alertas críticas", valor: stats.criticos, icono: riskIcon },
-                            { label: "Nº de Sensores", valor: stats.totalSensors, icono: sensorActiveIcon },
-                        ].map(({ label, valor, icono }) => (  // ← asegurate que esté icono acá
-                            <div key={label} style={{
-                                background: "#2188a1", borderRadius: 6, padding: "10px 14px",
-                                display: "flex", alignItems: "center", gap: 12
-                            }}>
-                                <div style={{
-                                    width: 42, height: 42, borderRadius: "50%",
-                                    background: "rgba(92, 76, 76, 0.23)",
-                                    display: "flex", alignItems: "center", justifyContent: "center",
-                                    flexShrink: 0
-                                }}>
-                                    <img src={icono} style={{ width: 30, height: 30, objectFit: "contain" }} />
+                    <GraficaHistorial
+                        titulo={esLocal ? "Detalle por residencia" : "Historial de lecturas"}
+                        selectorIzq={selectorResidencia}
+                        opciones={graficaOpciones}
+                        valor={graficaKey}
+                        onChange={setGraficaKey}
+                        data={histGrafica}
+                        lineas={lineasActivas}
+                    />
+
+                    <Tabs tabs={tabs} tab={tab} onChange={cambiarTab} />
+
+                    {tab === "dispositivos" && (
+                        <>
+                            <div className="sen-filtros-grid" style={{ marginBottom: "1.25rem" }}>
+                                <div className="sen-filtro-field">
+                                    <label className="sen-filtro-label">Nombre dispositivo</label>
+                                    <input className="sen-filtro-input" placeholder="Buscar dispositivo..."
+                                        value={filtros.residente} onChange={setFiltro("residente")} />
                                 </div>
-                                <div>
-                                    <span style={{ fontSize: 12, color: "#ffffff", display: "block", marginBottom: 2, fontWidth: "1000" }}>{label}</span>
-                                    <span style={{ fontSize: 20, fontWeight: 700, color: "#ffffff" }}>{valor}</span>
+                                <div className="sen-filtro-field">
+                                    <label className="sen-filtro-label">Residencia</label>
+                                    <select className="sen-filtro-select" value={filtros.locationId} onChange={setFiltro("locationId")}>
+                                        <option value="">Todas</option>
+                                        {locations.map((l) => <option key={l} value={l}>{l}</option>)}
+                                    </select>
+                                </div>
+                                <div className="sen-filtro-field">
+                                    <label className="sen-filtro-label">Estado</label>
+                                    <select className="sen-filtro-select" value={filtros.nivel} onChange={setFiltro("nivel")}>
+                                        <option value="">Todos</option>
+                                        <option value="online">En línea</option>
+                                        <option value="offline">Offline</option>
+                                    </select>
+                                </div>
+                                <BotonLimpiar onClick={limpiar} />
+                            </div>
+
+                            <div className="sen-tabla-card">
+                                <div className="sen-tabla-head">
+                                    <p className="sen-section-label" style={{ margin: 0 }}>
+                                        {esLocal ? "Dispositivos del complejo" : "Dispositivos registrados"}
+                                    </p>
+                                </div>
+                                <div className="sen-tabla-wrap">
+                                    <table className="sen-tabla">
+                                        <thead>
+                                            <tr>
+                                                <th>Nombre</th><th>Residencia</th><th>Ubicación</th>
+                                                {!esLocal && <th>MAC</th>}
+                                                <th>Sensores</th><th>Estado</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {dispositivosFiltrados.map((d, i) => {
+                                                const online = liveData.find((l) => l.location_id === d.location_id)?.esp32_activo ?? false;
+                                                return (
+                                                    <tr key={d._id || i} className="sen-fila-clickeable" onClick={() => setDrawerDisp(d)}>
+                                                        <td style={{ color: "#e2e8f0", fontWeight: 500 }}>{d.nombre}</td>
+                                                        <td style={{ color: "#818cf8" }}>{d.location_id}</td>
+                                                        <td style={{ color: "#94a3b8" }}>{d.ubicacion_fisica || "—"}</td>
+                                                        {!esLocal && (
+                                                            <td style={{ color: "#64748b", fontFamily: "monospace", fontSize: 11 }}>{d.mac_address || "—"}</td>
+                                                        )}
+                                                        <td><ChipsSensores sensores={d.sensores} /></td>
+                                                        <td>
+                                                            <span className="sen-estado-pill"
+                                                                style={!online ? { background: "rgba(148,163,184,0.1)", color: "#94a3b8" } : {}}>
+                                                                <span className="sen-estado-dot" style={!online ? { background: "#94a3b8" } : {}} />
+                                                                {online ? "En línea" : "Offline"}
+                                                            </span>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
                                 </div>
                             </div>
-                        ))}
-                    </div>
+                        </>
+                    )}
 
-                    {/* grafica historial */}
-                    <div className="sen-grafica-card">
-                        <div className="sen-grafica-header">
-                            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                                <p className="sen-grafica-titulo">Historial de lecturas</p>
-                                <select
-                                    className="sen-filtro-select"
-                                    style={{ width: "auto", fontSize: 12 }}
-                                    value={graficaLoc}
-                                    onChange={e => setGraficaLoc(e.target.value)}
-                                >
-                                    {liveData.map(d => (
-                                        <option key={d.location_id} value={d.location_id}>
-                                            {d.location_id}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <select
-                                className="sen-grafica-select"
-                                value={graficaKey}
-                                onChange={e => setGraficaKey(e.target.value)}
-                            >
-                                {graficaOpciones.length > 0
-                                    ? graficaOpciones.map(s => <option key={s} value={s}>{s}</option>)
-                                    : <option value="">Sin sensores</option>
-                                }
-                            </select>
-                        </div>
-                        <ResponsiveContainer width="100%" height={180}>
-                            <LineChart data={histGraficaDetalle} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#2f3c50" />
-                                <XAxis
-                                    dataKey="hora"
-                                    tickFormatter={(val) => {
-                                        if (!val || val === "—") return "";
-                                        const partes = val.split(":");
-                                        return `${partes[0]}:${partes[1]}`;
-                                    }}
-                                    tick={{ fontSize: 10, fill: "#a2a9b4" }}
-                                    interval="preserveStartEnd"
-                                    axisLine={{ stroke: "#8a90a7" }}
-                                    tickLine={false}
-                                />
-                                <YAxis tick={{ fontSize: 10, fill: "#a2a9b4" }} domain={['auto', 'auto']} />
-                                <Tooltip contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 12 }} labelStyle={{ color: "#94a3b8" }} />
-                                <Legend />
-                                {lineasActivas.map(({ key, label, color }) => (
-                                    <Line key={key} type="monotone" dataKey={key} name={label}
-                                        stroke={color} strokeWidth={2} dot={false} isAnimationActive={false} />
-                                ))}
-                            </LineChart>
-                        </ResponsiveContainer>
-                    </div>
-                    {/* Tabs */}
-                    <div style={{ display: "flex", gap: 0, borderBottom: "1px solid #1e293b", marginBottom: "1.25rem" }}>
-                        {[
-                            { key: "historial", label: "Historial" },
-                            { key: "dispositivos", label: "Dispositivos registrados" },
-                        ].map(({ key, label }) => (
-                            <button
-                                key={key}
-                                onClick={() => setTab(key)}
-                                onMouseEnter={e => { if (tab !== key) e.currentTarget.style.color = "#e2e8f0"; }}
-                                onMouseLeave={e => { if (tab !== key) e.currentTarget.style.color = "#4b5563"; }}
-                                style={{
-                                    background: "transparent",
-                                    border: "none",
-                                    borderBottom: `2px solid ${tab === key ? "#a305ff" : "transparent"}`,
-                                    color: tab === key ? "#ffffff" : "#4b5563",
-                                    padding: "10px 20px",
-                                    fontSize: 13, fontWeight: tab === key ? 500 : 500,
-                                    cursor: "pointer",
-                                    letterSpacing: "0.05em",
-                                    marginBottom: -1,
-                                    transition: "color 0.15s",
-                                }}>
-                                {label}
-                            </button>
-                        ))}
-                    </div>
-
-                    {/* Tab: Historial */}
                     {tab === "historial" && (
                         <>
-                            {/* filtros */}
                             <div className="sen-filtros-grid" style={{ marginBottom: "1.25rem" }}>
                                 <div className="sen-filtro-field">
                                     <label className="sen-filtro-label">Residente</label>
                                     <input className="sen-filtro-input" placeholder="Buscar por nombre..."
-                                        value={filtros.residente}
-                                        onChange={e => setFiltros(f => ({ ...f, residente: e.target.value }))} />
+                                        value={filtros.residente} onChange={setFiltro("residente")} />
                                 </div>
                                 <div className="sen-filtro-field">
                                     <label className="sen-filtro-label">Residencia</label>
-                                    <select className="sen-filtro-select" value={filtros.locationId}
-                                        onChange={e => setFiltros(f => ({ ...f, locationId: e.target.value }))}>
+                                    <select className="sen-filtro-select" value={filtros.locationId} onChange={setFiltro("locationId")}>
                                         <option value="">Todas</option>
-                                        {locations.map(l => <option key={l} value={l}>{l}</option>)}
+                                        {locations.map((l) => <option key={l} value={l}>{l}</option>)}
                                     </select>
                                 </div>
                                 <div className="sen-filtro-field">
                                     <label className="sen-filtro-label">Nivel de riesgo</label>
-                                    <select className="sen-filtro-select" value={filtros.nivel}
-                                        onChange={e => setFiltros(f => ({ ...f, nivel: e.target.value }))}>
+                                    <select className="sen-filtro-select" value={filtros.nivel} onChange={setFiltro("nivel")}>
                                         <option value="">Todos</option>
                                         <option value="CRITICAL">Crítico</option>
                                         <option value="HIGH">Alto</option>
@@ -416,26 +829,21 @@ function SensorSuperAdmin({ token }) {
                                 </div>
                                 <div className="sen-filtro-field">
                                     <label className="sen-filtro-label">Desde</label>
-                                    <input type="date" className="sen-filtro-input" value={filtros.fechaDesde}
-                                        onChange={e => setFiltros(f => ({ ...f, fechaDesde: e.target.value }))} />
+                                    <input type="date" className="sen-filtro-input" value={filtros.fechaDesde} onChange={setFiltro("fechaDesde")} />
                                 </div>
                                 <div className="sen-filtro-field">
                                     <label className="sen-filtro-label">Hasta</label>
-                                    <input type="date" className="sen-filtro-input" value={filtros.fechaHasta}
-                                        onChange={e => setFiltros(f => ({ ...f, fechaHasta: e.target.value }))} />
+                                    <input type="date" className="sen-filtro-input" value={filtros.fechaHasta} onChange={setFiltro("fechaHasta")} />
                                 </div>
-                                <div className="sen-filtro-field" style={{ alignSelf: "flex-end" }}>
-                                    <button className="sen-btn-limpiar"
-                                        onClick={() => setFiltros({ residente: "", locationId: "", nivel: "", fechaDesde: "", fechaHasta: "" })}>
-                                        <MdOutlineCleaningServices /> Limpiar
-                                    </button>
-                                </div>
+                                <BotonLimpiar onClick={limpiar} />
                             </div>
 
                             <div className="sen-tabla-card">
-                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.75rem 1.25rem", borderBottom: "1px solid #1e293b" }}>
+                                <div className="sen-tabla-head">
                                     <p className="sen-section-label" style={{ margin: 0 }}>
-                                        Historial de registros de datos de sensores
+                                        {esLocal
+                                            ? `Historial de eventos: N° ${historialFiltrado.length} registros`
+                                            : "Historial de registros de datos de sensores"}
                                     </p>
                                 </div>
                                 <div className="sen-tabla-wrap">
@@ -443,27 +851,29 @@ function SensorSuperAdmin({ token }) {
                                         <thead>
                                             <tr>
                                                 <th>Fecha</th><th>Hora</th><th>Residente</th><th>Residencia</th>
-                                                <th>Dispositivo</th><th>Humo</th><th>Gas</th><th>Temp</th>
-                                                <th>CO</th><th>Humedad</th><th>Aire CO₂</th><th>Riesgo</th><th>Estado</th>
+                                                {!esLocal && <th>Dispositivo</th>}
+                                                <th>Humo</th><th>Gas</th><th>Temp</th><th>CO</th><th>Humedad</th>
+                                                {!esLocal && <th>Aire CO₂</th>}
+                                                <th>{esLocal ? "Nivel" : "Riesgo"}</th><th>Estado</th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {tablaPaginada.map((d, i) => {
+                                            {historialPaginado.map((d, i) => {
                                                 const niv = d.nivel || "LOW";
-                                                const disp = dispositivos.find(x => x.location_id === d.location_id);
+                                                const disp = dispositivos.find((x) => x.location_id === d.location_id);
                                                 return (
-                                                    <tr key={i}>
-                                                        <td>{d.fecha}</td>
-                                                        <td>{d.hora}</td>
+                                                    <tr key={`${d.location_id}-${d.timestamp}-${i}`}>
+                                                        <td style={{ color: esLocal ? "#64748b" : undefined }}>{d.fecha}</td>
+                                                        <td style={{ color: esLocal ? "#64748b" : undefined }}>{d.hora}</td>
                                                         <td style={{ color: "#e2e8f0" }}>{d.residente}</td>
                                                         <td style={{ color: "#818cf8" }}>{d.location_id}</td>
-                                                        <td style={{ color: "#818cf8" }}>{disp?.nombre || "—"}</td>
+                                                        {!esLocal && <td style={{ color: "#818cf8" }}>{disp?.nombre || "—"}</td>}
                                                         <td style={{ color: d.humo > 300 ? "#f97316" : "#94a3b8" }}>{d.humo}</td>
-                                                        <td style={{ color: d.gas > 200 ? "#fbbf24" : "#94a3b8" }}>{d.gas}</td>
+                                                        <td style={{ color: d.gas > 200 ? "#eab308" : "#94a3b8" }}>{d.gas}</td>
                                                         <td style={{ color: d.temperatura > 45 ? "#ef4444" : "#94a3b8" }}>{d.temperatura}°C</td>
-                                                        <td style={{ color: d.co > 50 ? "#6749be" : "#94a3b8" }}>{d.co}</td>
+                                                        <td style={{ color: d.co > 50 ? "#a78bfa" : "#94a3b8" }}>{d.co}</td>
                                                         <td style={{ color: "#94a3b8" }}>{d.humedad}%</td>
-                                                        <td style={{ color: d.aire > 800 ? "#818cf8" : "#94a3b8" }}>{d.aire}</td>
+                                                        {!esLocal && <td style={{ color: d.aire > 800 ? "#818cf8" : "#94a3b8" }}>{d.aire}</td>}
                                                         <td>
                                                             <span className="sen-tabla-nivel" style={{ color: NIVEL_COLOR[niv], background: NIVEL_BG[niv] }}>
                                                                 {nivelLabel(niv)}
@@ -477,807 +887,167 @@ function SensorSuperAdmin({ token }) {
                                             })}
                                         </tbody>
                                     </table>
-
-                                    {totalPaginas > 1 && (
-                                        <div className="sen-paginador">
-                                            <button className="sen-pag-btn" onClick={() => setPagina(1)} disabled={pagina === 1}>«</button>
-                                            <button className="sen-pag-btn" onClick={() => setPagina(p => p - 1)} disabled={pagina === 1}>‹</button>
-                                            {Array.from({ length: totalPaginas }, (_, i) => i + 1)
-                                                .filter(n => n === 1 || n === totalPaginas || Math.abs(n - pagina) <= 1)
-                                                .reduce((acc, n, i, arr) => {
-                                                    if (i > 0 && n - arr[i - 1] > 1) acc.push("...");
-                                                    acc.push(n);
-                                                    return acc;
-                                                }, [])
-                                                .map((n, i) =>
-                                                    n === "..." ? (
-                                                        <span key={`dots-${i}`} className="sen-pag-dots">…</span>
-                                                    ) : (
-                                                        <button key={n} className={`sen-pag-btn ${pagina === n ? "activo" : ""}`}
-                                                            onClick={() => setPagina(n)}>{n}</button>
-                                                    )
-                                                )}
-                                            <button className="sen-pag-btn" onClick={() => setPagina(p => p + 1)} disabled={pagina === totalPaginas}>›</button>
-                                            <button className="sen-pag-btn" onClick={() => setPagina(totalPaginas)} disabled={pagina === totalPaginas}>»</button>
-                                            <span className="sen-pag-info">{tablaFiltrada.length} registros — pág. {pagina} de {totalPaginas}</span>
-                                        </div>
-                                    )}
                                 </div>
+                                <Paginador pagina={pagina} setPagina={setPagina} totalPaginas={totalPaginas}
+                                    filasPorPagina={filasPorPagina}
+                                    onFilasChange={(n) => { setFilasPorPagina(n); setPagina(1); }} />
                             </div>
                         </>
                     )}
-
-                    {/* Tab: Dispositivos */}
-                    {tab === "dispositivos" && (
-                        <>
-                            {/* filtro simple por nombre */}
-                            <div className="sen-filtros-grid" style={{ marginBottom: "1.25rem" }}>
-                                <div className="sen-filtro-field">
-                                    <label className="sen-filtro-label">Nombre dispositivo</label>
-                                    <input className="sen-filtro-input" placeholder="Buscar dispositivo..."
-                                        value={filtros.residente}
-                                        onChange={e => setFiltros(f => ({ ...f, residente: e.target.value }))} />
-                                </div>
-                                <div className="sen-filtro-field">
-                                    <label className="sen-filtro-label">Residencia</label>
-                                    <select className="sen-filtro-select" value={filtros.locationId}
-                                        onChange={e => setFiltros(f => ({ ...f, locationId: e.target.value }))}>
-                                        <option value="">Todas</option>
-                                        {locations.map(l => <option key={l} value={l}>{l}</option>)}
-                                    </select>
-                                </div>
-                                <div className="sen-filtro-field">
-                                    <label className="sen-filtro-label">Estado</label>
-                                    <select className="sen-filtro-select" value={filtros.nivel}
-                                        onChange={e => setFiltros(f => ({ ...f, nivel: e.target.value }))}>
-                                        <option value="">Todos</option>
-                                        <option value="online">En línea</option>
-                                        <option value="offline">Offline</option>
-                                    </select>
-                                </div>
-                                <div className="sen-filtro-field" style={{ alignSelf: "flex-end" }}>
-                                    <button className="sen-btn-limpiar"
-                                        onClick={() => setFiltros({ residente: "", locationId: "", nivel: "", fechaDesde: "", fechaHasta: "" })}>
-                                        <MdOutlineCleaningServices /> Limpiar
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="sen-tabla-card">
-                                <div style={{ padding: "0.75rem 1.25rem", borderBottom: "1px solid #1e293b" }}>
-                                    <p className="sen-section-label" style={{ margin: 0 }}>Dispositivos registrados</p>
-                                </div>
-                                <div className="sen-tabla-wrap">
-                                    <table className="sen-tabla">
-                                        <thead>
-                                            <tr>
-                                                <th>Nombre</th><th>Residencia</th><th>Ubicación</th>
-                                                <th>MAC</th><th>Sensores</th><th>Estado</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {dispositivos
-                                                .filter(d => {
-                                                    if (filtros.residente && !d.nombre?.toLowerCase().includes(filtros.residente.toLowerCase())) return false;
-                                                    if (filtros.locationId && d.location_id !== filtros.locationId) return false;
-                                                    if (filtros.nivel) {
-                                                        const loc = liveData.find(l => l.location_id === d.location_id);
-                                                        const online = loc?.esp32_activo ?? false;
-                                                        if (filtros.nivel === "online" && !online) return false;
-                                                        if (filtros.nivel === "offline" && online) return false;
-                                                    }
-                                                    return true;
-                                                })
-                                                .map((d, i) => {
-                                                    const loc = liveData.find(l => l.location_id === d.location_id);
-                                                    const online = loc?.esp32_activo ?? false;
-                                                    return (
-                                                        <tr key={i} className="sen-fila-clickeable" onClick={() => setDrawerDisp(d)}>
-                                                            <td style={{ color: "#e2e8f0", fontWeight: 500 }}>{d.nombre}</td>
-                                                            <td style={{ color: "#818cf8" }}>{d.location_id}</td>
-                                                            <td style={{ color: "#94a3b8" }}>{d.ubicacion_fisica || "—"}</td>
-                                                            <td style={{ color: "#64748b", fontFamily: "monospace", fontSize: 11 }}>{d.mac_address || "—"}</td>
-                                                            <td>
-                                                                <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                                                    {(d.sensores || []).map(s => (
-                                                                        <span key={s} style={{ fontSize: 10, padding: "1px 6px", borderRadius: 999, background: "rgba(129,140,248,0.15)", color: "#818cf8", fontWeight: 600 }}>
-                                                                            {s}
-                                                                        </span>
-                                                                    ))}
-                                                                </div>
-                                                            </td>
-                                                            <td>
-                                                                <span className="sen-estado-pill" style={!online ? { background: "rgba(148,163,184,0.1)", color: "#94a3b8" } : {}}>
-                                                                    <span className="sen-estado-dot" style={!online ? { background: "#94a3b8" } : {}} />
-                                                                    {online ? "En línea" : "Offline"}
-                                                                </span>
-                                                            </td>
-                                                        </tr>
-                                                    );
-                                                })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        </>
-                    )}
-
                 </>
             )}
 
-            {/* Modal */}
             {modalAbierto && (
                 <ModalAddSensor modo="dispositivo"
                     onCerrar={() => setModalAbierto(false)}
                     onSuccess={() => setModalAbierto(false)} />
             )}
 
-            {/* Drawer dispositivo */}
             {drawerDisp && (
-                <>
-                    <div className="sen-drawer-overlay" onClick={() => setDrawerDisp(null)} />
-                    <div className="sen-drawer">
-                        <div className="sen-drawer-header">
-                            <div>
-                                <p className="sen-drawer-titulo">{drawerDisp.nombre}</p>
-                                <p className="sen-drawer-sub">{drawerDisp.location_id}</p>
-                            </div>
-                            <button className="sen-drawer-close" onClick={() => setDrawerDisp(null)}>✕</button>
-                        </div>
-                        <div className="sen-divider" />
-
-                        <div className="sen-drawer-section">
-                            {(() => {
-                                const loc = liveData.find(l => l.location_id === drawerDisp.location_id);
-                                const niv = loc?.nivel || "LOW";
-                                const ult = historialMap[drawerDisp.location_id]?.slice(-1)[0];
-                                return (
-                                    <>
-                                        <p className="sen-section-label">Estado actual</p>
-                                        <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: "1rem" }}>
-                                            {ult && <span style={{ color: "#aab0b9", fontSize: 12 }}>Últ. lectura: {ult.hora}</span>}
-                                        </div>
-                                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                                            {CARDS_FULL.map((card) => {
-                                                const valor = ult?.[card.key] ?? 0;
-                                                const nivel = calcularNivel(valor, card.umbral);
-                                                return (
-                                                    <div key={card.key} className={`sen-card sen-card-${card.key}`}
-                                                        style={{ padding: "0.75rem", minHeight: "unset" }}>
-                                                        <div style={{ position: "absolute", top: "0.5rem", right: "0.5rem", opacity: 0.75 }}>
-                                                            {card.icono && <img src={card.icono.props?.src} style={{ width: 45, height: 45, objectFit: "contain" }} />}
-                                                        </div>
-                                                        <div className="sen-card-label">{card.label}</div>
-                                                        <p className="sen-card-valor" style={{ color: NIVEL_COLOR[nivel], fontSize: 22 }}>
-                                                            {valor}<span className="sen-card-unidad">{card.unidad}</span>
-                                                        </p>
-                                                        <span className="sen-card-badge" style={{ color: NIVEL_COLOR[nivel], background: NIVEL_BG[nivel] }}>
-                                                            {nivelLabel(nivel)}
-                                                        </span>
-                                                        <div className="sen-card-barra-track">
-                                                            <div className="sen-card-barra-fill"
-                                                                style={{ width: `${Math.min((valor / card.umbral.critical) * 100, 100)}%`, background: card.color }} />
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </>
-                                );
-                            })()}
-                        </div>
-
-                        <div className="sen-drawer-section">
-                            <p className="sen-section-label">Sensores asociados</p>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                                {(drawerDisp.sensores || []).map(s => (
-                                    <span key={s} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 999, background: "rgba(129,140,248,0.15)", color: "#818cf8", fontWeight: 600 }}>
-                                        {s}
-                                    </span>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="sen-drawer-section">
-                            <p className="sen-section-label">Información</p>
-                            <div className="sen-drawer-info-grid">
-                                {[
-                                    { label: "MAC", valor: drawerDisp.mac_address || "—" },
-                                    { label: "Tipo", valor: drawerDisp.tipo?.toUpperCase() || "ESP32" },
-                                    { label: "Firmware", valor: "v1.2.0" },
-                                    { label: "Latencia", valor: "80 ms" },
-                                    { label: "Señal", valor: "Excelente" },
-                                    {
-                                        label: "Últ. envío", valor: (() => {
-                                            const loc = liveData.find(l => l.location_id === drawerDisp.location_id);
-                                            if (!loc?.ultima_conexion_esp32) return "—";
-                                            return loc.ultima_conexion_esp32;
-                                        })()
-                                    },
-                                ].map(({ label, valor }) => (
-                                    <div key={label} className="sen-drawer-info-item">
-                                        <span className="sen-drawer-info-label">{label}</span>
-                                        <span className="sen-drawer-info-val">{valor}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                </>
+                <DrawerDispositivo
+                    disp={drawerDisp}
+                    liveData={liveData}
+                    historialMap={historialMap}
+                    esLocal={esLocal}
+                    onClose={() => setDrawerDisp(null)}
+                />
             )}
         </div>
     );
 }
 
-function SensorAdminLocal({ token }) {
-    const userData = JSON.parse(localStorage.getItem("userData") || "{}");
-    const [liveData, setLiveData] = useState([]);
-    const [historialMap, setHistorialMap] = useState({});
-    const [dispositivos, setDispositivos] = useState([]);
-    const [cargando, setCargando] = useState(true);
-    const [graficaKey, setGraficaKey] = useState("MQ-2");
-    const [graficaLoc, setGraficaLoc] = useState("");
-    const [drawerDisp, setDrawerDisp] = useState(null);
-    const [tab, setTab] = useState("dispositivos");
-    const [historialEventos, setHistorialEventos] = useState([]);
+/* ═════════════ Panel del residente ═════════════ */
 
+function SensorResidente({ token }) {
+    const locationId = JSON.parse(localStorage.getItem("userData") || "{}")?.vivienda?.location_id || "";
 
-    useEffect(() => {
-        const fetchAll = async () => {
-            try {
-                setCargando(true);
-
-                const liveRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, {
-                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
-                });
-                const live = await liveRes.json();
-                const locId = userData?.vivienda?.location_id || "";
-                const liveFiltrado = Array.isArray(live)
-                    ? live.filter(d => d.location_id?.startsWith(locId))
-                    : [];
-                setLiveData(liveFiltrado);
-                if (liveFiltrado.length > 0 && !graficaLoc) {
-                    setGraficaLoc(liveFiltrado[0].location_id);
-                }
-
-                const dispRes = await fetch(`${import.meta.env.VITE_API_URL}/device_iot/complejo`, {
-                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
-                });
-                const disps = await dispRes.json();
-                setDispositivos(Array.isArray(disps) ? disps : []);
-
-                const histEntries = await Promise.all(
-                    liveFiltrado.map(async (d) => {
-                        const r = await fetch(`${import.meta.env.VITE_API_URL}/sensores/historial/${d.location_id}?limite=60`, {
-                            headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
-                        });
-                        const hist = await r.json();
-                        return [
-                            d.location_id,
-                            hist.map(h => ({
-                                ...h,
-                                hora: h.timestamp
-                                    ? new Date(h.timestamp).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-                                    : "—",
-                                fecha: h.timestamp
-                                    ? new Date(h.timestamp).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "2-digit" })
-                                    : "—",
-                                fechaISO: h.timestamp ? h.timestamp.slice(0, 10) : "",
-                            })),
-                        ];
-                    })
-                );
-                setHistorialMap(Object.fromEntries(histEntries));
-
-            } catch (e) { console.error(e); }
-            finally { setCargando(false); }
-        };
-        fetchAll();
-        const iv = setInterval(fetchAll, 15000);
-        return () => clearInterval(iv);
-    }, []);
-
-    const dispSeleccionado = dispositivos.find(d => d.location_id === graficaLoc);
-    const sensoresDisp = dispSeleccionado?.sensores || [];
-    const graficaOpciones = sensoresDisp;
-    const lineasActivas = SENSOR_KEYS_MAP[graficaKey] || [];
-
-    useEffect(() => {
-        if (graficaOpciones.length) setGraficaKey(graficaOpciones[0]);
-    }, [graficaLoc, dispositivos]);
-
-    const stats = useMemo(() => {
-        const totalDisp = dispositivos.length;
-        const dispOnline = liveData.filter(d => d.esp32_activo).length;
-        const dispOffline = totalDisp - dispOnline;
-        const criticos = liveData.filter(d => d.nivel === "CRITICAL").length;
-        const totalSensors = dispositivos.reduce((acc, d) => acc + (d.sensores?.length || 0), 0);
-        return { totalDisp, dispOnline, dispOffline, criticos, totalSensors };
-    }, [liveData, dispositivos]);
-
-    const histGraficaDetalle = historialMap[graficaLoc] || [];
-    const locations = [...new Set(liveData.map(d => d.location_id).filter(Boolean))];
-
-    return (
-        <div className="sen-page">
-            <h1 className="sen-titulo">Sensores IoT — {userData?.vivienda?.nombre_lugar || "Mi Complejo"}</h1>
-            <div className="sen-divider" />
-
-            {cargando ? (
-                <div className="sen-spinner-wrap"><div className="sen-spinner" /></div>
-            ) : (
-                <>
-
-                    <p className="sen-section-label">Resumen</p>
-                    <div className="sen-stats-grid">
-                        {[
-                            { label: "Dispositivos", valor: stats.totalDisp, bg: "rgb(48,60,82)", icono: deviceIcon },
-                            { label: "En línea", valor: stats.dispOnline, bg: "rgb(89,55,133)", icono: onlineIcon },
-                            { label: "Sin conexión", valor: stats.dispOffline, bg: "rgb(138,25,87)", icono: offlineIcon },
-                            { label: "Alertas críticas", valor: stats.criticos, bg: "rgba(190,137,39,0.75)", icono: riskIcon },
-                            { label: "Número de Sensores", valor: stats.totalSensors, bg: "rgb(70,128,155)", icono: sensorActiveIcon },
-                        ].map(({ label, valor, bg, icono }) => (
-                            <div key={label} className="sen-stat-card" style={{ background: bg }}>
-                                <span className="sen-stat-icono">
-                                    <img src={icono} style={{ width: 45, height: 45, objectFit: "contain" }} />
-                                </span>
-                                <div className="sen-stat-info">
-                                    <span className="sen-stat-valor">{valor}</span>
-                                    <span className="sen-stat-label">{label}</span>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-
-                    <div className="sen-grafica-card">
-                        <div className="sen-grafica-header">
-                            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                                <p className="sen-grafica-titulo">Detalle por residencia</p>
-                                <select className="sen-filtro-select" style={{ width: "auto", fontSize: 12 }}
-                                    value={graficaLoc}
-                                    onChange={e => setGraficaLoc(e.target.value)}>
-                                    {locations.map(l => <option key={l} value={l}>{l}</option>)}
-                                </select>
-                            </div>
-
-                            <select className="sen-grafica-select" value={graficaKey}
-                                onChange={e => setGraficaKey(e.target.value)}>
-                                {graficaOpciones.length > 0
-                                    ? graficaOpciones.map(s => <option key={s} value={s}>{s}</option>)
-                                    : <option value="">Sin sensores</option>
-                                }
-                            </select>
-                        </div>
-                        <ResponsiveContainer width="100%" height={180}>
-                            <LineChart data={histGraficaDetalle} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                                <XAxis dataKey="hora" tick={{ fontSize: 10, fill: "#475569" }} interval="preserveStartEnd" />
-                                <YAxis tick={{ fontSize: 10, fill: "#475569" }} />
-                                <Tooltip />
-                                <Legend />
-                                {lineasActivas.map(({ key, label, color }) => (
-                                    <Line key={key} type="monotone" dataKey={key} name={label}
-                                        stroke={color} strokeWidth={2} dot={false} isAnimationActive={false} />
-                                ))}
-                            </LineChart>
-                        </ResponsiveContainer>
-                    </div>
-
-                    <div style={{ display: "flex", gap: 8, marginBottom: "1.25rem" }}>
-                        <button
-                            className={`sen-grafica-tab ${tab === "dispositivos" ? "activo" : ""}`}
-                            onClick={() => setTab("dispositivos")}
-                            style={tab === "dispositivos" ? { color: "#a78bfa", borderColor: "#a78bfa" } : {}}
-                        >
-                            Dispositivos del complejo
-                        </button>
-                        <button
-                            className={`sen-grafica-tab ${tab === "historial" ? "activo" : ""}`}
-                            onClick={() => setTab("historial")}
-                            style={tab === "historial" ? { color: "#a78bfa", borderColor: "#a78bfa" } : {}}
-                        >
-                            Historial de eventos
-                        </button>
-                    </div>
-
-                    {tab === "dispositivos" && (
-                        <div className="sen-tabla-card">
-                            <div style={{ padding: "0.75rem 1.25rem", borderBottom: "1px solid #1e293b" }}>
-                                <p className="sen-section-label" style={{ margin: 0 }}>Dispositivos del complejo</p>
-                            </div>
-                            <div className="sen-tabla-wrap">
-                                <table className="sen-tabla">
-                                    <thead>
-                                        <tr>
-                                            <th>Nombre</th><th>Residencia</th><th>Ubicación</th>
-                                            <th>Sensores</th><th>Estado</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {dispositivos.map((d, i) => {
-                                            const loc = liveData.find(l => l.location_id === d.location_id);
-                                            const online = loc?.esp32_activo ?? false;
-                                            return (
-                                                <tr key={i} className="sen-fila-clickeable" onClick={() => setDrawerDisp(d)}>
-                                                    <td style={{ color: "#e2e8f0", fontWeight: 500 }}>{d.nombre}</td>
-                                                    <td style={{ color: "#818cf8" }}>{d.location_id}</td>
-                                                    <td style={{ color: "#94a3b8" }}>{d.ubicacion_fisica || "—"}</td>
-                                                    <td>
-                                                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                                            {(d.sensores || []).map(s => (
-                                                                <span key={s} style={{ fontSize: 10, padding: "1px 6px", borderRadius: 999, background: "rgba(129,140,248,0.15)", color: "#818cf8", fontWeight: 600 }}>
-                                                                    {s}
-                                                                </span>
-                                                            ))}
-                                                        </div>
-                                                    </td>
-                                                    <td>
-                                                        <span className="sen-estado-pill" style={!online ? { background: "rgba(148,163,184,0.1)", color: "#94a3b8" } : {}}>
-                                                            <span className="sen-estado-dot" />{online ? "En línea" : "Offline"}
-                                                        </span>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    )}
-
-                    {tab === "historial" && (() => {
-                        const rows = [];
-                        liveData.forEach(loc => {
-                            const hist = historialMap[loc.location_id] || [];
-                            hist.forEach(d => rows.push({
-                                ...d,
-                                residente: loc.residente || "—",
-                                location_id: loc.location_id,
-                            }));
-                        });
-                        const sorted = rows.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
-
-                        return (
-                            <div className="sen-tabla-card">
-                                <div style={{ padding: "0.75rem 1.25rem", borderBottom: "1px solid #1e293b" }}>
-                                    <p className="sen-section-label" style={{ margin: 0 }}>
-                                        Historial de eventos — {sorted.length} registros
-                                    </p>
-                                </div>
-                                <div className="sen-tabla-wrap">
-                                    <table className="sen-tabla">
-                                        <thead>
-                                            <tr>
-                                                <th>Fecha</th><th>Hora</th><th>Residente</th><th>Residencia</th>
-                                                <th>Humo</th><th>Gas</th><th>Temp</th><th>CO</th><th>Humedad</th>
-                                                <th>Nivel</th><th>Estado</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {sorted.slice(0, 50).map((h, i) => {
-                                                const niv = h.nivel || "LOW";
-                                                return (
-                                                    <tr key={i}>
-                                                        <td style={{ color: "#64748b" }}>{h.fecha}</td>
-                                                        <td style={{ color: "#64748b" }}>{h.hora}</td>
-                                                        <td style={{ color: "#e2e8f0" }}>{h.residente}</td>
-                                                        <td style={{ color: "#818cf8" }}>{h.location_id}</td>
-                                                        <td style={{ color: h.humo > 300 ? "#f97316" : "#94a3b8" }}>{h.humo}</td>
-                                                        <td style={{ color: h.gas > 200 ? "#fbbf24" : "#94a3b8" }}>{h.gas}</td>
-                                                        <td style={{ color: h.temperatura > 45 ? "#ef4444" : "#94a3b8" }}>{h.temperatura}°C</td>
-                                                        <td style={{ color: h.co > 50 ? "#a78bfa" : "#94a3b8" }}>{h.co}</td>
-                                                        <td style={{ color: "#94a3b8" }}>{h.humedad}%</td>
-                                                        <td>{nivelLabel(niv)}</td>
-                                                        <td>
-                                                            <span className="sen-estado-pill">
-                                                                <span className="sen-estado-dot" />Activo
-                                                            </span>
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        );
-                    })()}
-                </>
-            )}
-
-            {drawerDisp && (
-                <>
-                    <div className="sen-drawer-overlay" onClick={() => setDrawerDisp(null)} />
-                    <div className="sen-drawer">
-                        <div className="sen-drawer-header">
-                            <div>
-
-                                <p className="sen-drawer-titulo">{drawerDisp.nombre}</p>
-                                <p className="sen-drawer-sub">{drawerDisp.location_id}</p>
-                            </div>
-                            <button className="sen-drawer-close" onClick={() => setDrawerDisp(null)}>✕</button>
-                        </div>
-                        <div className="sen-divider" />
-
-                        <div className="sen-drawer-section">
-                            {(() => {
-                                const loc = liveData.find(l => l.location_id === drawerDisp.location_id);
-                                const niv = loc?.nivel || "LOW";
-                                const ult = historialMap[drawerDisp.location_id]?.slice(-1)[0];
-                                return (
-                                    <>
-                                        <p className="sen-section-label">Estado actual</p>
-                                        <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: "1rem" }}>
-                                            {ult && <span style={{ color: "#939ba7", fontSize: 12 }}>Últ. lectura: {ult.hora}</span>}
-                                        </div>
-
-
-                                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                                            {(drawerDisp.sensores || [])
-                                                .flatMap(s => SENSOR_KEYS_MAP[s] || [])
-                                                .filter(({ key }, i, arr) => arr.findIndex(x => x.key === key) === i)
-                                                .map(({ key }) => {
-                                                    const card = CARDS_FULL.find(c => c.key === key);
-                                                    if (!card) return null;
-                                                    const valor = ult?.[key] ?? 0;
-                                                    const nivel = calcularNivel(valor, card.umbral);
-                                                    return (
-                                                        <div key={key} className={`sen-card sen-card-${key}`}
-                                                            style={{ padding: "0.75rem", minHeight: "unset" }}>
-                                                            <div style={{ position: "absolute", top: "0.5rem", right: "0.5rem", opacity: 0.75 }}>
-                                                                {typeof card.icono === "string"
-                                                                    ? <span style={{ fontSize: 28 }}>{card.icono}</span>
-                                                                    : <img src={card.icono.props.src} style={{ width: 45, height: 45, objectFit: "contain" }} />
-                                                                }
-                                                            </div>
-                                                            <div className="sen-card-label">{card.label}</div>
-                                                            <p className="sen-card-valor" style={{ color: NIVEL_COLOR[nivel], fontSize: 22 }}>
-                                                                {valor}<span className="sen-card-unidad">{card.unidad}</span>
-                                                            </p>
-                                                            <span className="sen-card-badge" style={{ color: NIVEL_COLOR[nivel], background: NIVEL_BG[nivel] }}>
-                                                                {nivelLabel(nivel)}
-                                                            </span>
-                                                            <div className="sen-card-barra-track">
-                                                                <div className="sen-card-barra-fill"
-                                                                    style={{ width: `${Math.min((valor / card.umbral.critical) * 100, 100)}%`, background: card.color }} />
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                })
-                                            }
-                                        </div>
-                                    </>
-                                );
-                            })()}
-                        </div>
-
-                        {/* Sensores asociados */}
-                        <div className="sen-drawer-section">
-                            <p className="sen-section-label">Sensores asociados</p>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                                {(drawerDisp.sensores || []).map(s => (
-                                    <span key={s} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 999, background: "rgba(129,140,248,0.15)", color: "#818cf8", fontWeight: 600 }}>
-                                        {s}
-                                    </span>
-                                ))}
-                            </div>
-                        </div>
-
-                    </div>
-                </>
-            )}
-        </div>
-    );
-}
-
-export default function Sensor() {
-    const role = localStorage.getItem("role") || "user";
-    const token = localStorage.getItem("access_token");
-
-    if (role === "superadmin") return <SensorSuperAdmin token={token} />;
-    if (role === "adminlocal") return <SensorAdminLocal token={token} />;
-
-    const [locationId, setLocationId] = useState("");
-    const [locations, setLocations] = useState([]);
     const [ultimoDoc, setUltimoDoc] = useState(null);
     const [historial, setHistorial] = useState([]);
-    const [grafica, setGrafica] = useState("humo");
+    const [grafica, setGrafica] = useState("");
     const [modalAbierto, setModalAbierto] = useState(false);
     const [cargando, setCargando] = useState(true);
     const [esp32Online, setEsp32Online] = useState(false);
     const [dispositivoResidente, setDispositivoResidente] = useState(null);
-    const [historialEventos, setHistorialEventos] = useState([]);
     const [filtroNivel, setFiltroNivel] = useState("");
     const [filtroFecha, setFiltroFecha] = useState("");
     const [pagina, setPagina] = useState(1);
-    const POR_PAGINA = 20;
-
-
-    const historialFiltrado = useMemo(() => {
-        return [...historial].reverse().filter(d => {
-            if (filtroNivel && (d.nivel || "LOW") !== filtroNivel) return false;
-            if (filtroFecha && d.fecha !== filtroFecha.split("-").reverse().join("/")) return false;
-            return true;
-        });
-    }, [historial, filtroNivel, filtroFecha]);
-
-    const totalPaginas = Math.ceil(historialFiltrado.length / POR_PAGINA);
-    const historialPaginado = historialFiltrado.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+    const [filasPorPagina, setFilasPorPagina] = useState(20);
 
     useEffect(() => {
-        if (role !== "superadmin") {
-            const loc = JSON.parse(localStorage.getItem("userData") || "{}")?.vivienda?.location_id || "";
-            setLocationId(loc);
-            return;
-        }
-        (async () => {
-            try {
-                const histRes = await fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial`, {
-                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
-                });
-                const histData = await histRes.json();
-                const arr = Array.isArray(histData) ? histData : (histData.data ?? []);
-                setHistorialEventos(arr.filter(d => d.location_id?.startsWith(locationId)));
-            } catch (e) { console.error("historial eventos:", e); }
-        })();
-    }, []);
+        if (!locationId) { setCargando(false); return; }
+        let activo = true;
+        const headers = authHeaders(token);
 
-
-    useEffect(() => {
-        if (!locationId) return;
         const fetchData = async () => {
             try {
-                setCargando(true);
-
-                const dispRes = await fetch(`${import.meta.env.VITE_API_URL}/device_iot/mi-dispositivo`, {
-                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
-                });
+                const dispRes = await fetch(`${API}/device_iot/mi-dispositivo`, { headers });
                 const miDispositivo = await dispRes.json();
                 const disp = Array.isArray(miDispositivo) ? miDispositivo[0] : miDispositivo;
-                setDispositivoResidente(disp?._id ? disp : null);
-
 
                 const locId = disp?.location_id || locationId;
-
                 const [ultRes, histRes] = await Promise.all([
-                    fetch(`${import.meta.env.VITE_API_URL}/sensores/ultimos/${locId}`, { headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" } }),
-                    fetch(`${import.meta.env.VITE_API_URL}/sensores/historial/${locId}?limite=60`, { headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" } }),]);
+                    fetch(`${API}/sensores/ultimos/${locId}`, { headers }),
+                    fetch(`${API}/sensores/historial/${locId}?limite=60`, { headers }),
+                ]);
                 const ult = await ultRes.json();
                 const hist = await histRes.json();
+
+                if (!activo) return;
+                setDispositivoResidente(disp?._id ? disp : null);
                 setUltimoDoc(ult);
                 if (ult?.timestamp) {
-                    const tsString = ult.timestamp.endsWith("Z") ? ult.timestamp : ult.timestamp + "Z";
-                    setEsp32Online((Date.now() - new Date(tsString).getTime()) / 1000 < 45);
+                    const ts = ult.timestamp.endsWith("Z") ? ult.timestamp : ult.timestamp + "Z";
+                    setEsp32Online((Date.now() - new Date(ts).getTime()) / 1000 < 45);
                 }
-                setHistorial(hist.map(d => ({
-                    ...d,
-                    hora: d.timestamp
-                        ? new Date(d.timestamp).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-                        : "—",
-                    fecha: d.timestamp
-                        ? new Date(d.timestamp).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "2-digit" })
-                        : "—",
-                })));
-            } catch (e) { console.error(e); }
-            finally { setCargando(false); }
+                setHistorial(formatearHistorial(hist));
+            } catch (e) {
+                console.error(e);
+            } finally {
+                if (activo) setCargando(false);
+            }
         };
+
         fetchData();
         const iv = setInterval(fetchData, 10000);
-        return () => clearInterval(iv);
-    }, [locationId]);
+        return () => { activo = false; clearInterval(iv); };
+    }, [locationId, token]);
+
+    const historialFiltrado = useMemo(() => [...historial].reverse().filter((d) => {
+        if (filtroNivel && (d.nivel || "LOW") !== filtroNivel) return false;
+        if (filtroFecha && d.fechaISO !== filtroFecha) return false;
+        return true;
+    }), [historial, filtroNivel, filtroFecha]);
+
+    const totalPaginas = Math.max(1, Math.ceil(historialFiltrado.length / filasPorPagina));
+    const historialPaginado = historialFiltrado.slice((pagina - 1) * filasPorPagina, pagina * filasPorPagina);
+
+    const nivelGeneral = ultimoDoc?.nivel || "LOW";
+
+    const cards = useMemo(() => {
+        const propias = cardsDeSensores(dispositivoResidente?.sensores);
+        return propias.length ? propias : CARDS_FULL;
+    }, [dispositivoResidente]);
+
+    const graficaOpciones = dispositivoResidente?.sensores || [];
+    const lineasActivas = SENSOR_KEYS_MAP[grafica] || [];
+
+    useEffect(() => {
+        if (graficaOpciones.length && !graficaOpciones.includes(grafica)) setGrafica(graficaOpciones[0]);
+    }, [graficaOpciones, grafica]);
 
     const exportarCSV = () => {
         const cols = ["fecha", "hora", "humo", "gas", "temperatura", "co", "humedad", "aire", "nivel"];
-        const blob = new Blob(
-            [[cols.join(","), ...[...historial].reverse().map(d => cols.map(c => d[c] ?? "").join(","))].join("\n")],
-            { type: "text/csv;charset=utf-8;" }
-        );
-        const a = Object.assign(document.createElement("a"), {
-            href: URL.createObjectURL(blob), download: `sensores_${locationId}_${Date.now()}.csv`,
-        });
-        a.click();
+        const filas = [...historial].reverse().map((d) => cols.map((c) => d[c] ?? "").join(","));
+        const blob = new Blob([[cols.join(","), ...filas].join("\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        Object.assign(document.createElement("a"), { href: url, download: `sensores_${locationId}_${Date.now()}.csv` }).click();
+        URL.revokeObjectURL(url);
     };
-
-    const nivelGeneral = ultimoDoc?.nivel || "LOW";
-    const cards = useMemo(() => {
-        if (!dispositivoResidente?.sensores?.length) {
-            console.warn("Sin sensores en dispositivo, usando fallback CARDS_FULL");
-            return CARDS_FULL;
-        }
-        const seen = new Set();
-        return dispositivoResidente.sensores
-            .flatMap(s => SENSOR_KEYS_MAP[s] || [])
-            .filter(({ key }) => seen.has(key) ? false : seen.add(key))
-            .map(({ key }) => CARDS_FULL.find(c => c.key === key))
-            .filter(Boolean);
-    }, [dispositivoResidente]);
-
-    const graficaOpciones = useMemo(() => {
-        if (!dispositivoResidente?.sensores?.length) return [];
-        return dispositivoResidente.sensores;
-    }, [dispositivoResidente]);
-
-    const lineasActivas = useMemo(() => {
-        return SENSOR_KEYS_MAP[grafica] || [];
-    }, [grafica]);
-
-
-    useEffect(() => {
-        if (graficaOpciones.length) setGrafica(graficaOpciones[0]);
-    }, [graficaOpciones]);
 
     return (
         <div className="sen-page">
-
-            {/* Header */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#b108ff", boxShadow: "0 0 8px #dba3ec42", flexShrink: 0 }} />
-                    <h1 className="sen-titulo" style={{ letterSpacing: "0.04em", margin: 0 }}>Sensores IoT</h1>
+            <BarraAcciones>
+                <div className={`sen-esp32-badge ${esp32Online ? "online" : "offline"}`}>
+                    <span className="sen-esp32-dot" />
+                    ESP32 {esp32Online ? "En línea" : "Sin conexión"}
                 </div>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <div className={`sen-esp32-badge ${esp32Online ? "online" : "offline"}`}>
-                        <span className="sen-esp32-dot" />
-                        ESP32 {esp32Online ? "En línea" : "Sin conexión"}
-                    </div>
-                    <button className="sen-btn-export" onClick={exportarCSV}><RiFileExcel2Fill /> Exportar</button>
-                    {role === "user" && (
-                        <button className="sen-btn-agregar" onClick={() => setModalAbierto(true)}>
-                            <IoAddOutline /> Registrar Dispositivo
-                        </button>
-                    )}
-                </div>
-            </div>
+                <button className="sen-btn-export" onClick={exportarCSV}><RiFileExcel2Fill /> Exportar</button>
+                <button className="sen-btn-agregar" onClick={() => setModalAbierto(true)}>
+                    <IoAddOutline /> Registrar Dispositivo
+                </button>
+            </BarraAcciones>
 
-            <div style={{ height: 1, background: "linear-gradient(90deg, #b91cf796, #3b01da20, transparent)", margin: "0 10px 24px" }} />
+            <SensorHeroBanner
+                titulo="Mi Vivienda"
+                subtitulo="Estado de tus sensores en tiempo real"
+                badge="Residente"
+                metricas={[
+                    { label: "Nivel de riesgo", val: nivelLabel(nivelGeneral), color: NIVEL_CIRCLE_COLOR[nivelGeneral] },
+                    { label: "Sensores", val: cards.length, color: "#818cf8", icon: <MdSensors size={20} color="#818cf8" /> },
+                ]}
+            />
 
             {cargando ? (
                 <div className="sen-spinner-wrap"><div className="sen-spinner" /></div>
             ) : (
                 <>
-                    {role !== "user" && (
-                        <>
-                            <p className="sen-section-label">Info del dispositivo</p>
-                            <div className="sen-device-grid">
-                                {[
-                                    { label: "Señal WiFi", valor: DEVICE_INFO_MOCK.señal, color: "#4ade80" },
-                                    { label: "Último envío", valor: DEVICE_INFO_MOCK.ultimoEnvio, color: "#4ade80" },
-                                    { label: "Firmware", valor: DEVICE_INFO_MOCK.firmware, color: "#e2e8f0" },
-                                    { label: "Latencia", valor: DEVICE_INFO_MOCK.latencia, color: "#e2e8f0" },
-                                ].map(({ label, valor, color }) => (
-                                    <div key={label} className="sen-device-card">
-                                        <div className="sen-device-label">{label}</div>
-                                        <div className="sen-device-val" style={{ color }}>{valor}</div>
-                                    </div>
-                                ))}
-                            </div>
-                        </>
-                    )}
-
                     <div className="sen-cards-grid">
-                        {cards.map(({ key, label, icono, color, unidad, umbral }) => {
+                        {cards.map(({ key, label, icono: Icono, color, unidad, umbral }) => {
                             const valor = ultimoDoc?.[key] ?? 0;
-                            const nivel = calcularNivel(valor, umbral);
                             return (
                                 <div key={key} className={`sen-card sen-card-${key}`} style={{ padding: "10px 14px", minHeight: "unset" }}>
-
                                     <div style={{ position: "absolute", right: "0.75rem", top: "50%", transform: "translateY(-50%)" }}>
                                         <div style={{
-                                            width: 58, height: 58, borderRadius: "50%",
-                                            background: "rgba(255, 255, 255, 0.19)",
+                                            width: 50, height: 50, borderRadius: "50%", background: `${color}22`,
                                             display: "flex", alignItems: "center", justifyContent: "center",
                                         }}>
-                                            <img src={icono.props?.src} style={{ width: 50, height: 50, objectFit: "contain", opacity: 0.85 }} />
+                                            <Icono size={30} color={color} style={{ opacity: 0.9 }} />
                                         </div>
                                     </div>
-
-                                    <div className="sen-card-label" style={{ fontSize: 13 }}>{label}</div>
-                                    <p className="sen-card-valor" style={{ color: NIVEL_COLOR[nivel], fontSize: 20, margin: "2px 0" }}>
-                                        {valor}<span className="sen-card-unidad" style={{ fontSize: 11 }}>{unidad}</span>
+                                    <div className="sen-card-label" style={{ fontSize: 12 }}>{label}</div>
+                                    <p className="sen-card-valor" style={{ color, fontSize: 20, margin: "6px 0" }}>
+                                        {valor}<span className="sen-card-unidad" style={{ fontSize: 12 }}>{unidad}</span>
                                     </p>
-                                    <span className="sen-card-badge" style={{ color: NIVEL_COLOR[nivel], background: NIVEL_BG[nivel], fontSize: 10 }}>
-                                        {nivelLabel(nivel)}
-                                    </span>
                                     <div className="sen-card-barra-track" style={{ marginTop: 6 }}>
                                         <div className="sen-card-barra-fill"
                                             style={{ width: `${Math.min((valor / umbral.critical) * 100, 100)}%`, background: color }} />
@@ -1287,56 +1057,20 @@ export default function Sensor() {
                         })}
                     </div>
 
-                    <div className="sen-grafica-card">
-                        <div className="sen-grafica-header">
-                            <p className="sen-grafica-titulo">Historial de lecturas</p>
-                            <select
-                                className="sen-grafica-select"
-                                value={grafica}
-                                onChange={e => setGrafica(e.target.value)}
-                            >
-                                {graficaOpciones.map(s => (
-                                    <option key={s} value={s}>{s}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <ResponsiveContainer width="100%" height={180}>
-                            <LineChart data={historial} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#2f3c50" vertical={false} />
-                                <XAxis
-                                    dataKey="hora"
-                                    tickFormatter={val => {
-                                        if (!val || val === "—") return "";
-                                        const p = val.split(":");
-                                        return `${p[0]}:${p[1]}`;
-                                    }}
-                                    tick={{ fontSize: 10, fill: "#a2a9b4" }}
-                                    interval="preserveStartEnd"
-                                    axisLine={{ stroke: "#22242c" }}
-                                    tickLine={false}
-                                />
-                                <YAxis tick={{ fontSize: 10, fill: "#a2a9b4" }} domain={['auto', 'auto']} axisLine={false} tickLine={false} />
-                                <Tooltip
-                                    contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 12 }}
-                                    labelStyle={{ color: "#94a3b8" }}
-                                    cursor={{ stroke: "#22242c", strokeWidth: 1 }}
-                                />
-                                <Legend wrapperStyle={{ fontSize: 11 }} />
-                                {lineasActivas.map(({ key, label, color }) => (
-                                    <Line key={key} type="monotone" dataKey={key} name={label}
-                                        stroke={color} strokeWidth={2} dot={false} isAnimationActive={false}
-                                        activeDot={{ r: 4, fill: color, stroke: "#111216", strokeWidth: 2 }} />
-                                ))}
-                            </LineChart>
-                        </ResponsiveContainer>
-                    </div>
+                    <GraficaHistorial
+                        titulo="Historial de lecturas"
+                        opciones={graficaOpciones}
+                        valor={grafica}
+                        onChange={setGrafica}
+                        data={historial}
+                        lineas={lineasActivas}
+                    />
 
-                    {/* Filtros */}
                     <div className="sen-filtros-grid" style={{ marginBottom: "1.25rem" }}>
                         <div className="sen-filtro-field">
                             <label className="sen-filtro-label">Nivel de riesgo</label>
                             <select className="sen-filtro-select" value={filtroNivel}
-                                onChange={e => { setFiltroNivel(e.target.value); setPagina(1); }}>
+                                onChange={(e) => { setFiltroNivel(e.target.value); setPagina(1); }}>
                                 <option value="">Todos</option>
                                 <option value="CRITICAL">Crítico</option>
                                 <option value="HIGH">Alto</option>
@@ -1347,21 +1081,15 @@ export default function Sensor() {
                         <div className="sen-filtro-field">
                             <label className="sen-filtro-label">Fecha</label>
                             <input type="date" className="sen-filtro-input" value={filtroFecha}
-                                onChange={e => { setFiltroFecha(e.target.value); setPagina(1); }} />
+                                onChange={(e) => { setFiltroFecha(e.target.value); setPagina(1); }} />
                         </div>
-                        <div className="sen-filtro-field" style={{ alignSelf: "flex-end" }}>
-                            <button className="sen-btn-limpiar"
-                                onClick={() => { setFiltroNivel(""); setFiltroFecha(""); setPagina(1); }}>
-                                <MdOutlineCleaningServices /> Limpiar
-                            </button>
-                        </div>
+                        <BotonLimpiar onClick={() => { setFiltroNivel(""); setFiltroFecha(""); setPagina(1); }} />
                     </div>
 
-                    {/* Tabla */}
                     <div className="sen-tabla-card">
-                        <div style={{ padding: "0.75rem 1.25rem", borderBottom: "1px solid #1e293b" }}>
+                        <div className="sen-tabla-head">
                             <p className="sen-section-label" style={{ margin: 0 }}>
-                                Últimos registros — {historialFiltrado.length} registros
+                                Últimos registros : N° {historialFiltrado.length} registros
                             </p>
                         </div>
                         <div className="sen-tabla-wrap">
@@ -1369,13 +1097,7 @@ export default function Sensor() {
                                 <thead>
                                     <tr>
                                         <th>Hora</th>
-                                        {(() => {
-                                            const seen = new Set();
-                                            return (dispositivoResidente?.sensores || [])
-                                                .flatMap(s => SENSOR_KEYS_MAP[s] || [])
-                                                .filter(({ key }) => seen.has(key) ? false : seen.add(key))
-                                                .map(({ key, label }) => <th key={key}>{label}</th>);
-                                        })()}
+                                        {cards.map(({ key, label }) => <th key={key}>{label}</th>)}
                                         <th>Riesgo</th>
                                         <th>Estado</th>
                                     </tr>
@@ -1383,62 +1105,31 @@ export default function Sensor() {
                                 <tbody>
                                     {historialPaginado.map((d, i) => {
                                         const niv = d.nivel || "LOW";
-                                        const seen = new Set();
-                                        const colsUnicas = (dispositivoResidente?.sensores?.flatMap(s => SENSOR_KEYS_MAP[s] || []) ?? [])
-                                            .filter(({ key }) => seen.has(key) ? false : seen.add(key));
                                         return (
-                                            <tr key={i}>
+                                            <tr key={`${d.timestamp}-${i}`}>
                                                 <td style={{ color: "#64748b", fontFamily: "monospace", fontSize: 11 }}>{d.hora}</td>
-                                                {colsUnicas.map(({ key }) => {
-                                                    const cfg = CARDS_FULL.find(c => c.key === key);
-                                                    const color = d[key] > cfg?.umbral?.medium ? cfg?.color : "#94a3b8";
-                                                    return (
-                                                        <td key={key} style={{ color }}>
-                                                            {d[key]}{cfg?.unidad}
-                                                        </td>
-                                                    );
-                                                })}
+                                                {cards.map((cfg) => (
+                                                    <td key={cfg.key} style={{ color: d[cfg.key] > cfg.umbral.medium ? cfg.color : "#94a3b8" }}>
+                                                        {d[cfg.key]}{cfg.unidad}
+                                                    </td>
+                                                ))}
                                                 <td>
-                                                    <span className="sen-tabla-nivel"
-                                                        style={{ color: NIVEL_COLOR[niv], background: NIVEL_BG[niv] }}>
+                                                    <span className="sen-tabla-nivel" style={{ color: NIVEL_COLOR[niv], background: NIVEL_BG[niv] }}>
                                                         {nivelLabel(niv)}
                                                     </span>
                                                 </td>
                                                 <td>
-                                                    <span className="sen-estado-pill">
-                                                        <span className="sen-estado-dot" />Activo
-                                                    </span>
+                                                    <span className="sen-estado-pill"><span className="sen-estado-dot" />Activo</span>
                                                 </td>
                                             </tr>
                                         );
                                     })}
                                 </tbody>
                             </table>
-                            {totalPaginas > 1 && (
-                                <div className="sen-paginador">
-                                    <button className="sen-pag-btn" onClick={() => setPagina(1)} disabled={pagina === 1}>«</button>
-                                    <button className="sen-pag-btn" onClick={() => setPagina(p => p - 1)} disabled={pagina === 1}>‹</button>
-                                    {Array.from({ length: totalPaginas }, (_, i) => i + 1)
-                                        .filter(n => n === 1 || n === totalPaginas || Math.abs(n - pagina) <= 1)
-                                        .reduce((acc, n, i, arr) => {
-                                            if (i > 0 && n - arr[i - 1] > 1) acc.push("...");
-                                            acc.push(n);
-                                            return acc;
-                                        }, [])
-                                        .map((n, i) =>
-                                            n === "..." ? (
-                                                <span key={`dots-${i}`} className="sen-pag-dots">…</span>
-                                            ) : (
-                                                <button key={n} className={`sen-pag-btn ${pagina === n ? "activo" : ""}`}
-                                                    onClick={() => setPagina(n)}>{n}</button>
-                                            )
-                                        )}
-                                    <button className="sen-pag-btn" onClick={() => setPagina(p => p + 1)} disabled={pagina === totalPaginas}>›</button>
-                                    <button className="sen-pag-btn" onClick={() => setPagina(totalPaginas)} disabled={pagina === totalPaginas}>»</button>
-                                    <span className="sen-pag-info">{historialFiltrado.length} registros — pág. {pagina} de {totalPaginas}</span>
-                                </div>
-                            )}
                         </div>
+                        <Paginador pagina={pagina} setPagina={setPagina} totalPaginas={totalPaginas}
+                            filasPorPagina={filasPorPagina}
+                            onFilasChange={(n) => { setFilasPorPagina(n); setPagina(1); }} />
                     </div>
                 </>
             )}
@@ -1446,7 +1137,15 @@ export default function Sensor() {
             {modalAbierto && (
                 <ModalAddSensor modo="sensor" onCerrar={() => setModalAbierto(false)} onSuccess={() => setModalAbierto(false)} />
             )}
-
         </div>
     );
+}
+
+export default function Sensor() {
+    const role = localStorage.getItem("role") || "user";
+    const token = localStorage.getItem("access_token");
+
+    if (role === "superadmin") return <SensorAdmin token={token} esLocal={false} />;
+    if (role === "adminlocal") return <SensorAdmin token={token} esLocal />;
+    return <SensorResidente token={token} />;
 }

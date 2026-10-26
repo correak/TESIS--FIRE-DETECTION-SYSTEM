@@ -18,4 +18,5 @@ env/
 .DS_Store
 Thumbs.db
 videos_validacion/
-validation/
+validation/firesy-landing/
+mongo_export_*.xlsx

@@ -1,90 +1,121 @@
 """
 Physics-Informed Multi-Expert Bayesian Consensus Engine
-Arquitectura de fusión multimodal para detección de incendios.
-
-Hardware:
-  - Cámara RGB (YOLO fire/smoke detector)
-  - Cámara térmica (YOLO fire/smoke detector)
-  - MQ-2  → humo + gas GLP/metano
-  - MQ-135 → calidad de aire / gases tóxicos
-  - DHT11  → temperatura + humedad
-
-Referencia del método Bayesiano:
-  Pearl, J. (1988). Probabilistic Reasoning in Intelligent Systems.
-  Geweke, J. (1989). Bayesian Inference in Econometric Models.
-
-CALIBRACIÓN PENDIENTE:
-  Los umbrales marcados con [CALIBRAR] deben ajustarse
-  con datos reales del ESP32 en tu entorno específico.
-  Procedimiento:
-    1. Registrar 5 min sin fuego → baseline
-    2. Registrar vela encendida → falso positivo
-    3. Registrar papel ardiendo → incendio real
-    4. Ajustar BASELINE y THRESHOLDS según tus datos
+Backend de Telemetría y Modelado Físico
 """
 
 import numpy as np
 from collections import deque
 from dataclasses import dataclass
 from typing import Optional
+import cv2
 from app.auth.schemas import Sensores
 
-# CONFIGURACIÓN Y CALIBRACIÓN
+# =====================================================================
+# CALIBRACIÓN DE HOMOGRAFÍA (Plano de Suelo 3.5m x 4.0m)
+# =====================================================================
+puntos_imagen = np.array([
+    [320, 240],   # Esquina superior izquierda en píxeles
+    [960, 240],   # Esquina superior derecha en píxeles
+    [1280, 720],  # Esquina inferior derecha en píxeles
+    [0, 720]      # Esquina inferior izquierda en píxeles
+], dtype=np.float32)
 
-# [CALIBRAR] — Valores en reposo de tu ESP32 sin fuego
-# Medir 5 minutos en ambiente normal y promediar
-BASELINE = {
-    "humo":        150,   # MQ-2 típico en reposo: 100-200
-    "gas":         100,   # MQ-2 canal gas: 80-150
-    "aire":        250,   # MQ-135 típico: 200-400
-    "temperatura": 24.0,  # DHT11 ambiente: 20-28°C
-    "humedad":     55.0,  # DHT11 relativo: 40-70%
+puntos_reales_m = np.array([
+    [0.0, 0.0],
+    [3.5, 0.0],
+    [3.5, 4.0],
+    [0.0, 4.0]
+], dtype=np.float32)
+
+PESOS_EXPERTOS = {
+    "Vision": 0.20,
+    "Sensors": 0.20,
+    "Temporal": 0.10,
+    "Area": 0.10,
+    "HRR": 0.15,
+    "Phase": 0.10,
+    "Correlation": 0.15
 }
 
-# calibrar Umbrales por nivel para cada sensor
-# Basado en datasheets MQ-2/MQ-135 y literatura NFPA
+MATRIZ_H, _ = cv2.findHomography(puntos_imagen, puntos_reales_m)
+
+BASELINE = {
+    "humo":        150,
+    "gas":         100,
+    "aire":        250,
+    "temperatura": 24.0,
+    "humedad":     55.0,
+}
 
 THRESHOLDS = {
-    "humo": {
-        # MQ-2 — humo de combustión
-        # Datasheet: >300 indica presencia significativa de humo
-        "vela":     250,   # vela encendida normal
-        "medio":    400,   # humo visible, posible incendio
-        "alto":     700,   # humo denso, incendio probable
-        "critico":  900,   # emergencia
-    },
-    "gas": {
-        # MQ-2 — gases combustibles (GLP, metano, propano)
-        "medio":    200,
-        "alto":     400,
-        "critico":  700,
-    },
-    "aire": {
-        # MQ-135 — gases tóxicos / calidad de aire
-        # Valores altos = peor calidad de aire
-        "medio":    500,
-        "alto":     800,
-        "critico":  1200,
-    },
-    "temperatura": {
-        # DHT11 — temperatura ambiente
-        # En incendio real sube rápido
-        "medio":    40.0,  # inusualmente cálido
-        "alto":     50.0,  # calor significativo
-        "critico":  70.0,  # peligroso
-    },
-    "humedad": {
-        # DHT11 — humedad baja = más riesgo de propagación
-        "riesgo":   30.0,  # muy seco, riesgo de propagación
-    },
+    "humo":        {"vela": 250, "medio": 400, "alto": 700, "critico": 900},
+    "gas":         {"medio": 200, "alto": 400, "critico": 700},
+    "aire":        {"medio": 500, "alto": 800, "critico": 1200},
+    "temperatura": {"medio": 40.0, "alto": 50.0, "critico": 70.0},
+    "humedad":     {"riesgo": 30.0},
 }
 
-# Ventana temporal de historial (frames)
-VENTANA_HISTORIAL = 30
+# FIX: "aire" ahora sí se usa en expert_sensors (antes 0.20 de peso muerto).
+PESOS_SENSORES = {
+    "humo": 0.30,
+    "gas": 0.25,
+    "aire": 0.15,
+    "temperatura": 0.30,
+}
 
-# Historial por location_id
+# Umbral único de "voto alto" — antes convivían dos criterios distintos
+# (_nivel_desde_p usaba 0.50 para HIGH, votos_altos usaba 0.55).
+UMBRAL_HIGH = 0.50
+
+VENTANA_HISTORIAL = 30
 _historiales: dict[str, deque] = {}
-_timestamps:  dict[str, list]  = {}
+
+# Historial de Q_kW por locación, para poder derivar t_flashover_min de una
+# tendencia real en vez de una constante fija.
+_historiales_hrr: dict[str, deque] = {}
+
+Q_FLASHOVER_KW = 500.0
+
+# ---------------------------------------------------------------------
+# ARQUITECTURA DEL RISK SCORE (revisión: aditiva, no multiplicativa)
+#
+#        7 EXPERTOS → CONSENSO BAYESIANO → P(fire)  [score_base]
+#                              │
+#          ┌───────────────────┼───────────────────┐
+#          ↓                   ↓                   ↓
+#     Probabilidad         Severidad            Dinámica
+#        (50%)                (30%)                (20%)
+#          └───────────────────┼───────────────────┘
+#                              ↓
+#                       RISK SCORE (0–100)
+#
+# Nota metodológica: esta es una combinación lineal ponderada de
+# sub-índices normalizados (0-100), NO la definición clásica de riesgo
+# como Probabilidad × Consecuencia. Se elige así deliberadamente para
+# que la severidad (que depende de una estimación geométrica del HRR
+# con validez condicionada — ver docstring de expert_hrr_homografia)
+# tenga un techo de influencia acotado (30%) en vez de poder amplificar
+# multiplicativamente el score completo.
+# ---------------------------------------------------------------------
+PESOS_RISK_SCORE = {
+    "probabilidad": 0.50,
+    "severidad": 0.30,
+    "dinamica": 0.20,
+}
+
+# Escalas de referencia para normalizar variables auxiliares crudas a un
+# sub-índice 0-100. Son supuestos declarados, no medidos; documentar en
+# el paper y recalibrar si se dispone de datos empíricos propios.
+REF_AREA_RELATIVA_MAX = 0.30      # área de bbox de fuego que se considera "máxima" (30% del frame)
+REF_DELTA_TENDENCIA_MAX = 50.0    # delta_5 de score que se considera "máximo" crecimiento de tendencia
+REF_TASA_HRR_MAX_KW = 20.0        # kW/muestra de crecimiento de HRR que se considera "máxima" velocidad
+
+
+def _normalizar(valor: float, referencia_max: float) -> float:
+    """Escala linealmente [0, referencia_max] -> [0, 100], con clip a los bordes."""
+    if referencia_max <= 0:
+        return 0.0
+    return float(np.clip((valor / referencia_max) * 100.0, 0.0, 100.0))
 
 
 def _get_historial(location_id: str) -> deque:
@@ -93,639 +124,459 @@ def _get_historial(location_id: str) -> deque:
     return _historiales[location_id]
 
 
+def _get_historial_hrr(location_id: str) -> deque:
+    if location_id not in _historiales_hrr:
+        _historiales_hrr[location_id] = deque(maxlen=VENTANA_HISTORIAL)
+    return _historiales_hrr[location_id]
+
+
 @dataclass
 class ExpertResult:
-    name:       str
-    p_fire:     float   # probabilidad de incendio [0.0 - 1.0]
-    confidence: float   # confianza del experto   [0.0 - 1.0]
-    level:      str     # LOW / MEDIUM / HIGH / CRITICAL
-    reason:     str     # explicación legible
+    name: str
+    p_fire: float
+    confidence: float
+    level: str
+    reason: str
+    ancho_real_m: Optional[float] = None
+    Q_kW: Optional[float] = None
+    # NUEVO: campo dedicado para la fase, separado del texto libre de "reason".
+    # Antes expert_phase solo dejaba la fase enterrada dentro de un string
+    # (f"Fase: {fase}, Δ={delta:.1f}") y calcular_risk_score nunca la leía,
+    # así que "fase" jamás llegaba al dict de salida ni al router.
+    fase: Optional[str] = None
+    # NUEVO: área relativa numérica real del bounding box de fuego más
+    # grande, para poder exponerla en modelo_fisico en vez del 0.02 fijo.
+    area_relativa: Optional[float] = None
+    # NUEVO: delta de score en los últimos 5 frames, expuesto por
+    # expert_temporal para poder derivar factor_tendencia real.
+    delta_5: Optional[float] = None
+    # NUEVO: True si el geometry-check de expert_hrr_homografia detecta que
+    # el bbox probablemente no cumple las condiciones de validez de la
+    # correlación Q=1.9*D^2.5 (ver docstring). Se usa para descontar el
+    # peso de la severidad basada en HRR, no para ocultar el estimado.
+    baja_confianza_geometrica: bool = False
 
 
 def _nivel_desde_p(p: float) -> str:
     if p >= 0.75: return "CRITICAL"
-    if p >= 0.50: return "HIGH"
+    if p >= UMBRAL_HIGH: return "HIGH"
     if p >= 0.25: return "MEDIUM"
     return "LOW"
 
-# EXPERTOS INDIVIDUALES
+
+def pixel_a_metros(u: float, v: float) -> tuple[float, float]:
+    punto_pixel = np.array([[[u, v]]], dtype=np.float32)
+    punto_metro = cv2.perspectiveTransform(punto_pixel, MATRIZ_H)
+    return float(punto_metro[0][0][0]), float(punto_metro[0][0][1])
+
+
+def _box_a_relativo(box, frame_w: int, frame_h: int):
+    """
+    Normaliza una bbox a formato relativo [0,1], sin importar si llegó en
+    píxeles absolutos o ya normalizada. construir_raw_detections() ya hacía
+    esta detección; se centraliza aquí para que expert_area y
+    expert_hrr_homografia dejen de asumir ciegamente que siempre es [0,1].
+    """
+    x_min, y_min, x_max, y_max = box
+    if x_max <= 1.0 and y_max <= 1.0:
+        return x_min, y_min, x_max, y_max
+    return x_min / frame_w, y_min / frame_h, x_max / frame_w, y_max / frame_h
+
+
+def construir_raw_detections(fused: list, frame_w: int = 1280, frame_h: int = 720) -> list:
+    resultado = []
+    for d in fused:
+        box = d.get("box", [0, 0, 0, 0])
+        x_min, y_min, x_max, y_max = _box_a_relativo(box, frame_w, frame_h)
+
+        u_pixel = ((x_min + x_max) / 2.0) * frame_w
+        v_pixel = y_max * frame_h
+
+        x_m, y_m = pixel_a_metros(u_pixel, v_pixel)
+
+        x_m_clamped = max(0.1, min(3.4, x_m))
+        y_m_clamped = max(0.1, min(3.9, y_m))
+
+        resultado.append({
+            "class_id": d.get("class_id", 0),
+            "confidence": float(d.get("confidence", 0)),
+            "box": [x_min, y_min, x_max, y_max],
+            "x_m": round(x_m_clamped, 2),
+            "y_m": round(y_m_clamped, 2),
+            "distancia_m": round(y_m_clamped, 2),
+        })
+    return resultado
+
 
 def expert_vision(fused: list, tipo_camara: str = "rgb") -> ExpertResult:
-    """
-    Experto de visión computacional (YOLO).
-    
-    La confianza del experto baja si solo hay una detección
-    pequeña — evita que una vela dispare el sistema solo.
-    
-    [CALIBRAR] Los pesos de confianza según tipo de cámara
-    pueden ajustarse con tus datos de validación.
-    """
     if not fused:
-        return ExpertResult(
-            name="Vision", p_fire=0.02, confidence=0.95,
-            level="LOW", reason="Sin detecciones visuales"
-        )
+        return ExpertResult("Vision", 0.02, 0.95, "LOW", "Sin detecciones visuales")
 
     fuego_dets = [d for d in fused if d.get("class_id") == 0]
     humo_dets  = [d for d in fused if d.get("class_id") == 1]
 
     if not fuego_dets and not humo_dets:
-        return ExpertResult(
-            name="Vision", p_fire=0.02, confidence=0.90,
-            level="LOW", reason="Detecciones sin clasificar"
-        )
+        return ExpertResult("Vision", 0.02, 0.90, "LOW", "Detecciones sin clasificar")
 
-    conf_max   = max((d["confidence"] for d in fused), default=0)
-    n_fuego    = len(fuego_dets)
-    n_humo     = len(humo_dets)
+    conf_max = max((d["confidence"] for d in fused), default=0)
+    n_fuego  = len(fuego_dets)
+    n_humo   = len(humo_dets)
 
-    # Área relativa del bounding box más grande de fuego
-    area_max = 0.0
-    if fuego_dets:
-        areas = [
-            (d["box"][2] - d["box"][0]) * (d["box"][3] - d["box"][1])
-            for d in fuego_dets
-        ]
-        area_max = max(areas, default=0)
-
-    # Probabilidad base según confianza YOLO
     p_base = conf_max * 0.7
+    confidence = 0.75
+    reason = f"Detección simple: {n_fuego} fuego, {n_humo} humo (conf={conf_max:.2f})"
 
-    # Penalizar si solo hay una detección muy pequeña (vela)
-    # [CALIBRAR] 0.001 = aprox 3x3% del frame — ajustar según tus pruebas
-    if n_fuego == 1 and area_max < 0.001 and n_humo == 0:
-        p_base *= 0.3
-        reason = f"Llama pequeña única (área={area_max:.4f}, conf={conf_max:.2f}) — posible vela"
-        confidence = 0.60
-    elif n_fuego >= 2 or (n_fuego >= 1 and n_humo >= 1):
-        p_base = min(p_base * 1.4, 0.95)
-        reason = f"Múltiples detecciones: {n_fuego} fuego, {n_humo} humo (conf_max={conf_max:.2f})"
-        confidence = 0.85
-    else:
-        reason = f"Detección simple: {n_fuego} fuego, {n_humo} humo (conf={conf_max:.2f})"
-        confidence = 0.75
-
-    # Térmica tiene mayor confianza que RGB
     if tipo_camara == "thermal":
         confidence = min(confidence + 0.10, 0.95)
-        reason += " [THERMAL]"
 
-    return ExpertResult(
-        name="Vision",
-        p_fire=round(min(p_base, 0.95), 3),
-        confidence=confidence,
-        level=_nivel_desde_p(p_base),
-        reason=reason,
-    )
+    return ExpertResult("Vision", round(min(p_base, 0.95), 3), confidence, _nivel_desde_p(p_base), reason)
 
 
 def expert_sensors(sensores: Sensores) -> ExpertResult:
-    """
-    Experto de sensores IoT (MQ-2, MQ-135, DHT11).
-    
-    Evalúa cada sensor independientemente y combina.
-    Alta confianza porque los sensores son directos y confiables.
-    
-    [CALIBRAR] Los umbrales en THRESHOLDS arriba.
-    """
-    t_humo = THRESHOLDS["humo"]
-    t_gas  = THRESHOLDS["gas"]
-    t_aire = THRESHOLDS["aire"]
-    t_temp = THRESHOLDS["temperatura"]
+    # FIX: se incorpora "aire" al cálculo real (antes tenía peso presupuestado
+    # pero nunca entraba en p_parciales).
+    # NOTA: asumo Sensores.aire existe; si tu schema aún no lo tiene, agrégalo
+    # allá y pásalo al construir Sensores(...) en el router.
+    valor_aire = getattr(sensores, "aire", BASELINE["aire"])
 
-    evidencias = []
-    p_parciales = []
-
-    # ── MQ-2 Humo ──
-    if sensores.humo >= t_humo["critico"]:
-        p_parciales.append(0.90)
-        evidencias.append(f"Humo crítico ({sensores.humo})")
-    elif sensores.humo >= t_humo["alto"]:
-        p_parciales.append(0.70)
-        evidencias.append(f"Humo alto ({sensores.humo})")
-    elif sensores.humo >= t_humo["medio"]:
-        p_parciales.append(0.40)
-        evidencias.append(f"Humo medio ({sensores.humo})")
-    elif sensores.humo >= t_humo["vela"]:
-        p_parciales.append(0.10)
-        evidencias.append(f"Humo leve ({sensores.humo}) — posible vela")
-    else:
-        p_parciales.append(0.02)
-
-    # ── MQ-2 Gas ──
-    if sensores.gas >= t_gas["critico"]:
-        p_parciales.append(0.85)
-        evidencias.append(f"Gas crítico ({sensores.gas})")
-    elif sensores.gas >= t_gas["alto"]:
-        p_parciales.append(0.60)
-        evidencias.append(f"Gas alto ({sensores.gas})")
-    elif sensores.gas >= t_gas["medio"]:
-        p_parciales.append(0.30)
-        evidencias.append(f"Gas medio ({sensores.gas})")
-    else:
-        p_parciales.append(0.02)
-
-    # ── MQ-135 Aire ──
-    aire = getattr(sensores, "aire", 0)
-    if aire > 0:
-        if aire >= t_aire["critico"]:
-            p_parciales.append(0.75)
-            evidencias.append(f"Calidad aire crítica ({aire})")
-        elif aire >= t_aire["alto"]:
-            p_parciales.append(0.50)
-            evidencias.append(f"Calidad aire baja ({aire})")
-        elif aire >= t_aire["medio"]:
-            p_parciales.append(0.25)
-            evidencias.append(f"Calidad aire media ({aire})")
-        else:
-            p_parciales.append(0.02)
-
-    # ── DHT11 Temperatura ──
-    if sensores.temperatura >= t_temp["critico"]:
-        p_parciales.append(0.90)
-        evidencias.append(f"Temperatura crítica ({sensores.temperatura}°C)")
-    elif sensores.temperatura >= t_temp["alto"]:
-        p_parciales.append(0.65)
-        evidencias.append(f"Temperatura alta ({sensores.temperatura}°C)")
-    elif sensores.temperatura >= t_temp["medio"]:
-        p_parciales.append(0.35)
-        evidencias.append(f"Temperatura elevada ({sensores.temperatura}°C)")
-    else:
-        p_parciales.append(0.02)
-
-    # ── DHT11 Humedad (factor de riesgo de propagación) ──
-    humedad_factor = 1.0
-    if sensores.humedad < THRESHOLDS["humedad"]["riesgo"]:
-        humedad_factor = 1.2
-        evidencias.append(f"Humedad baja ({sensores.humedad}%) — mayor riesgo")
-
-    # Combinar: promedio ponderado (humo tiene más peso)
-    pesos = [0.35, 0.25, 0.20, 0.20][:len(p_parciales)]
-    if len(p_parciales) > len(pesos):
-        pesos = pesos + [0.10] * (len(p_parciales) - len(pesos))
-    
-    suma_pesos = sum(pesos[:len(p_parciales)])
-    p_sensor = sum(p * w for p, w in zip(p_parciales, pesos[:len(p_parciales)])) / suma_pesos
-    p_sensor = min(p_sensor * humedad_factor, 0.95)
-
-    reason = "; ".join(evidencias) if evidencias else "Sensores en rango normal"
-
-    return ExpertResult(
-        name="Sensors",
-        p_fire=round(p_sensor, 3),
-        confidence=0.90,  # alta confianza — sensores directos
-        level=_nivel_desde_p(p_sensor),
-        reason=reason,
-    )
+    p_parciales = {
+        "humo": 0.90 if sensores.humo >= 900 else 0.40 if sensores.humo >= 400 else 0.02,
+        "gas": 0.85 if sensores.gas >= 700 else 0.30 if sensores.gas >= 200 else 0.02,
+        "temperatura": 0.90 if sensores.temperatura >= 70.0 else 0.35 if sensores.temperatura >= 40.0 else 0.02,
+        "aire": 0.75 if valor_aire >= THRESHOLDS["aire"]["critico"]
+                else 0.30 if valor_aire >= THRESHOLDS["aire"]["alto"]
+                else 0.02,
+    }
+    p_sensor = sum(p_parciales[k] * PESOS_SENSORES[k] for k in p_parciales) / sum(PESOS_SENSORES[k] for k in p_parciales)
+    return ExpertResult("Sensors", round(p_sensor, 3), 0.90, _nivel_desde_p(p_sensor), "Lecturas de sensores IoT")
 
 
 def expert_temporal(historial: deque) -> ExpertResult:
-    """
-    Experto de dinámica temporal.
-    
-    Detecta si el score está creciendo rápidamente en el tiempo.
-    Una vela es estable. Un incendio real crece.
-    
-    Esta es la clave para distinguir vela de incendio real.
-    """
     if len(historial) < 5:
-        return ExpertResult(
-            name="Temporal", p_fire=0.05, confidence=0.30,
-            level="LOW", reason="Historial insuficiente"
-        )
-
+        return ExpertResult("Temporal", 0.05, 0.30, "LOW", "Historial insuficiente", delta_5=0.0)
     scores = list(historial)
-
-    # Tasa de crecimiento últimos 5 frames
-    delta_5  = scores[-1] - scores[-5]
-    # Tasa de crecimiento últimos 10 frames si disponible
-    delta_10 = scores[-1] - scores[-10] if len(scores) >= 10 else delta_5
-
-    # Aceleración (segunda derivada discreta)
-    if len(scores) >= 6:
-        vel_reciente = scores[-1] - scores[-3]
-        vel_anterior = scores[-4] - scores[-6]
-        aceleracion  = vel_reciente - vel_anterior
-    else:
-        aceleracion = 0
-
-    if delta_5 > 20 and aceleracion > 5:
-        p_fire     = 0.80
-        confidence = 0.85
-        reason     = f"Crecimiento rápido: +{delta_5:.1f} en 5 frames, aceleración={aceleracion:.1f}"
-    elif delta_5 > 10:
-        p_fire     = 0.55
-        confidence = 0.75
-        reason     = f"Crecimiento moderado: +{delta_5:.1f} en 5 frames"
-    elif delta_10 > 15:
-        p_fire     = 0.45
-        confidence = 0.65
-        reason     = f"Crecimiento sostenido: +{delta_10:.1f} en 10 frames"
-    elif abs(delta_5) <= 5:
-        # Estable — típico de vela
-        p_fire     = 0.05
-        confidence = 0.80
-        reason     = f"Score estable (delta={delta_5:.1f}) — posible fuente controlada"
-    elif delta_5 < -10:
-        p_fire     = 0.02
-        confidence = 0.85
-        reason     = f"Score bajando: {delta_5:.1f}"
-    else:
-        p_fire     = 0.15
-        confidence = 0.50
-        reason     = f"Variación leve: delta={delta_5:.1f}"
-
-    return ExpertResult(
-        name="Temporal",
-        p_fire=round(p_fire, 3),
-        confidence=confidence,
-        level=_nivel_desde_p(p_fire),
-        reason=reason,
-    )
+    delta_5 = scores[-1] - scores[-5]
+    p_fire = 0.80 if delta_5 > 20 else 0.05
+    # FIX: delta_5 ahora se expone en el resultado (antes vivía solo dentro
+    # de esta función, así que "factores.tendencia" en la salida final nunca
+    # podía calcularse a partir de él y quedaba hardcodeado en 1.0).
+    return ExpertResult("Temporal", round(p_fire, 3), 0.80, _nivel_desde_p(p_fire),
+                         f"Delta: {delta_5:.1f}", delta_5=round(float(delta_5), 2))
 
 
 def expert_area(fused: list, frame_w: int, frame_h: int) -> ExpertResult:
+    fuego_dets = [d for d in fused if d.get("class_id") == 0]
+    if not fuego_dets:
+        return ExpertResult("Area", 0.02, 0.90, "LOW", "Sin fuego", area_relativa=0.0)
+
+    # FIX: usar boxes normalizadas de forma consistente, sin asumir [0,1].
+    areas = []
+    for d in fuego_dets:
+        x1, y1, x2, y2 = _box_a_relativo(d["box"], frame_w, frame_h)
+        areas.append((x2 - x1) * (y2 - y1))
+    area_max = max(areas)
+
+    p_fire = 0.90 if area_max > 0.05 else 0.20
+    return ExpertResult("Area", round(p_fire, 3), 0.80, _nivel_desde_p(p_fire),
+                         f"Área max: {area_max:.3f}", area_relativa=round(float(area_max), 4))
+
+
+def expert_hrr_homografia(fused: list, frame_w: int = 1280, frame_h: int = 720) -> ExpertResult:
     """
-    Experto de área relativa de la llama.
-    
-    Una vela ocupa < 0.1% del frame.
-    Un incendio real ocupa > 1% y crece.
-    
-    [CALIBRAR] Los umbrales de área con tus pruebas reales.
+    Estima el Heat Release Rate (Q_kW) a partir del ancho aparente del fuego
+    detectado, proyectado a metros vía homografía de plano de suelo.
+
+    ADVERTENCIA DE VALIDEZ (documentar en el paper, no tratar como medición
+    absoluta):
+
+    La forma Q = 1.9 * D^2.5 es algebraicamente equivalente a invertir la
+    correlación de altura de llama de Heskestad (L = 0.235*Q^(2/5) - 1.02*D)
+    asumiendo una relación fija llama/diámetro. Es válida, en el mejor caso,
+    para:
+      - Llamas de difusión turbulentas controladas por flotabilidad
+        (buoyancy-driven), no fuegos incipientes ni brasas en decaimiento.
+      - Base de fuego aproximadamente circular/axisimétrica.
+      - Régimen fuel-controlled (bien ventilado), no ventilation-limited.
+      - D_m = diámetro real de base del fuego — NO el ancho de un bounding
+        box 2D, que mezcla base + altura de llama + resplandor detectado,
+        y que además solo es geométricamente correcto si el objeto detectado
+        está sobre el plano z=0 de la homografía (fuego a nivel de suelo,
+        cámara no muy oblicua).
+
+    Fuera de estas condiciones, Q_kW debe tratarse como un ESTIMADO DE ORDEN
+    DE MAGNITUD / indicador relativo de severidad, no como una potencia
+    térmica medida. No se ha validado la constante 1.9 contra ensayos
+    propios con geometría y combustible conocidos para este setup de cámara.
     """
     fuego_dets = [d for d in fused if d.get("class_id") == 0]
 
     if not fuego_dets:
-        return ExpertResult(
-            name="Area", p_fire=0.02, confidence=0.90,
-            level="LOW", reason="Sin detección de fuego"
-        )
+        return ExpertResult("HRR", 0.02, 0.85, "LOW", "Sin fuego, HRR=0 kW", 0.0, 0.0)
 
-    frame_area = frame_w * frame_h
-    areas_rel  = [
-        (d["box"][2] - d["box"][0]) * (d["box"][3] - d["box"][1]) / frame_area
-        for d in fuego_dets
-    ]
-    area_max  = max(areas_rel)
-    area_total = sum(areas_rel)
+    # FIX: usar frame_w/frame_h reales en vez de 1280/720 hardcodeados.
+    def area_rel(d):
+        x1, y1, x2, y2 = _box_a_relativo(d["box"], frame_w, frame_h)
+        return (x2 - x1) * (y2 - y1)
 
-    # [CALIBRAR] estos umbrales con tus pruebas
-    # Vela típica: < 0.001 (0.1% del frame)
-    # Papel ardiendo: 0.005 - 0.05
-    # Incendio grande: > 0.05
-    if area_max >= 0.05:
-        p_fire     = 0.90
-        confidence = 0.88
-        reason     = f"Llama grande: {area_max*100:.2f}% del frame"
-    elif area_max >= 0.01:
-        p_fire     = 0.65
-        confidence = 0.82
-        reason     = f"Llama media: {area_max*100:.2f}% del frame"
-    elif area_max >= 0.003:
-        p_fire     = 0.35
-        confidence = 0.75
-        reason     = f"Llama pequeña: {area_max*100:.3f}% del frame"
-    elif area_max >= 0.001:
-        p_fire     = 0.12
-        confidence = 0.70
-        reason     = f"Llama muy pequeña: {area_max*100:.3f}% — posible vela"
-    else:
-        p_fire     = 0.04
-        confidence = 0.65
-        reason     = f"Llama mínima: {area_max*100:.4f}% — probablemente vela"
+    box = max(fuego_dets, key=area_rel)["box"]
+    x1, y1, x2, y2 = _box_a_relativo(box, frame_w, frame_h)
 
-    return ExpertResult(
-        name="Area",
-        p_fire=round(p_fire, 3),
-        confidence=confidence,
-        level=_nivel_desde_p(p_fire),
-        reason=reason,
-    )
+    x1_m, y1_m = pixel_a_metros(x1 * frame_w, y2 * frame_h)
+    x2_m, y2_m = pixel_a_metros(x2 * frame_w, y2 * frame_h)
 
+    ancho_real_m = np.sqrt((x2_m - x1_m) ** 2 + (y2_m - y1_m) ** 2)
+    D_m = ancho_real_m
+    Q_kW = round(float(1.9 * (D_m ** 2.5)), 2) if D_m > 0 else 0.0
 
-def expert_hrr(fused: list, frame_w: int, frame_h: int,
-               area_cuarto_m2: float = 12.0) -> ExpertResult:
-    """
-    Experto de Heat Release Rate (HRR).
-    Heskestad (1984) — Fire Safety Journal.
-    
-    Q ≈ 1.9 × D^2.5  [kW]
-    """
-    fuego_dets = [d for d in fused if d.get("class_id") == 0]
+    # FIX: flag de confiabilidad geométrica. Señales de que las asunciones
+    # de la homografía / relación bbox-diámetro probablemente NO se cumplen:
+    # bbox muy alargado (aspect ratio extremo -> probablemente no es una
+    # base circular sino llama+humo vertical), o bbox muy cerca del borde
+    # del frame (ángulo oblicuo, mayor error de proyección de perspectiva).
+    ancho_px = x2 - x1
+    alto_px = y2 - y1
+    aspect_ratio = (ancho_px / alto_px) if alto_px > 0 else 0.0
+    cerca_del_borde = (x1 < 0.05 or x2 > 0.95 or y2 > 0.95)
+    baja_confianza_geometrica = (aspect_ratio < 0.3 or aspect_ratio > 3.0 or cerca_del_borde)
 
-    if not fuego_dets:
-        return ExpertResult(
-            name="HRR", p_fire=0.02, confidence=0.85,
-            level="LOW", reason="Sin fuego detectado, HRR=0 kW"
-        )
-
-    frame_area = frame_w * frame_h
-    areas = [
-        (d["box"][2] - d["box"][0]) * (d["box"][3] - d["box"][1]) / frame_area
-        for d in fuego_dets
-    ]
-    area_rel   = max(areas)
-    area_m2    = area_rel * area_cuarto_m2
-    D          = np.sqrt(4 * area_m2 / np.pi)
-    Q_kW       = round(1.9 * (D ** 2.5), 2) if D > 0 else 0.0
-
-    # Vela típica: < 0.1 kW
-    # Papel ardiendo: 1-10 kW
-    # Incendio mueble: 100-1000 kW
-    if Q_kW >= 500:
-        p_fire, confidence = 0.95, 0.88
-        reason = f"HRR muy alto: {Q_kW} kW — incendio severo"
-    elif Q_kW >= 100:
-        p_fire, confidence = 0.80, 0.85
-        reason = f"HRR alto: {Q_kW} kW — incendio establecido"
+    if Q_kW >= 100:
+        p_fire = 0.95
+    elif Q_kW >= 50:
+        p_fire = 0.75
     elif Q_kW >= 10:
-        p_fire, confidence = 0.55, 0.78
-        reason = f"HRR medio: {Q_kW} kW — incendio creciente"
-    elif Q_kW >= 1:
-        p_fire, confidence = 0.25, 0.70
-        reason = f"HRR bajo: {Q_kW} kW — ignición pequeña"
-    elif Q_kW >= 0.05:
-        p_fire, confidence = 0.08, 0.65
-        reason = f"HRR mínimo: {Q_kW} kW — vela/fuente controlada"
+        p_fire = 0.50
     else:
-        p_fire, confidence = 0.02, 0.80
-        reason = f"HRR negligible: {Q_kW} kW"
+        p_fire = 0.25
+
+    reason = f"HRR estimado: {Q_kW} kW"
+    if baja_confianza_geometrica:
+        reason += " (⚠ baja confianza geométrica: bbox no compatible con base circular a nivel de suelo)"
 
     return ExpertResult(
-        name="HRR",
-        p_fire=round(p_fire, 3),
-        confidence=confidence,
-        level=_nivel_desde_p(p_fire),
-        reason=reason,
+        "HRR", round(p_fire, 3), 0.88, _nivel_desde_p(p_fire),
+        reason,
+        round(float(ancho_real_m), 3), Q_kW,
+        baja_confianza_geometrica=baja_confianza_geometrica,
     )
 
 
-def expert_phase(historial: deque, sensores: Sensores,
-                 area_rel: float) -> ExpertResult:
-    """
-    Experto de fase del incendio.
-    SFPE Handbook (2016) / Drysdale (2011).
-    
-    Fases: SIN_FUEGO → IGNICION → CRECIMIENTO → FLASHOVER → DECAY
-    """
-    humo = sensores.humo
-    temp = sensores.temperatura
+# FIX: vocabulario de fase unificado con el resto del sistema
+# (SIN_FUEGO / IGNICION / CRECIMIENTO / ESTABLE / DECAY / FLASHOVER), que es
+# lo que ya esperan /historial/analisis y /historial/analisis/stats.
+# Se agrega ESTABLE: un score >=30 sin caída significativa (|delta|<=5) no
+# implica necesariamente decaimiento — puede ser un incendio meseta que ni
+# crece ni se apaga. Antes cualquier delta<=0 en ese rango se etiquetaba
+# como DECAY, lo cual sobre-interpretaba ruido de medición como tendencia.
+def expert_phase(historial: deque, sensores: Sensores, pct_proximidad_flashover: float) -> ExpertResult:
+    if len(historial) < 5:
+        return ExpertResult("Phase", 0.05, 0.30, "LOW", "Historial insuficiente", fase="SIN_FUEGO")
 
-    # Sin señales → sin fuego
-    if area_rel == 0 and humo < THRESHOLDS["humo"]["vela"] and temp < THRESHOLDS["temperatura"]["medio"]:
-        return ExpertResult(
-            name="Phase", p_fire=0.02, confidence=0.90,
-            level="LOW", reason="Fase: SIN_FUEGO"
-        )
+    scores = list(historial)
+    actual = scores[-1]
+    anterior = scores[-5]
+    delta = actual - anterior
 
-    # Detectar tendencia decreciente (DECAY)
-    if len(historial) >= 10:
-        scores = list(historial)
-        if scores[-1] - scores[-5] < -10 and scores[-1] > 20:
-            return ExpertResult(
-                name="Phase", p_fire=0.15, confidence=0.75,
-                level="LOW", reason="Fase: DECAY — incendio disminuyendo"
-            )
+    if pct_proximidad_flashover >= 80:
+        p_phase, fase = 0.90, "FLASHOVER"
+    elif actual >= 55 and delta > 10:
+        p_phase, fase = 0.75, "CRECIMIENTO"
+    elif actual >= 30 and abs(delta) <= 5:
+        p_phase, fase = 0.40, "ESTABLE"
+    elif actual >= 30 and delta < -5:
+        p_phase, fase = 0.40, "DECAY"
+    elif actual >= 30:
+        p_phase, fase = 0.50, "CRECIMIENTO"
+    elif delta > 5:
+        p_phase, fase = 0.30, "IGNICION"
+    else:
+        p_phase, fase = 0.02, "SIN_FUEGO"
 
-    # Clasificar fase según evidencia combinada
-    if (humo >= THRESHOLDS["humo"]["alto"] and
-            temp >= THRESHOLDS["temperatura"]["alto"] and
-            area_rel > 0.01):
-        return ExpertResult(
-            name="Phase", p_fire=0.90, confidence=0.85,
-            level="CRITICAL", reason="Fase: FLASHOVER inminente"
-        )
-    elif (humo >= THRESHOLDS["humo"]["medio"] or
-          temp >= THRESHOLDS["temperatura"]["medio"] or
-          area_rel > 0.003):
-        return ExpertResult(
-            name="Phase", p_fire=0.55, confidence=0.78,
-            level="HIGH", reason="Fase: CRECIMIENTO"
-        )
-    elif area_rel > 0 or humo >= THRESHOLDS["humo"]["vela"]:
-        return ExpertResult(
-            name="Phase", p_fire=0.20, confidence=0.70,
-            level="MEDIUM", reason="Fase: IGNICION — señales leves"
-        )
-
-    return ExpertResult(
-        name="Phase", p_fire=0.05, confidence=0.65,
-        level="LOW", reason="Fase: indeterminada"
-    )
+    return ExpertResult("Phase", p_phase, 0.80, _nivel_desde_p(p_phase),
+                         f"Fase: {fase}, Δ={delta:.1f}", fase=fase)
 
 
 def expert_correlation(sensores: Sensores, fused: list) -> ExpertResult:
-    """
-    Experto de correlación multimodal.
-    
-    La clave para distinguir vela de incendio real:
-    un incendio real activa SIMULTÁNEAMENTE visión Y sensores.
-    Una vela activa solo visión, sensores quedan normales.
-    """
-    tiene_vision  = len([d for d in fused if d.get("class_id") == 0]) > 0
-    tiene_humo    = sensores.humo >= THRESHOLDS["humo"]["medio"]
-    tiene_gas     = sensores.gas  >= THRESHOLDS["gas"]["medio"]
-    tiene_temp    = sensores.temperatura >= THRESHOLDS["temperatura"]["medio"]
-
-    activos = sum([tiene_vision, tiene_humo, tiene_gas, tiene_temp])
-
-    if activos >= 3:
-        p_fire     = 0.90
-        confidence = 0.92
-        reason     = f"Alta correlación: {activos}/4 señales activas simultáneas"
-    elif activos == 2:
-        p_fire     = 0.55
-        confidence = 0.82
-        reason     = f"Correlación media: {activos}/4 señales activas"
-    elif activos == 1 and tiene_vision:
-        # Solo visión activa = posible vela
-        p_fire     = 0.08
-        confidence = 0.85
-        reason     = "Solo visión activa, sensores normales — posible fuente controlada (vela)"
-    elif activos == 1:
-        p_fire     = 0.15
-        confidence = 0.75
-        reason     = f"Solo sensores activos, sin visión — humo sin llama visible"
-    else:
-        p_fire     = 0.02
-        confidence = 0.90
-        reason     = "Sin correlación entre señales"
-
-    return ExpertResult(
-        name="Correlation",
-        p_fire=round(p_fire, 3),
-        confidence=confidence,
-        level=_nivel_desde_p(p_fire),
-        reason=reason,
-    )
+    tiene_vision = len([d for d in fused if d.get("class_id") == 0]) > 0
+    tiene_humo = sensores.humo >= 400
+    p_fire = 0.90 if (tiene_vision and tiene_humo) else 0.10
+    return ExpertResult("Correlation", round(p_fire, 3), 0.85, _nivel_desde_p(p_fire), "Correlación multimodal")
 
 
-def consensus_engine(expert_results: list[ExpertResult]) -> dict:
-    """
-    Fusión Bayesiana Naive de múltiples expertos.
-    
-    Cada experto aporta evidencia independiente.
-    La confianza del experto pondera su contribución.
-    
-    P(fire | evidencia) = normalizar(Π likelihood_i)
-    
-    Referencia: Pearl (1988) Probabilistic Reasoning.
-    """
-    # Prior — sin evidencia, probabilidad base de incendio es baja
-    # [CALIBRAR] con tasa real de incendios en tu dataset
-    p_fire    = 0.05
-    p_no_fire = 0.95
-
-    for expert in expert_results:
-        # Likelihood ponderada por confianza del experto
-        # Si confianza = 1.0 → usa p_fire directo
-        # Si confianza = 0.0 → no aporta información (0.5)
-        c = expert.confidence
-        lk_fire    = expert.p_fire * c + 0.5 * (1 - c)
-        lk_no_fire = (1 - expert.p_fire) * c + 0.5 * (1 - c)
-
-        p_fire    *= lk_fire
-        p_no_fire *= lk_no_fire
-
-    # Normalizar
-    total       = p_fire + p_no_fire
-    p_posterior = p_fire / total if total > 0 else 0.05
-    p_posterior = round(float(p_posterior), 4)
-
-    # Nivel final
-    # [CALIBRAR] umbrales con datos de validación
-    if p_posterior >= 0.80:   level = "CRITICAL"
-    elif p_posterior >= 0.55: level = "HIGH"
-    elif p_posterior >= 0.30: level = "MEDIUM"
-    else:                     level = "LOW"
-
-    # Quórum como validación adicional
-    # Si Bayesiano dice HIGH/CRITICAL pero menos de 2 expertos
-    # están de acuerdo → bajar un nivel (safety net)
-    votos_altos = sum(
-        1 for e in expert_results
-        if e.level in ("HIGH", "CRITICAL")
-    )
-    if level in ("HIGH", "CRITICAL") and votos_altos < 2:
-        level = "MEDIUM"
-        p_posterior = min(p_posterior, 0.45)
-
+def calcular_evacuacion(nivel: str, Q_kW: float, t_flashover_min: Optional[float], pct_proximidad_flashover: float) -> dict:
+    if nivel == "LOW" or Q_kW <= 0:
+        return {"urgencia": "NINGUNA", "ASET_min": None, "evacuacion_segura": True}
     return {
-        "level":      level,
-        "p_fire":     p_posterior,
-        "consensus":  round(p_posterior * 100, 1),
-        "votes":      {e.name: e.level for e in expert_results},
-        "votos_altos": votos_altos,
+        "urgencia": "CRÍTICA — EVACUAR" if pct_proximidad_flashover >= 80 else "URGENTE",
+        "ASET_min": round(t_flashover_min, 1) if t_flashover_min is not None else None,
+        "evacuacion_segura": (t_flashover_min or 0) > 2.0
     }
 
 
-# FUNCIÓN PRINCIPAL
+def consensus_engine(expert_results: list[ExpertResult]) -> dict:
+    numerador = 0.0
+    denominador = 0.0
+    for expert in expert_results:
+        peso = PESOS_EXPERTOS.get(expert.name, 0.0)
+        numerador += expert.p_fire * peso * expert.confidence
+        denominador += peso * expert.confidence
 
-def calcular_risk_score(
-    fused:        list,
-    sensores:     Sensores,
-    location_id:  str   = "default",
-    frame_w:      int   = 1920,
-    frame_h:      int   = 1080,
-    tipo_camara:  str   = "rgb",
-    area_cuarto_m2: float = 12.0,
-) -> dict:
-    """
-    Motor principal de riesgo.
-    
-    Combina 6 expertos independientes mediante fusión Bayesiana
-    para producir un nivel de riesgo robusto a falsos positivos.
-    """
+    p_post = numerador / denominador if denominador > 0 else 0.05
+    p_post = float(np.clip(p_post, 0.0, 1.0))
 
-    # Variables compartidas
-    historial = _get_historial(location_id)
-
-    fuego_dets = [d for d in fused if d.get("class_id") == 0]
-    frame_area = frame_w * frame_h
-    area_rel   = (
-        max(
-            (d["box"][2] - d["box"][0]) * (d["box"][3] - d["box"][1]) / frame_area
-            for d in fuego_dets
-        ) if fuego_dets else 0.0
-    )
-
-    # Ejecutar expertos 
-    experts = [
-        expert_vision(fused, tipo_camara),
-        expert_sensors(sensores),
-        expert_temporal(historial),
-        expert_area(fused, frame_w, frame_h),
-        expert_hrr(fused, frame_w, frame_h, area_cuarto_m2),
-        expert_phase(historial, sensores, area_rel),
-        expert_correlation(sensores, fused),
-    ]
-
-    # Consenso Bayesiano
-    consensus = consensus_engine(experts)
-
-    # Actualizar historial con score de consenso 
-    historial.append(consensus["p_fire"] * 100)
-
-    # Score numérico para compatibilidad con BD 
-    score = round(consensus["p_fire"] * 100, 2)
-
-   # HRR para modelo físico (display) 
-    area_m2 = area_rel * area_cuarto_m2
-    D       = np.sqrt(4 * area_m2 / np.pi) if area_m2 > 0 else 0
-    Q_kW    = round(1.9 * (D ** 2.5), 2) if D > 0 else 0.0
-
-    #  Modelo flashover — Thomas 1981 + NFPA 72 
-    # Geometría típica habitación adulto mayor (4m x 3m x 2.5m)
-    At = 67.0   # m² superficies totales
-    Av = 1.8    # m² ventana estándar
-    Hv = 1.2    # m altura ventana
-
-    Q_flashover_kW  = round(7.8 * At + 378 * Av * (Hv ** 0.5), 2)
-    pct_flashover   = round(min((Q_kW / Q_flashover_kW) * 100, 100), 1) if Q_flashover_kW > 0 else 0
-    alpha           = 0.047  # fuego rápido (fast fire)
-    t_flashover_seg = (Q_flashover_kW / alpha) ** 0.5 if Q_kW > 0 else 0
-    t_flashover_min = round(t_flashover_seg / 60, 1)
+    if p_post >= 0.80: level = "CRITICAL"
+    elif p_post >= 0.55: level = "HIGH"
+    elif p_post >= 0.30: level = "MEDIUM"
+    else: level = "LOW"
 
     return {
-        "score":        score,
-        "score_base":   score,
-        "nivel":        consensus["level"],
-        "detecciones":  len(fused),
+        "level": level,
+        "p_fire": round(p_post, 4),
+        "consensus": round(p_post * 100, 1),
+        "votes": {e.name: e.level for e in expert_results},
+        # FIX: mismo umbral (UMBRAL_HIGH) que usa _nivel_desde_p para "HIGH",
+        # antes eran 0.50 vs 0.55 en dos sitios distintos.
+        "votos_altos": sum(e.p_fire >= UMBRAL_HIGH for e in expert_results),
+    }
 
-        "bayesian": {
-            "p_fire":      consensus["p_fire"],
-            "consensus":   consensus["consensus"],
-            "nivel":       consensus["level"],
-            "votos_altos": consensus["votos_altos"],
-            "votes":       consensus["votes"],
-        },
 
-        "experts": [
-            {
-                "name":       e.name,
-                "level":      e.level,
-                "p_fire":     e.p_fire,
-                "confidence": e.confidence,
-                "reason":     e.reason,
-            }
-            for e in experts
-        ],
+def calcular_risk_score(fused: list, sensores: Sensores, location_id: str = "default", frame_w: int = 1280, frame_h: int = 720, tipo_camara: str = "rgb", area_cuarto_m2: float = 12.0, intervalo_muestreo_s: float = 1.0) -> dict:
+    """
+    intervalo_muestreo_s: segundos reales entre llamadas consecutivas a esta
+    función para la misma location_id (cadencia real de tu pipeline de
+    captura — /detect/stream, websocket, etc). Se usa para convertir
+    "muestras restantes hasta flashover" en minutos reales. Antes se
+    asumía implícitamente 1 muestra/segundo, lo cual es una suposición
+    arbitraria si tu pipeline real captura a otra frecuencia.
+    """
+    historial = _get_historial(location_id)
+    historial_hrr = _get_historial_hrr(location_id)
+    raw_dets = construir_raw_detections(fused, frame_w, frame_h)
 
+    exp_vision = expert_vision(fused, tipo_camara)
+    exp_sensors = expert_sensors(sensores)
+    exp_temporal = expert_temporal(historial)
+    exp_area = expert_area(fused, frame_w, frame_h)
+    exp_hrr = expert_hrr_homografia(fused, frame_w, frame_h)
+
+    Q_kW = exp_hrr.Q_kW or 0.0
+    pct_flashover = round(float(min((Q_kW / Q_FLASHOVER_KW) * 100, 100)), 1)
+
+    exp_phase = expert_phase(historial, sensores, pct_flashover)
+    exp_correlation = expert_correlation(sensores, fused)
+
+    experts = [exp_vision, exp_sensors, exp_temporal, exp_area, exp_hrr, exp_phase, exp_correlation]
+
+    consensus = consensus_engine(experts)
+    historial.append(consensus["p_fire"] * 100)
+    historial_hrr.append(Q_kW)
+    score_base = round(consensus["p_fire"] * 100, 2)
+
+    # t_flashover_min derivado de la pendiente reciente de Q_kW, escalado
+    # por la cadencia REAL de muestreo (intervalo_muestreo_s), no una
+    # suposición implícita de 1 muestra/segundo.
+    t_flashover_min = None
+    tasa_kw_por_muestra = 0.0
+    if len(historial_hrr) >= 2 and Q_kW > 0:
+        serie = list(historial_hrr)
+        delta_q = serie[-1] - serie[0]
+        if delta_q > 0:
+            tasa_kw_por_muestra = delta_q / (len(serie) - 1)
+            faltante_kw = Q_FLASHOVER_KW - Q_kW
+            if faltante_kw <= 0:
+                t_flashover_min = 0.0
+            else:
+                muestras_restantes = faltante_kw / tasa_kw_por_muestra
+                t_flashover_min = round(
+                    (muestras_restantes * intervalo_muestreo_s) / 60.0, 2
+                )
+
+    # ------------------------------------------------------------------
+    # REVISIÓN: arquitectura aditiva (Probabilidad 50% / Severidad 30% /
+    # Dinámica 20%), reemplazando el esquema multiplicativo anterior.
+    # Los 4 factores (tendencia, area, velocidad, fisico) se conservan pero
+    # ahora como VARIABLES AUXILIARES EXPLICATIVAS con sus valores crudos
+    # (no como multiplicadores ~1.0) — se exponen en "factores" para
+    # trazabilidad/explicabilidad, y se agregan en sub-índices normalizados
+    # (severidad, dinamica) que sí entran en la fórmula ponderada.
+    # ------------------------------------------------------------------
+
+    delta_5 = exp_temporal.delta_5 or 0.0
+    area_rel = exp_area.area_relativa or 0.0
+
+    # --- Severidad (30%): "qué tan grave sería si el consenso está en lo
+    # correcto" — combina extensión visual del fuego (area) y proximidad al
+    # umbral térmico crítico (pct_flashover, derivado del HRR estimado).
+    # Si la geometría del HRR es de baja confianza (ver expert_hrr_homografia),
+    # se reduce a la mitad su contribución a la severidad en vez de
+    # descartarla, dejando trazabilidad de que el número es menos confiable.
+    sev_area = _normalizar(area_rel, REF_AREA_RELATIVA_MAX)
+    sev_fisico = pct_flashover  # ya está en escala 0-100
+    if exp_hrr.baja_confianza_geometrica:
+        sev_fisico *= 0.5
+    severidad = float(np.clip((sev_area + sev_fisico) / 2.0, 0.0, 100.0))
+
+    # --- Dinámica (20%): "qué tan rápido está evolucionando" — combina
+    # tendencia del score de consenso (delta_5) y velocidad de crecimiento
+    # del HRR estimado (tasa_kw_por_muestra).
+    din_tendencia = _normalizar(max(delta_5, 0.0), REF_DELTA_TENDENCIA_MAX)
+    din_velocidad = _normalizar(max(tasa_kw_por_muestra, 0.0), REF_TASA_HRR_MAX_KW)
+    dinamica = float(np.clip((din_tendencia + din_velocidad) / 2.0, 0.0, 100.0))
+
+    # --- Risk Score final: combinación lineal ponderada, no producto.
+    score = round(float(np.clip(
+        PESOS_RISK_SCORE["probabilidad"] * score_base +
+        PESOS_RISK_SCORE["severidad"] * severidad +
+        PESOS_RISK_SCORE["dinamica"] * dinamica,
+        0.0, 100.0
+    )), 2)
+
+    # "nivel" se deriva del score final (ya incorpora severidad y dinámica),
+    # no del score_base solo — si no, un score elevado por severidad podía
+    # quedar reportado con un nivel más bajo del que le correspondía.
+    nivel_final = _nivel_desde_p(score / 100.0)
+
+    return {
+        "score": score,
+        "score_base": score_base,
+        "nivel": nivel_final,
+        "fase": exp_phase.fase or "SIN_FUEGO",
+        "detecciones": len(fused),
+        "raw_detections": raw_dets,
+        "experts": [{"name": e.name, "level": e.level, "confidence": e.confidence, "reason": e.reason} for e in experts],
         "modelo_fisico": {
-            "Q_kW":            Q_kW,
-            "area_relativa":   round(area_rel, 4),
-            "H_llama_m":       round(0.166 * (Q_kW ** 0.4), 2) if Q_kW > 0 else 0,
-            "pct_flashover":   pct_flashover,
+            "Q_kW": Q_kW,
+            # Deja explícito en el propio payload (no solo en docstring) que
+            # Q_kW no es una medición directa de potencia térmica, sino una
+            # estimación derivada de geometría bajo supuestos condicionados
+            # (ver docstring de expert_hrr_homografia). Esto protege
+            # metodológicamente la interpretación de este campo en el paper
+            # y en cualquier consumidor downstream (frontend, alertas, etc).
+            "Q_interpretacion": "estimado_relativo",
+            "area_relativa": area_rel,
+            "H_llama_m": round(0.166 * (Q_kW ** 0.4), 2) if Q_kW > 0 else 0,
+            "pct_flashover": pct_flashover,
             "t_flashover_min": t_flashover_min,
-            "Q_flashover_kW":  Q_flashover_kW,
+            "Q_flashover_kW": Q_FLASHOVER_KW,
+            # NUEVO: trazabilidad explícita de la limitación discutida sobre
+            # la validez geométrica del estimado de HRR.
+            "hrr_baja_confianza_geometrica": exp_hrr.baja_confianza_geometrica,
         },
-
-        "fase":      experts[5].reason.split(":")[1].strip().split(" ")[0] if ":" in experts[5].reason else "SIN_FUEGO",
-        "evacuacion": {"urgencia": "—", "ASET_min": 0, "evacuacion_segura": True},
-        "factores":  {
-            "tendencia": 1.0,
-            "area":      1.0,
-            "velocidad": 1.0,
-            "fisico":    1.0,
+        "evacuacion": calcular_evacuacion(nivel_final, Q_kW, t_flashover_min, pct_flashover),
+        # Variables auxiliares/explicativas crudas (NO multiplicadores).
+        # Sirven para que un humano (o el paper) entienda por qué severidad
+        # y dinámica dieron el valor que dieron.
+        "factores": {
+            "tendencia": round(delta_5, 2),               # delta de score, últimos 5 frames
+            "area": round(area_rel, 4),                    # área relativa del bbox de fuego
+            "velocidad": round(tasa_kw_por_muestra, 2),     # kW de crecimiento por muestra
+            "fisico": round(pct_flashover, 1),              # % hacia flashover (desde Q_kW)
         },
+        # Sub-índices normalizados (0-100) que sí alimentan la fórmula ponderada.
+        "risk_breakdown": {
+            "probabilidad": score_base,
+            "severidad": round(severidad, 2),
+            "dinamica": round(dinamica, 2),
+            "pesos": PESOS_RISK_SCORE,
+        },
+        "votos_altos": consensus["votos_altos"],
     }

@@ -1,0 +1,155 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.navbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  background: #141d2b;
+  z-index: 1000;
+  font-family: 'Poppins', sans-serif;
+}
+
+.navbar__container {
+  max-width: 1400px;
+  margin: auto;
+  padding: 24px 40px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.navbar__logo img {
+  height: 55px;
+}
+
+.navbar__menu {
+  display: flex;
+  gap: 30px;
+  align-items: center;
+}
+
+.navbar__menu > a {
+  color: white;
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 500;
+  transition: 0.25s;
+}
+
+.navbar__menu > a:hover {
+  color: #9c2eff;
+}
+
+.navbar__button {
+  background: #9d2eff9a;
+  color: rgb(238, 237, 255);
+  text-decoration: none;
+  padding: 9px 20px;
+  border-radius: 0;
+  font-weight: 600;
+  font-size: 14px;
+  transition: 0.25s;
+}
+
+.navbar__button:hover {
+  background: #9c2eff;
+}
+
+.navbar__toggle {
+  display: none;
+  background: none;
+  border: none;
+  color: white;
+  cursor: pointer;
+  z-index: 1100;
+}
+
+.navbar__button--mobile {
+  display: none;
+}
+
+.navbar__overlay {
+  display: none;
+}
+
+@media (max-width: 1150px) {
+  .navbar__menu {
+    gap: 20px;
+  }
+}
+
+/* Móvil y tablet */
+@media (max-width: 968px) {
+  .navbar__container {
+    padding: 18px 20px;
+  }
+
+  .navbar__toggle {
+    display: flex;
+    align-items: center;
+  }
+
+  .navbar__button--desktop {
+    display: none;
+  }
+
+  .navbar__menu {
+    position: fixed;
+    top: 0;
+    right: -100%;
+    width: min(75vw, 320px);
+    height: 100vh;
+    background: #06071b;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    padding: 90px 30px 40px;
+    transition: right 0.35s ease;
+    box-shadow: -4px 0 20px rgba(0, 0, 0, 0.3);
+    overflow-y: auto;
+    z-index: 1001;
+  }
+
+  .navbar__menu--open {
+    right: 0;
+  }
+
+  .navbar__menu > a {
+    width: 100%;
+    padding: 14px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .navbar__button--mobile {
+    display: inline-block;
+    margin-top: 20px;
+    text-align: center;
+    width: 100%;
+    padding: 12px 20px;
+  }
+
+  .navbar__overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 999;
+    animation: fadeIn 0.3s ease;
+  }
+}
+
+@media (max-width: 480px) {
+  .navbar__logo img {
+    height: 42px;
+  }
+
+  .navbar__menu {
+    padding: 80px 24px 30px;
+  }
+}

@@ -13,9 +13,12 @@
     "@react-google-maps/api": "^2.20.8",
     "@react-oauth/google": "^0.13.5",
     "axios": "^1.13.6",
+    "exceljs": "^4.4.0",
+    "file-saver": "^2.0.5",
     "framer-motion": "^12.38.0",
     "leaflet": "^1.9.4",
     "leaflet.heat": "^0.2.0",
+    "lucide-react": "^1.52.0",
     "maplibre-gl": "^2.4.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
@@ -23,7 +26,10 @@
     "react-leaflet": "^5.0.0",
     "react-map-gl": "^7.1.7",
     "react-router-dom": "^7.13.1",
-    "recharts": "^3.8.1"
+    "recharts": "^3.8.1",
+    "three": "^0.185.1",
+    "xlsx": "^0.18.5",
+    "xlsx-js-style": "^1.2.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

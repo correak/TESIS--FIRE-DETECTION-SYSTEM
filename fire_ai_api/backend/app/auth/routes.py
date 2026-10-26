@@ -1,3 +1,4 @@
+import re
 from fastapi import APIRouter, HTTPException, Depends
 from app.auth.schemas import UserRegister, UserLogin, UserUpdate, DashboardStats
 from app.auth.dependencies import get_current_user
@@ -9,9 +10,49 @@ from app.database.mongo import db
 from datetime import datetime, timezone, timedelta
 import httpx
 import jwt as pyjwt
+from bson import ObjectId
+from bson.errors import InvalidId
 
 
 router = APIRouter()
+
+COLECCIONES_POR_LOCATION = [
+    "cameras",
+    "dispositivos_iot",
+    "sensores_registrados",
+    "detecciones_riesgo",
+]
+
+def build_location_query(loc_id: str, extra: dict | None = None) -> dict:
+    """
+    Construye un filtro que matchea tanto location_id exacto
+    (ej. viviendas independientes) como compuesto
+    (ej. "TORRE1-A101" para residentes de un complejo cuyo
+    adminlocal tiene location_id="TORRE1").
+    """
+    query = {
+        "$or": [
+            {"location_id": loc_id},
+            {"location_id": {"$regex": f"^{re.escape(loc_id)}-"}},
+        ]
+    }
+    if extra:
+        query.update(extra)
+    return query
+
+
+def build_vivienda_location_query(loc_id: str, extra: dict | None = None) -> dict:
+    """Igual que build_location_query pero para el campo anidado vivienda.location_id."""
+    query = {
+        "$or": [
+            {"vivienda.location_id": loc_id},
+            {"vivienda.location_id": {"$regex": f"^{re.escape(loc_id)}-"}},
+        ]
+    }
+    if extra:
+        query.update(extra)
+    return query
+
 
 # login normal
 @router.post("/login")
@@ -270,11 +311,13 @@ async def get_users_report(current_user: dict = Depends(get_current_user)):
     query = {}
     if current_user["role"] == "adminlocal":
         # el AdminLocal solo ve a los usuarios de su edificio
+        # (match exacto para viviendas independientes + prefijo "LOC-" para
+        # residentes de complejo, cuyo location_id es compuesto: "LOC-NUMERO")
         vivienda_admin = current_user.get("vivienda", {})
         loc_id = vivienda_admin.get("location_id")
         if not loc_id:
             return []
-        query = {"vivienda.location_id": loc_id, "role": "user"}
+        query = build_vivienda_location_query(loc_id, {"role": "user"})
 
     # buscamos en MongoDB
     cursor = users_collection.find(query, {"password": 0})
@@ -288,7 +331,139 @@ async def get_users_report(current_user: dict = Depends(get_current_user)):
 
     return users
 
-# dashboard stats (para el panel principal del usuario)
+@router.get("/camaras/reportes")
+async def get_camaras_report(current_user: dict = Depends(get_current_user)):
+    if current_user["role"] not in ["superadmin", "adminlocal"]:
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    query = {}
+    if current_user["role"] == "adminlocal":
+        loc_id = current_user.get("vivienda", {}).get("location_id")
+        if not loc_id:
+            return []
+        query = build_location_query(loc_id)
+
+    cursor = db.cameras.find(query)  # OJO: la colección real es "cameras" (inglés), no "camaras"
+    camaras = await cursor.to_list(length=500)
+
+    for c in camaras:
+        c["_id"] = str(c["_id"])
+
+    return camaras
+
+@router.get("/dispositivos/reportes")
+async def get_dispositivos_report(current_user: dict = Depends(get_current_user)):
+    if current_user["role"] not in ["superadmin", "adminlocal"]:
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    query = {}
+    if current_user["role"] == "adminlocal":
+        loc_id = current_user.get("vivienda", {}).get("location_id")
+        if not loc_id:
+            return []
+        query = build_location_query(loc_id)
+
+    # La colección real del dispositivo físico (ESP32 con su array "sensores") es
+    # "dispositivos_iot" (ver /sensores/registrar, que hace $addToSet sobre
+    # dispositivos_iot.sensores). "sensores_registrados" es otra colección distinta:
+    # un doc por CADA tipo de sensor individual, no por dispositivo físico.
+    cursor = db.dispositivos_iot.find(query)
+    dispositivos = await cursor.to_list(length=500)
+
+    for d in dispositivos:
+        d["_id"] = str(d["_id"])
+
+    return dispositivos
+
+
+@router.delete("/profile/delete/{user_id}")
+async def delete_user(user_id: str, current_user: dict = Depends(get_current_user)):
+    # Solo el superadmin puede eliminar usuarios
+    if current_user["role"] != "superadmin":
+        raise HTTPException(status_code=403, detail="Solo el superadmin puede eliminar usuarios")
+ 
+    try:
+        oid = ObjectId(user_id)
+    except (InvalidId, TypeError):
+        raise HTTPException(status_code=400, detail="ID de usuario inválido")
+ 
+    # No permitir que el superadmin se elimine a sí mismo
+    if str(current_user.get("_id")) == user_id:
+        raise HTTPException(status_code=400, detail="No puedes eliminar tu propia cuenta")
+ 
+    user = await users_collection.find_one({"_id": oid})
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+ 
+    rol = user.get("role")
+    eliminados = {}
+ 
+    # Qué se borra según el rol:
+    #  - user (residente): su cuenta + todo lo de su vivienda (cámaras, dispositivos,
+    #    sensores, historial de detecciones). Solo si nadie más comparte esa vivienda.
+    #  - adminlocal: su cuenta + lo que esté en SU location_id exacto (el del edificio).
+    #    Los residentes del edificio NO se tocan.
+    #  - analista / superadmin: solo la cuenta.
+    if rol in ("user", "adminlocal"):
+        loc_raw = (user.get("vivienda") or {}).get("location_id")
+        if loc_raw:
+            valores = list({loc_raw, str(loc_raw)})
+ 
+            comparte = await users_collection.count_documents({
+                "_id": {"$ne": oid},
+                "vivienda.location_id": {"$in": valores},
+            })
+ 
+            if comparte == 0:
+                for nombre in COLECCIONES_POR_LOCATION:
+                    res = await db[nombre].delete_many({"location_id": {"$in": valores}})
+                    eliminados[nombre] = res.deleted_count
+ 
+    await users_collection.delete_one({"_id": oid})
+ 
+    return {"msg": "Usuario eliminado", "id": user_id, "rol": rol, "eliminados": eliminados}
+
+
+@router.put("/profile/update/{user_id}")
+async def update_profile(
+    user_id: str,
+    data: UserUpdate,
+    current_user: dict = Depends(get_current_user),
+):
+    es_superadmin = current_user["role"] == "superadmin"
+    es_propio = str(current_user.get("_id")) == user_id
+ 
+    if not (es_superadmin or es_propio):
+        raise HTTPException(status_code=403, detail="No tienes permiso para editar este usuario")
+ 
+    try:
+        update_dict = data.model_dump(exclude_none=True)
+ 
+        if "role" in update_dict and not es_superadmin:
+            raise HTTPException(status_code=403, detail="Solo el superadmin puede cambiar roles")
+ 
+        # Un usuario normal NO puede cambiar su propia ubicación (location_id) ni su tipo de vivienda:
+        # con eso podría "mudarse" a otro edificio y ver sus datos. Solo el superadmin.
+        if not es_superadmin and update_dict.get("vivienda"):
+            update_dict["vivienda"].pop("location_id", None)
+            update_dict["vivienda"].pop("tipo", None)
+ 
+        # El email no puede repetirse con otro usuario
+        if "email" in update_dict:
+            repetido = await users_collection.find_one({
+                "email": update_dict["email"],
+                "_id": {"$ne": ObjectId(user_id)},
+            })
+            if repetido:
+                raise HTTPException(status_code=400, detail="Ese email ya está en uso")
+ 
+        await update_user_profile(user_id, update_dict)
+        return {"msg": "Perfil actualizado", "id": user_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f" ERROR UPDATE PROFILE: {e}")
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/dashboard/stats", response_model=DashboardStats)
@@ -303,27 +478,6 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
 
     return stats
 
-# -actualizar perfil
-@router.put("/profile/update/{user_id}")
-async def update_profile(user_id: str, data: UserUpdate):
-    try:
-        update_dict = data.model_dump(exclude_none=True)
-        await update_user_profile(user_id, update_dict)
-        return {"msg": "Perfil actualizado", "id": user_id}
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@router.put("/profile/update/{user_id}")
-async def update_profile(user_id: str, data: UserUpdate):
-    try:
-        update_dict = data.model_dump(exclude_none=True)
-        await update_user_profile(user_id, update_dict)
-        return {"msg": "Perfil actualizado", "id": user_id}
-    except Exception as e:
-        print(f" ERROR UPDATE PROFILE: {e}") 
-        raise HTTPException(status_code=400, detail=str(e))
-
 @router.get("/dashboard/graficas")
 async def get_graficas(current_user: dict = Depends(get_current_user)):
     if current_user["role"] not in ("superadmin", "adminlocal"):
@@ -333,7 +487,10 @@ async def get_graficas(current_user: dict = Depends(get_current_user)):
     match = {}
     if role == "adminlocal":
         loc_id = current_user.get("vivienda", {}).get("location_id")
-        match = {"location_id": loc_id}
+        if not loc_id:
+            # sin location_id, el adminlocal no ve datos de ningún lado
+            return {"alertas_semanales": [], "incendios_vs_falsos": []}
+        match = build_location_query(loc_id)
 
     ahora = datetime.now(timezone.utc)
 
