@@ -82,8 +82,13 @@ export default function Login() {
       return;
     }
     window.FB.login(
-      async (response) => {
-        if (response.authResponse) {
+      (response) => {
+        if (!response.authResponse) {
+          setError("Login con Facebook cancelado");
+          return;
+        }
+        // FB.login no acepta callbacks async, por eso va dentro de una función interna
+        (async () => {
           try {
             const { data } = await API.post("/auth/facebook", {
               token: response.authResponse.accessToken,
@@ -92,9 +97,7 @@ export default function Login() {
           } catch (err) {
             setError(err.response?.data?.detail || "Error al iniciar sesión con Facebook");
           }
-        } else {
-          setError("Login con Facebook cancelado");
-        }
+        })();
       },
       { scope: "email,public_profile" }
     );

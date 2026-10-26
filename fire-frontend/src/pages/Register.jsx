@@ -22,6 +22,7 @@ export default function Register() {
   const [coords, setCoords] = useState({ lat: null, lng: null });
   const [ubicacionEstado, setUbicacionEstado] = useState("idle");
   const [aceptaTerminos, setAceptaTerminos] = useState(false);
+  const sinCorreoReal = completarPerfil && (!form.email || form.email.endsWith("@sin-correo.local"));
 
   const navigate = useNavigate();
   const { showToast } = useToastGlobal();
@@ -91,8 +92,8 @@ export default function Register() {
           telefono: telefonoLimpio,
           vivienda,
           perfil_completo: true,
+          ...(sinCorreoReal && { email: form.email }),
         });
-
         const usuarioActualizado = {
           ...(data?.user || {}),
           _id: userId,
@@ -206,6 +207,20 @@ export default function Register() {
                   <input id="password" name="password" type="password" placeholder="Crea una contraseña" autoComplete="new-password" onChange={handleChange} required />
                 </div>
               </>
+            )}
+            {sinCorreoReal && (
+              <div className="input-field">
+                <label htmlFor="email">Correo electrónico</label>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  placeholder="correo@ejemplo.com"
+                  value={form.email.endsWith("@sin-correo.local") ? "" : form.email}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
             )}
 
             <div className="form-section-header">Ubicación y vivienda</div>
