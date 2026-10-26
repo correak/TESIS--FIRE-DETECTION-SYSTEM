@@ -6,13 +6,13 @@ import ModalMessage from './ModalMessage';
 import MonitoreoIcon from '../../assets/images/monitoreo_cam.png';
 
 export default function EditCameraModal({
-  cam,
-  onClose,
-  onSave,
-  onDelete,
-  esIpValida,
-  normalizarUrl,
-  mensajeError
+    cam,
+    onClose,
+    onSave,
+    onDelete,
+    esIpValida,
+    normalizarUrl,
+    mensajeError
 }) {
     if (!cam) return null;
 
@@ -40,6 +40,16 @@ export default function EditCameraModal({
     // Vista previa con debounce
     const [previewIp, setPreviewIp] = useState(cam.isLocal ? "" : cam.ip);
     const [previewError, setPreviewError] = useState(false);
+
+    const proxyUrl = (ip, ruta) => {
+        try {
+            const host = new URL(normalizarUrl(ip)).hostname;
+            return `${import.meta.env.VITE_API_URL}/cam/${host}/${ruta}`;
+        } catch {
+            return "";
+        }
+    };
+
 
     const ipValida = cam.isLocal || (typeof esIpValida === 'function' ? esIpValida(form.ip) : true);
     const ipConError = !cam.isLocal && form.ip.length > 0 && !ipValida;
@@ -175,7 +185,7 @@ export default function EditCameraModal({
                     {/* Cuerpo del Modal */}
                     <div style={{ padding: 32 }}>
                         <div style={{ display: "grid", gridTemplateColumns: cam.isLocal ? "1fr" : "1fr 1fr", gap: 24, alignItems: "start" }}>
-                            
+
                             {/* Columna Formulario */}
                             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                                 <div>
