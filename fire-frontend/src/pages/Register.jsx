@@ -132,6 +132,7 @@ export default function Register() {
     );
   };
 
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -149,6 +150,9 @@ export default function Register() {
       if (!locationIdBase) return showToast("Falta el ID", "Ingresa el ID del complejo.", "error");
     }
 
+    // Teléfono sin espacios, guiones ni signos
+    const telefonoLimpio = form.telefono.replace(/\D/g, "");
+
     const vivienda = {
       location_id: locationIdBase,
       tipo: form.tipo_location,
@@ -162,21 +166,43 @@ export default function Register() {
 
     try {
       if (completarPerfil) {
-        // google, apple, facebook
-        await API.put(`/auth/profile/update/${location.state.userId}`, {
+        const userId = location.state?.userId;
+        if (!userId) {
+          return showToast("Error", "No se encontró tu sesión. Inicia sesión de nuevo.", "error");
+        }
+
+        const { data } = await API.put(`/auth/profile/update/${userId}`, {
           dni: form.dni,
-          telefono: form.telefono,
+          telefono: telefonoLimpio,
           vivienda,
           perfil_completo: true,
         });
+
+        const usuarioActualizado = {
+          ...(data?.user || {}),
+          _id: userId,
+          email: form.email,
+          nombre: form.nombre,
+          apellido: form.apellido,
+          dni: form.dni,
+          telefono: telefonoLimpio,
+          vivienda: data?.user?.vivienda || vivienda,
+          role: data?.user?.role || "user",
+          perfil_completo: true,
+        };
+
+        setRole(usuarioActualizado.role);
+        setNombre(form.nombre);
+        setUser(usuarioActualizado);
+        setLocationId(usuarioActualizado.vivienda.location_id);
+
         sessionStorage.setItem("firesy_welcome", JSON.stringify({
           titulo: "¡Perfil completado!",
           descripcion: "Tu cuenta ya está activa",
         }));
-        navigate("/dashboard");
+        navigate("/dashboard", { replace: true });
       } else {
-        // registro tradicional
-        const { data } = await API.post("/auth/register", { ...form, vivienda });
+        const { data } = await API.post("/auth/register", { ...form, telefono: telefonoLimpio, vivienda });
 
         setToken(data.access_token);
         setRole(data.role);
@@ -185,7 +211,7 @@ export default function Register() {
           ...data,
           _id: data._id,
           dni: data.dni || form.dni,
-          telefono: data.telefono || form.telefono,
+          telefono: data.telefono || telefonoLimpio,
           vivienda: data.vivienda || vivienda,
           perfil_completo: true,
         });
@@ -195,10 +221,12 @@ export default function Register() {
           titulo: `¡Bienvenid@ ${data.nombre}!`,
           descripcion: "Tu cuenta fue creada",
         }));
-        navigate("/dashboard");
+        navigate("/dashboard", { replace: true });
       }
     } catch (err) {
-      showToast("Error", err.response?.data?.detail || "Error de conexión", "error");
+      const detail = err.response?.data?.detail;
+      const msg = Array.isArray(detail) ? detail.map((d) => d.msg).join(", ") : detail;
+      showToast("Error", msg || "Error de conexión", "error");
     }
   };
 

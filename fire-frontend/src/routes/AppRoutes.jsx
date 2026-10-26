@@ -22,16 +22,7 @@ const PrivateRoute = ({ children, roles }) => {
     const { showToast } = useToastGlobal();
     const toastShown = useRef(false);
 
-    const perfilIncompleto = user && (() => {
-        console.log("USER ROLE:", user.role, "PERFIL:", user.perfil_completo); // ← agrega esto
-        if (user.perfil_completo === true) return false;
-        if (["superadmin", "analista"].includes(user.role)) return false;
-        if (!user.dni || !user.telefono) return true;
-        if (["user", "adminlocal"].includes(user.role)) {
-            if (!user.vivienda?.location_id) return true;
-        }
-        return false;
-    })();
+    const perfilIncompleto = user && user.perfil_completo === false && user.role === "user" && !user.vivienda?.location_id;
 
     const bloqueado = perfilIncompleto && window.location.pathname !== "/configuracion-perfil";
 
