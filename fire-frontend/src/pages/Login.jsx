@@ -7,6 +7,7 @@ import logoFireSy from "../assets/images/fireSy_log3.png";
 import { useGoogleLogin } from "@react-oauth/google";
 import { useToastGlobal } from "../components/ui/ToastContext";
 
+
 export default function Login() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");

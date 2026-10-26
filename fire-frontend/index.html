@@ -6,7 +6,9 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FireSy</title>
-  <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap"
+    rel="stylesheet" />
   <style>
     *,
     *::before,
@@ -29,18 +31,24 @@
   <div id="root"></div>
   <script type="module" src="/src/main.jsx"></script>
 
-  <!-- Facebook SDK -->
   <script>
     window.fbAsyncInit = function () {
       FB.init({
-        appId: "TU_FACEBOOK_APP_ID",
+        appId: "TU_APP_ID",
         cookie: true,
-        xfbml: true,
-        version: "v19.0",
+        xfbml: false,
+        version: "v21.0"
       });
     };
+
+    (function (d, s, id) {
+      var js, fjs = d.getElementsByTagName(s)[0];
+      if (d.getElementById(id)) { return; }
+      js = d.createElement(s); js.id = id;
+      js.src = "https://connect.facebook.net/es_LA/sdk.js";
+      fjs.parentNode.insertBefore(js, fjs);
+    }(document, "script", "facebook-jssdk"));
   </script>
-  <script async defer src="https://connect.facebook.net/es_LA/sdk.js"></script>
 
   <!-- Apple SDK -->
   <script src="https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js"></script>

@@ -12,7 +12,9 @@ import httpx
 import jwt as pyjwt
 from bson import ObjectId
 from bson.errors import InvalidId
-
+import os
+FB_APP_ID = os.getenv("FB_APP_ID")
+FB_APP_SECRET = os.getenv("FB_APP_SECRET")
 
 router = APIRouter()
 
@@ -130,8 +132,28 @@ async def google_login(data: dict):
 async def facebook_login(data: dict):
     try:
         token = data.get("token")
+        if not token:
+            raise HTTPException(status_code=400, detail="Falta el token de Facebook")
+
+        if not FB_APP_ID or not FB_APP_SECRET:
+            print(" ERROR FACEBOOK LOGIN: faltan FB_APP_ID / FB_APP_SECRET en el entorno")
+            raise HTTPException(status_code=500, detail="Facebook no está configurado en el servidor")
 
         async with httpx.AsyncClient() as client:
+            # 1. Verificar que el token es válido y fue emitido para NUESTRA app
+            debug = await client.get(
+                "https://graph.facebook.com/debug_token",
+                params={
+                    "input_token": token,
+                    "access_token": f"{FB_APP_ID}|{FB_APP_SECRET}",
+                },
+            )
+            info = debug.json().get("data", {})
+            if not info.get("is_valid") or str(info.get("app_id")) != str(FB_APP_ID):
+                raise HTTPException(
+                    status_code=401, detail="Token de Facebook inválido")
+
+            # 2. Obtener los datos del usuario
             response = await client.get(
                 "https://graph.facebook.com/me",
                 params={
@@ -193,7 +215,7 @@ async def facebook_login(data: dict):
         print(f" ERROR FACEBOOK LOGIN: {e}")
         raise HTTPException(
             status_code=400, detail=f"Error con Facebook: {str(e)}")
-
+    
 
 @router.post("/apple")
 async def apple_login(data: dict):
@@ -423,7 +445,6 @@ async def delete_user(user_id: str, current_user: dict = Depends(get_current_use
  
     return {"msg": "Usuario eliminado", "id": user_id, "rol": rol, "eliminados": eliminados}
 
-
 @router.put("/profile/update/{user_id}")
 async def update_profile(
     user_id: str,
@@ -447,7 +468,6 @@ async def update_profile(
         if "role" in update_dict and not es_superadmin:
             raise HTTPException(status_code=403, detail="Solo el superadmin puede cambiar roles")
 
-        # Leemos al usuario que se está editando para saber si ya tiene ubicación.
         usuario_objetivo = await users_collection.find_one({"_id": oid})
         if not usuario_objetivo:
             raise HTTPException(status_code=404, detail="Usuario no encontrado")
@@ -456,21 +476,23 @@ async def update_profile(
             (usuario_objetivo.get("vivienda") or {}).get("location_id")
         )
 
-        # Un usuario normal NO puede cambiar su ubicación (location_id) ni su tipo
-        # de vivienda una vez asignados: podría "mudarse" a otro edificio y ver sus datos.
-        # Pero SÍ puede definirlos la primera vez (registro con Google/Facebook/Apple).
         if not es_superadmin and update_dict.get("vivienda") and ya_tiene_ubicacion:
             update_dict["vivienda"].pop("location_id", None)
             update_dict["vivienda"].pop("tipo", None)
 
-        # Actualizar la vivienda campo por campo, para que editar la dirección
-        # no borre location_id ni tipo.
+        # Marcar perfil completo automáticamente si ya hay DNI, teléfono y ubicación
+        vivienda_final = update_dict.get("vivienda") or {}
+        loc_final = vivienda_final.get("location_id") or (usuario_objetivo.get("vivienda") or {}).get("location_id")
+        dni_final = update_dict.get("dni") or usuario_objetivo.get("dni")
+        tel_final = update_dict.get("telefono") or usuario_objetivo.get("telefono")
+        if loc_final and dni_final and tel_final:
+            update_dict["perfil_completo"] = True
+
         if "vivienda" in update_dict:
             vivienda_nueva = update_dict.pop("vivienda")
             for campo, valor in vivienda_nueva.items():
                 update_dict[f"vivienda.{campo}"] = valor
 
-        # El email no puede repetirse con otro usuario
         if "email" in update_dict:
             repetido = await users_collection.find_one({
                 "email": update_dict["email"],
@@ -481,7 +503,6 @@ async def update_profile(
 
         await update_user_profile(user_id, update_dict)
 
-        # Devolvemos el usuario actualizado para que el frontend lo guarde tal cual
         actualizado = await users_collection.find_one({"_id": oid}, {"password": 0})
         actualizado["_id"] = str(actualizado["_id"])
 
@@ -491,6 +512,7 @@ async def update_profile(
     except Exception as e:
         print(f" ERROR UPDATE PROFILE: {e}")
         raise HTTPException(status_code=400, detail=str(e))
+    
 
 @router.get("/dashboard/stats", response_model=DashboardStats)
 async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):

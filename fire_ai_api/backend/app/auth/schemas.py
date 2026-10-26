@@ -5,9 +5,11 @@ from typing import List
 from pydantic import BaseModel, EmailStr, field_validator
 import re
 
+
 class UserLogin(BaseModel):
-    email: EmailStr 
+    email: EmailStr
     password: str
+
 
 class RoleEnum(str, Enum):
     SUPERADMIN = "superadmin"
@@ -15,9 +17,11 @@ class RoleEnum(str, Enum):
     ADMINLOCAL = "adminlocal"
     USER = "user"
 
+
 class LocationTypeEnum(str, Enum):
     CASA = "casa"
     COMPLEJO = "complejo"
+
 
 class LocationData(BaseModel):
     location_id: Optional[str] = None
@@ -26,8 +30,9 @@ class LocationData(BaseModel):
     direccion: Optional[str] = None
     numero_residencia: Optional[str] = None
     referencia: Optional[str] = None
-    lat: Optional[float] = None   
-    lng: Optional[float] = None   
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+
 
 class UserRegister(BaseModel):
     email: EmailStr
@@ -37,7 +42,8 @@ class UserRegister(BaseModel):
     dni: str
     telefono: str
     role: Optional[RoleEnum] = RoleEnum.USER
-    vivienda: LocationData 
+    vivienda: LocationData
+
 
 class UserUpdate(BaseModel):
     nombre: Optional[str] = None
@@ -57,10 +63,13 @@ class UserUpdate(BaseModel):
             raise ValueError("El DNI debe tener exactamente 8 dígitos")
         return v
 
-    @field_validator("telefono")
+    @field_validator("telefono", mode="before")
     @classmethod
     def validar_telefono(cls, v):
-        if v and not re.match(r"^\d{9,15}$", v):
+        if v is None or v == "":
+            return v
+        v = re.sub(r"[\s\-+()]", "", str(v))
+        if not re.match(r"^\d{9,15}$", v):
             raise ValueError("El teléfono debe tener entre 9 y 15 dígitos")
         return v
 
@@ -71,6 +80,7 @@ class UserUpdate(BaseModel):
             raise ValueError("Solo se permiten letras")
         return v
 
+
 class Sensores(BaseModel):
     humo: float            # MQ-2 ---> muestra partículas de humo
     gas: float            # MQ-2 —----> gases combustibles como GLP o metano
@@ -78,7 +88,9 @@ class Sensores(BaseModel):
     aire: float = 0       # MQ-135 —--> calidad del aire C02
     humedad: float = 0    # DHT11/DHT22 —----> humedad relativa %
     co: float = 0         # MQ-7 — monóxido de carbono añadido nuevo
-    nivel_esp32: str = "NORMAL"  ### esp32 envía un nivel predefinido basado en sus propios umbrales
+    # esp32 envía un nivel predefinido basado en sus propios umbrales
+    nivel_esp32: str = "NORMAL"
+
 
 class HistorialItem(BaseModel):
     fecha: str
@@ -86,26 +98,30 @@ class HistorialItem(BaseModel):
     gas: float
     temperatura: float
 
+
 class DashboardStats(BaseModel):
     sensores: Sensores
     historial: List[HistorialItem]
     probabilidad_ia: float
-    estado_sistema: str 
-    telefono_notificacion: Optional[str] = None 
+    estado_sistema: str
+    telefono_notificacion: Optional[str] = None
+
 
 class CameraTypeEnum(str, Enum):
-    RGB     = "rgb"
+    RGB = "rgb"
     THERMAL = "thermal"
+
 
 class CameraCreate(BaseModel):
     nombre:      str
     tipo:        CameraTypeEnum
     location_id: str
     ubicacion:   str
-    url_stream:  Optional[str] = None   
+    url_stream:  Optional[str] = None
     activa:      Optional[bool] = True
     user_id:     Optional[str] = None
     filtro_termico: bool = False
+
 
 class CameraUpdate(BaseModel):
     nombre: Optional[str] = None
@@ -115,18 +131,21 @@ class CameraUpdate(BaseModel):
     filtro_termico: Optional[bool] = None
     password: Optional[str] = None
 
+
 class TipoDispositivo(str, Enum):
-    ESP32     = "esp32"
+    ESP32 = "esp32"
     RASPBERRY = "raspberry"
-    ARDUINO   = "arduino"
+    ARDUINO = "arduino"
+
 
 class SensorTipo(str, Enum):
-    MQ2     = "MQ-2"
-    MQ7     = "MQ-7"
-    MQ135   = "MQ-135"
+    MQ2 = "MQ-2"
+    MQ7 = "MQ-7"
+    MQ135 = "MQ-135"
     DS18B20 = "DS18B20"
-    DHT22   = "DHT22"
-    DHT11   = "DHT11"
+    DHT22 = "DHT22"
+    DHT11 = "DHT11"
+
 
 class DispositivoIoT(BaseModel):   # ← va después de los dos Enums
     nombre:           str
@@ -137,7 +156,8 @@ class DispositivoIoT(BaseModel):   # ← va después de los dos Enums
     lng:              Optional[float] = None
     mac_address:      Optional[str] = None
     sensores:         Optional[List[SensorTipo]] = []
-    
+
+
 class DashboardStats(BaseModel):
     sensores:              Sensores
     historial:             List[HistorialItem]

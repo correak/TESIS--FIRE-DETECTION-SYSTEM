@@ -1,0 +1,129 @@
+.politica {
+  min-height: 100vh;
+  background: #f5f7fa;
+  color: #263238;
+  font-family: "Poppins", system-ui, sans-serif;
+  overflow-x: hidden;
+}
+
+.politica__hero {
+  width: 100%;
+  overflow: hidden;
+}
+
+.politica__hero-img {
+  display: block;
+  width: 100%;
+  height: 280px;
+  object-fit: cover;
+  object-position: center;
+}
+
+.politica__contenido {
+  width: min(820px, calc(100% - 40px));
+  margin: -35px auto 70px;
+  position: relative;
+  background: #fff;
+  border-radius: 6px;
+  padding: 50px 60px 60px;
+  box-shadow: 0 8px 35px rgba(0, 0, 0, 0.08);
+}
+
+.politica__header {
+  text-align: center;
+  margin-bottom: 45px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid #e5e9ef;
+}
+
+.politica__etiqueta {
+  display: block;
+  margin-bottom: 10px;
+  color: #168dcc;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.politica .politica__header h1 {
+  margin: 0;
+  color: #082c4c;
+  font-size: clamp(1.4rem, 3vw, 1.9rem);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.politica .politica__header p {
+  margin: 10px 0 0;
+  color: #687786;
+  font-size: 0.9rem;
+}
+
+.politica__seccion {
+  margin-bottom: 40px;
+}
+
+.politica .politica__seccion h2 {
+  margin: 0 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #e5e9ef;
+  color: #082c4c;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.politica .politica__seccion p {
+  margin: 0 0 14px;
+  color: #424e59;
+  font-size: 0.92rem;
+  line-height: 1.75;
+  text-align: left;
+}
+
+.politica__subseccion {
+  margin-bottom: 24px;
+}
+
+.politica .politica__subseccion h3 {
+  margin: 0 0 8px;
+  color: #123c5b;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.politica__seccion a {
+  color: #168dcc;
+  text-decoration: underline;
+}
+
+.politica__footer {
+  margin-top: 50px;
+  padding-top: 24px;
+  border-top: 1px solid #e1e6eb;
+  text-align: center;
+}
+
+.politica .politica__footer p {
+  margin: 0 0 6px;
+  color: #082c4c;
+  font-weight: 700;
+}
+
+.politica__footer span,
+.politica__footer a {
+  color: #788693;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 768px) {
+  .politica__hero-img { height: 190px; }
+
+  .politica__contenido {
+    width: calc(100% - 24px);
+    margin-top: -20px;
+    padding: 32px 22px 40px;
+  }
+
+  .politica .politica__seccion p { font-size: 0.95rem; }
+}

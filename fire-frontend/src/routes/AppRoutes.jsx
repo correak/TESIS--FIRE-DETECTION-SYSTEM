@@ -14,6 +14,8 @@ import Sensor from "../pages/Sensor";
 import RiskAnalysis from "../pages/RiskAnalysis";
 import { useToastGlobal } from "../components/ui/ToastContext";
 import { useState, useEffect, useRef } from "react";
+import PoliticaPrivacidad from "../pages/PoliticaPrivacidad";
+import EliminarDatos from "../pages/EliminarDatos";
 
 const PrivateRoute = ({ children, roles }) => {
     const token = getToken();
@@ -51,6 +53,8 @@ export default function AppRoutes() {
 
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
+                <Route path="/politica-privacidad" element={<PoliticaPrivacidad />} />
+                <Route path="/eliminar-datos" element={<EliminarDatos />} />
 
                 <Route
                     path="/dashboard"
@@ -84,7 +88,7 @@ export default function AppRoutes() {
                         </PrivateRoute>
                     }
                 />
-                 <Route
+                <Route
                     path="/analisis-riesgo"
                     element={
                         <PrivateRoute roles={["superadmin", "adminlocal"]}>
@@ -133,7 +137,7 @@ export default function AppRoutes() {
                     element={
                         <PrivateRoute roles={["superadmin", "adminlocal", "user", "analista"]}>
                             <Layout>
-                                <Soport/>
+                                <Soport />
                             </Layout>
                         </PrivateRoute>
                     }
