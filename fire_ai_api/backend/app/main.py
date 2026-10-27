@@ -25,14 +25,19 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
-    allow_origin_regex=r"https://firesy-detection-system.*\.vercel\.app",
+    allow_origins=[
+        "https://firesy-detection-system.vercel.app",
+        "http://localhost:5173",
+    ],
+    allow_origin_regex=r"https://firesy-detection-system(?:-[a-z0-9-]+)?\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 app.include_router(auth_router, prefix="/auth")
 app.include_router(monitoreo_router)

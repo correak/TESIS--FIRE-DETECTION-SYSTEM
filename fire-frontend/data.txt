@@ -276,6 +276,7 @@ python app/sensor/simulator_sensor.py
 //// correr validacion del Sistema
 python validation_system.py
 
+ cloudflared tunnel --url http://localhost:8000
 
 Sistema propuesto:
 ┌─────────────────────────────────────────┐

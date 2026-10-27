@@ -1181,6 +1181,21 @@ function alertasPorDia(detecciones) {
     return dias;
 }
 
+function alertasPorHora(detecciones) {
+    const horas = Array.from({ length: 24 }, (_, h) => ({
+        hora: `${String(h).padStart(2, "0")}h`,
+        alertas: 0,
+    }));
+    const hoy = new Date().toDateString();
+
+    (detecciones || []).forEach(d => {
+        const f = fechaDeteccion(d);
+        if (!f || f.toDateString() !== hoy) return;
+        horas[f.getHours()].alertas++;
+    });
+    return horas;
+}
+
 /* =========================================================
    DASHBOARD
    ========================================================= */
@@ -1243,7 +1258,10 @@ export default function Dashboard() {
                 const values = await Promise.all(Object.values(tasks));
                 const results = Object.fromEntries(keys.map((k, i) => [k, values[i]]));
                 console.log("porHora:", results.porHora, "| graficas:", results.graficas);
-
+                console.log("detecciones:", results.detecciones?.length, results.detecciones?.[0]);
+                const fechas = (results.detecciones || []).map(fechaDeteccion).filter(Boolean);
+                console.log("última detección:", new Date(Math.max(...fechas)).toString(), "| total:", fechas.length);
+                
                 setStats(results.stats);
                 if (role === "superadmin" || role === "adminlocal") {
                     setResidencias(results.residencias || []);
@@ -1308,6 +1326,7 @@ export default function Dashboard() {
 
     const semanaBackend = Array.isArray(graficas?.alertas_semanales) ? graficas.alertas_semanales : [];
     const datosSemana = alertasPorDia(deteccionesRecientes);
+    const datosHoy = alertasPorHora(deteccionesRecientes);
 
     return (
         <div className="db-page">
@@ -1363,7 +1382,7 @@ export default function Dashboard() {
                             >
                                 <div style={{ width: "100%", height: 180 }}>
                                     <ResponsiveContainer width="100%" height="100%">
-                                        <AreaChart data={Array.isArray(porHora) ? porHora : []} margin={{ top: 8, right: 10, left: -20, bottom: 0 }}>
+                                        <AreaChart data={datosHoy} margin={{ top: 8, right: 10, left: -20, bottom: 0 }}>
                                             <defs>
                                                 <linearGradient id="gAlertasHoy" x1="0" y1="0" x2="0" y2="1">
                                                     <stop offset="0%" stopColor="#818cf8" stopOpacity={0.35} />

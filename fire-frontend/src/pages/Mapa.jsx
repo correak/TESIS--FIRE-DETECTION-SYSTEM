@@ -346,10 +346,25 @@ export default function Mapa() {
         return ubicaciones
             .map(u => {
                 const stats = statsHistoricoPorZona[u.location_id];
-                if (!stats) return null;
-                const freqNorm = stats.count / maxFrecuencia;
-                const sevNorm = Math.min((stats.sumScore / stats.count) / 100, 1);
-                const weight = freqNorm * 0.5 + sevNorm * 0.5;
+                const tieneCamaraActiva = u.camaras?.some(c => c.activa);
+
+                // Sin incidentes y sin cámara activa: no hay nada que pintar
+                if (!stats && !tieneCamaraActiva) return null;
+
+                // Base verde (estado normal)
+                let weight = 0.2;
+
+                // Histórico: frecuencia × severidad
+                if (stats) {
+                    const freqNorm = stats.count / maxFrecuencia;
+                    const sevNorm = Math.min((stats.sumScore / stats.count) / 100, 1);
+                    weight = Math.max(weight, freqNorm * 0.5 + sevNorm * 0.5);
+                }
+
+                // Estado actual: nunca se pinta más verde de lo que indica el nivel
+                const piso = { MEDIUM: 0.45, HIGH: 0.7, CRITICAL: 0.9 }[u.nivel] ?? 0;
+                weight = Math.max(weight, piso);
+
                 return { lat: u.lat, lng: u.lng, weight };
             })
             .filter(Boolean);
@@ -566,7 +581,7 @@ export default function Mapa() {
                                 <p className="mp-heat-desc">Frecuencia × severidad de incidentes históricos</p>
                                 {puntosCalor.length === 0 && (
                                     <p className="mp-heat-empty">
-                                        Aún no hay incidentes registrados para mostrar patrones.
+                                        No hay residencias con cámaras activas ni incidentes para mostrar.
                                     </p>
                                 )}
                             </>

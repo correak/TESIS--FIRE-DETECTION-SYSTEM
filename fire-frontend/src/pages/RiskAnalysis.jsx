@@ -16,6 +16,19 @@ const NIVEL_COLOR = { CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#fbbf24", L
 const NIVEL_BG = { CRITICAL: "rgba(239,68,68,0.15)", HIGH: "rgba(249,115,22,0.15)", MEDIUM: "rgba(251,191,36,0.15)", LOW: "rgba(12, 29, 17, 0.59)", NORMAL: "rgba(34,197,94,0.15)" };
 const NIVEL_LABEL = { CRITICAL: "Crítico", HIGH: "Alto", MEDIUM: "Medio", LOW: "Normal", NORMAL: "Normal" };
 
+const API = import.meta.env.VITE_API_URL;
+
+/* ── Petición con control de errores: si el servidor responde con error, se lanza una excepción
+      (antes la lista quedaba vacía sin avisar). Acepta un AbortSignal para cancelar al desmontar. ── */
+const getJSON = async (path, token, signal) => {
+  const res = await fetch(`${API}${path}`, {
+    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
+    signal,
+  });
+  if (!res.ok) throw new Error(`${path} respondió ${res.status}`);
+  return res.json();
+};
+
 /* ── Función para corregir la hora UTC del servidor a la hora de Perú (GMT-5) ── */
 function formatearHoraPeru(timestamp) {
   if (!timestamp) return "—";
@@ -74,7 +87,7 @@ function BannerKPI({ icon: Icon, valor, label, color }) {
   );
 }
 
-function BuildingMatrix({ departamentos, seleccionado, onSelect, onSelectGlobal }) {
+function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSelectGlobal }) {
   const [page, setPage] = useState(1);
   const pageSize = 5;
   const totalPages = Math.ceil(departamentos.length / pageSize) || 1;
@@ -91,7 +104,9 @@ function BuildingMatrix({ departamentos, seleccionado, onSelect, onSelectGlobal 
     <div className="ra-matrix-container">
       <div className="ra-matrix-header">
         <span>Complejo</span>
-        <small>{departamentos.length} unidades</small>
+        <small>
+          {cargando && departamentos.length === 0 ? "Cargando..." : `${departamentos.length} unidades`}
+        </small>
       </div>
 
       <div
@@ -680,14 +695,13 @@ function HUDScannerGlobalPlaceholder() {
 export function RiskSuperAdmin({ token }) {
   const [liveData, setLiveData] = useState([]);
   const [historial, setHistorial] = useState([]);
-  const [, setStats] = useState(null);
   const [selLoc, setSelLoc] = useState(null);
   const [tab, setTab] = useState("scanner");
   const [filtros, setFiltros] = useState({ nivel: "", fecha: "" });
+  const [cargandoLive, setCargandoLive] = useState(true);
 
   const [histPage, setHistPage] = useState(1);
   const histPageSize = 10;
-
   const selectedIdRef = useRef(null);
 
   const construirGlobal = (liveArray) => {
@@ -712,41 +726,69 @@ export function RiskSuperAdmin({ token }) {
     setSelLoc(construirGlobal(liveData));
   };
 
+  // 1) Unidades en vivo: se muestran apenas llegan (sin esperar el historial),
+  //    cada 4 s y sin lanzar otra petición si la anterior sigue en curso.
   useEffect(() => {
-    const fetchAll = async () => {
+    let cancelado = false;
+    let enCurso = false;
+    const ctrl = new AbortController();
+
+    const cargarLive = async () => {
+      if (enCurso) return;
+      enCurso = true;
       try {
-        const headers = { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" };
-        const [liveRes, statsRes, histRes] = await Promise.all([
-          fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, { headers }),
-          fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial/analisis/stats`, { headers }),
-          fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial/analisis?limit=100`, { headers }),
-        ]);
-        const live = await liveRes.json();
-        const st = await statsRes.json();
-        const hist = await histRes.json();
+        const live = await getJSON("/monitoreo/monitor/live", token, ctrl.signal);
+        if (cancelado) return;
         const liveArray = Array.isArray(live) ? live : [];
 
         setLiveData(liveArray);
         registrarMuestras(liveArray);
-        setStats(st);
-        setHistorial(hist.data || []);
 
         if (selectedIdRef.current === "GLOBAL") {
           setSelLoc(construirGlobal(liveArray));
         } else if (selectedIdRef.current) {
           const actualizado = liveArray.find(d => d.location_id === selectedIdRef.current);
-          if (actualizado) {
-            setSelLoc(actualizado);
-          }
+          if (actualizado) setSelLoc(actualizado);
         } else if (liveArray.length > 0) {
           selectedIdRef.current = liveArray[0].location_id;
           setSelLoc(liveArray[0]);
         }
-      } catch (e) { console.error("Error al cargar datos:", e); }
+      } catch (e) {
+        if (e.name !== "AbortError") console.error("Error cargando unidades:", e);
+      } finally {
+        enCurso = false;
+        if (!cancelado) setCargandoLive(false);
+      }
     };
-    fetchAll();
-    const iv = setInterval(fetchAll, 4000);
-    return () => clearInterval(iv);
+
+    cargarLive();
+    const iv = setInterval(cargarLive, 4000);
+    return () => { cancelado = true; ctrl.abort(); clearInterval(iv); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  // 2) Historial: independiente y menos frecuente (15 s)
+  useEffect(() => {
+    let cancelado = false;
+    let enCurso = false;
+    const ctrl = new AbortController();
+
+    const cargarHistorial = async () => {
+      if (enCurso) return;
+      enCurso = true;
+      try {
+        const hist = await getJSON("/monitoreo/historial/analisis?limit=100", token, ctrl.signal);
+        if (!cancelado) setHistorial(hist.data || []);
+      } catch (e) {
+        if (e.name !== "AbortError") console.error("Error cargando historial:", e);
+      } finally {
+        enCurso = false;
+      }
+    };
+
+    cargarHistorial();
+    const iv = setInterval(cargarHistorial, 15000);
+    return () => { cancelado = true; ctrl.abort(); clearInterval(iv); };
   }, [token]);
 
   const esGlobal = selLoc?.isGlobal;
@@ -815,6 +857,7 @@ export function RiskSuperAdmin({ token }) {
           <div className="ra-wow-col-left">
             <BuildingMatrix
               departamentos={liveData}
+              cargando={cargandoLive}
               seleccionado={selLoc}
               onSelect={seleccionarUnidad}
               onSelectGlobal={seleccionarGlobal}
@@ -974,13 +1017,13 @@ export function RiskAdminLocal({ token }) {
 
         // Filtro robusto: si locationId existe, intenta filtrar. Si el resultado es vacío, muestra todo para evitar que la tabla quede en blanco.
         const cleanLocId = locationId.trim().toLowerCase();
-        
-        const filteredLive = cleanLocId 
-          ? liveArray.filter(d => d.location_id?.toLowerCase().includes(cleanLocId)) 
+
+        const filteredLive = cleanLocId
+          ? liveArray.filter(d => d.location_id?.toLowerCase().includes(cleanLocId))
           : liveArray;
-          
-        const filteredHist = cleanLocId 
-          ? histArray.filter(h => h.location_id?.toLowerCase().includes(cleanLocId)) 
+
+        const filteredHist = cleanLocId
+          ? histArray.filter(h => h.location_id?.toLowerCase().includes(cleanLocId))
           : histArray;
 
         setLiveData(filteredLive.length > 0 ? filteredLive : liveArray);
