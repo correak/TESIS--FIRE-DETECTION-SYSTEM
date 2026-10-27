@@ -10,13 +10,18 @@ from app.device_iot.device_iot_routes import router as device_iot_routes
 from app.soporte.soporte_routes import router as soporte_router
 from app.alert.routes import router as alertas_router
 from app.camara_proxy import router as camara_proxy_router
+from app.database.mongo import db, MONGO_URI
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    try:
+        print("cameras:", await db.cameras.count_documents({}),
+              "| users:", await db.users.count_documents({}))
+    except Exception as e:
+        print("No se pudo consultar Mongo:", e)
     tarea = asyncio.create_task(vigilar_camaras())
     yield
     tarea.cancel()
-
 
 app = FastAPI(lifespan=lifespan)
 
