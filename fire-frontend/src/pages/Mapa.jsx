@@ -12,6 +12,7 @@ import { MdVideocam, MdOutlineWifiTethering, MdOutlineWifiOff, MdSensors, MdLigh
 import { IoSpeedometerOutline } from "react-icons/io5";
 import { BiLock, BiNavigation, BiX } from "react-icons/bi";
 import CameraImage from "../components/common/CameraImage";
+import { urlSnapshotProxy } from "../utils/camUrl";
 import "../styles/mapa.css";
 import mapaIcon from "../assets/images/map_icon.png";
 import flameMarker from "../assets/images/flint_ver4.png";
@@ -667,7 +668,7 @@ export default function Mapa() {
                                     <div className="mp-panel-preview">
                                         {camPreview && (
                                             <CameraImage
-                                                src={`${camPreview.url_stream.replace("/video", "")}/shot.jpg`}
+                                                src={camPreview.snapshot_url || urlSnapshotProxy(camPreview.url_stream)}
                                                 style={{
                                                     position: "absolute", inset: 0, width: "100%", height: "100%",
                                                     objectFit: "cover", filter: "blur(6px) brightness(0.35)",

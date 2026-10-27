@@ -25,7 +25,6 @@ const esIpValida = (valor) => {
     }
 };
 
-
 export default function AddCameraModal({ onClose, onAdd }) {
     const [mode, setMode] = useState(null);
     const [form, setForm] = useState({ name: "", ip: "", type: "RGB", ubicacion: "", password: "" });
@@ -35,14 +34,14 @@ export default function AddCameraModal({ onClose, onAdd }) {
     const [localStream, setLocalStream] = useState(null);
     const previewRef = useRef(null);
     const [filtroTermico, setFiltroTermico] = useState(false);
-    const [cambiarPassword, setCambiarPassword] = useState(false); // Estado para activar/desactivar la contraseña
+    const [cambiarPassword, setCambiarPassword] = useState(false);
     const [showSuccess, setShowSuccess] = useState(false);
+    const [previewError, setPreviewError] = useState(false);
 
     // Estados para hover de botones
     const [hoverCancel, setHoverCancel] = useState(false);
     const [hoverConnect, setHoverConnect] = useState(false);
     const [hoverAdd, setHoverAdd] = useState(false);
-    const [previewError, setPreviewError] = useState(false);
 
     // Validaciones de IP
     const ipValida = esIpValida(form.ip);
@@ -72,6 +71,20 @@ export default function AddCameraModal({ onClose, onAdd }) {
     const handleTogglePassword = (checked) => {
         setCambiarPassword(checked);
         if (!checked) setForm(f => ({ ...f, password: "" }));
+    };
+
+    const handleConectar = () => {
+        if (!ipValida) return;
+        setPreviewError(false);
+        setConnecting(true);
+        setTimeout(() => { setConnecting(false); setConnected(true); }, 2000);
+    };
+
+    const handleVolver = () => {
+        setMode(null);
+        setConnected(false);
+        setConnecting(false);
+        setPreviewError(false);
     };
 
     const handleAdd = () => {
@@ -118,11 +131,12 @@ export default function AddCameraModal({ onClose, onAdd }) {
             </style>
 
             <div
-                onClick={() => {
-                    if (!ipValida) return;
-                    setPreviewError(false);
-                    setConnecting(true);
-                    setTimeout(() => { setConnecting(false); setConnected(true); }, 2000);
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                    position: "fixed", inset: 0, zIndex: 99999,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    background: "rgba(0, 0, 0, 0.77)", backdropFilter: "blur(4px)",
+                    fontFamily: "Inter, sans-serif",
                 }}
             >
                 <div
@@ -247,7 +261,7 @@ export default function AddCameraModal({ onClose, onAdd }) {
                                         )}
                                     </div>
 
-                                    {/* Contraseña protegida con checkbox (igual que en editar) */}
+                                    {/* Contraseña protegida con checkbox */}
                                     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                                         <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#94a3b8", cursor: "pointer" }}>
                                             <input
@@ -293,6 +307,7 @@ export default function AddCameraModal({ onClose, onAdd }) {
                                     )}
                                 </div>
 
+                                {/* Vista previa */}
                                 <div style={{ background: "#020617", border: "1px solid #1e293b", borderRadius: 12, height: "100%", minHeight: 260, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
                                     {connecting && (
                                         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, color: "#94a3b8" }}>
@@ -350,7 +365,7 @@ export default function AddCameraModal({ onClose, onAdd }) {
                                         <label style={{ display: "block", fontSize: 13, fontWeight: 500, color: "#94a3b8", marginBottom: 6 }}>Selecciona cámara</label>
                                         <div style={{ display: "flex", gap: 8 }}>
                                             <button
-                                                onClick={() => { setMode(null); setConnected(false); setConnecting(false); setPreviewError(false); }}
+                                                onClick={() => { setFacingMode("user"); startLocalPreview("user"); }}
                                                 style={{
                                                     flex: 1, padding: "10px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
                                                     background: facingMode === "user" ? "#9436f1" : "#020617",
@@ -388,11 +403,11 @@ export default function AddCameraModal({ onClose, onAdd }) {
                             </div>
                         )}
 
-                        {/* Pie del modal con acciones estilizadas */}
+                        {/* Pie del modal con acciones */}
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 28, paddingTop: 16, borderTop: "1px solid #1e293b" }}>
                             {mode ? (
                                 <button
-                                    onClick={() => { setMode(null); setConnected(false); setConnecting(false); }}
+                                    onClick={handleVolver}
                                     style={{
                                         background: "transparent", color: "#94a3b8", border: "1px solid #1e293b", padding: "10px 18px",
                                         borderRadius: 99, fontSize: 14, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: 6
@@ -419,11 +434,7 @@ export default function AddCameraModal({ onClose, onAdd }) {
 
                                 {mode === "ip" && !connected && (
                                     <button
-                                        onClick={() => {
-                                            if (!ipValida) return;
-                                            setConnecting(true);
-                                            setTimeout(() => { setConnecting(false); setConnected(true); }, 2000);
-                                        }}
+                                        onClick={handleConectar}
                                         disabled={connecting || !ipValida}
                                         onMouseEnter={() => setHoverConnect(true)}
                                         onMouseLeave={() => setHoverConnect(false)}

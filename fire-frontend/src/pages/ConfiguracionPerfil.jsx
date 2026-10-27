@@ -57,6 +57,24 @@ function Campo({ label, children }) {
     );
 }
 
+// Normaliza para comparar sin que "12.5" vs 12.5 cuente como cambio
+const normalizar = (d) => ({
+    nombre: d.nombre ?? "",
+    apellido: d.apellido ?? "",
+    dni: String(d.dni ?? ""),
+    telefono: String(d.telefono ?? ""),
+    vivienda: {
+        location_id: d.vivienda?.location_id ?? "",
+        tipo: d.vivienda?.tipo ?? "casa",
+        nombre_lugar: d.vivienda?.nombre_lugar ?? "",
+        direccion: d.vivienda?.direccion ?? "",
+        numero_residencia: d.vivienda?.numero_residencia ?? "",
+        referencia: d.vivienda?.referencia ?? "",
+        lat: String(d.vivienda?.lat ?? ""),
+        lng: String(d.vivienda?.lng ?? ""),
+    },
+});
+
 export default function ConfiguracionPerfil() {
     const navigate = useNavigate();
     const [loading, setLoading] = useState(true);
@@ -75,6 +93,10 @@ export default function ConfiguracionPerfil() {
     const [deleting, setDeleting] = useState(false);
     const [cuentaEliminada, setCuentaEliminada] = useState(false);
 
+    // Detección de cambios y geolocalización
+    const [datosIniciales, setDatosIniciales] = useState(null); // copia de lo que hay guardado
+    const [ubicando, setUbicando] = useState(false);
+
     const [userData, setUserData] = useState({
         nombre: "", apellido: "", email: "", password: "",
         dni: "", telefono: "", rol: "",
@@ -91,7 +113,8 @@ export default function ConfiguracionPerfil() {
             navigate("/login");
             return;
         }
-        setUserData({
+
+        const inicial = {
             nombre: currentUser.nombre || "",
             apellido: currentUser.apellido || "",
             email: currentUser.email || "",
@@ -109,7 +132,9 @@ export default function ConfiguracionPerfil() {
                 lat: currentUser.vivienda?.lat ?? "",
                 lng: currentUser.vivienda?.lng ?? ""
             }
-        });
+        };
+        setUserData(inicial);
+        setDatosIniciales(normalizar(inicial));
 
         // si perfil incompleto, activa edición automáticamente
         if (!currentUser.perfil_completo) setIsEditing(true);
@@ -153,21 +178,71 @@ export default function ConfiguracionPerfil() {
             showToast("No disponible", "Tu navegador no soporta geolocalización", "warning");
             return;
         }
+        setUbicando(true);
         navigator.geolocation.getCurrentPosition(
-            (pos) => setUserData(prev => ({
-                ...prev,
-                vivienda: {
-                    ...prev.vivienda,
-                    lat: pos.coords.latitude.toFixed(6),
-                    lng: pos.coords.longitude.toFixed(6),
-                }
-            })),
-            () => showToast("No se pudo obtener la ubicación", "Revisa los permisos del navegador", "warning"),
+            (pos) => {
+                const lat = pos.coords.latitude.toFixed(6);
+                const lng = pos.coords.longitude.toFixed(6);
+                setUserData(prev => ({
+                    ...prev,
+                    vivienda: { ...prev.vivienda, lat, lng }
+                }));
+                setUbicando(false);
+                showToast("Ubicación obtenida", `Lat: ${lat} · Lng: ${lng}`, "success");
+            },
+            () => {
+                setUbicando(false);
+                showToast("No se pudo obtener la ubicación", "Revisa los permisos del navegador", "warning");
+            },
             { enableHighAccuracy: true, timeout: 10000 }
         );
     };
+
+    const cancelarEdicion = () => {
+        if (datosIniciales) {
+            setUserData(prev => ({
+                ...prev,
+                nombre: datosIniciales.nombre,
+                apellido: datosIniciales.apellido,
+                dni: datosIniciales.dni,
+                telefono: datosIniciales.telefono,
+                vivienda: { ...datosIniciales.vivienda },
+                password: "",
+            }));
+        }
+        setShowPassword(false);
+        setIsEditing(false);
+    };
+
+    // Valores derivados (se calculan en cada render, antes de handleUpdate se usan solo al hacer clic)
+    const hayCambios = (() => {
+        if (!datosIniciales) return false;
+        if (userData.password && userData.password.trim() !== "") return true;
+        return JSON.stringify(normalizar(userData)) !== JSON.stringify(datosIniciales);
+    })();
+
+    const gpsCambio =
+        !!datosIniciales &&
+        (String(userData.vivienda.lat) !== datosIniciales.vivienda.lat ||
+            String(userData.vivienda.lng) !== datosIniciales.vivienda.lng);
+
+    const perfilIncompleto = (() => {
+        if (getUser()?.perfil_completo === true) return false;
+        if (["superadmin", "analista"].includes(userData.rol)) return false;
+        if (!userData.dni || !userData.telefono) return true;
+        if (["user", "adminlocal"].includes(userData.rol)) {
+            if (!userData.vivienda?.location_id) return true;
+        }
+        return false;
+    })();
+
     const handleUpdate = async () => {
         const currentUser = getUser();
+
+        if (!perfilIncompleto && !hayCambios) {
+            showToast("Sin cambios", "No hay nada que guardar", "info");
+            return;
+        }
 
         if (!userData.dni || !/^\d{8}$/.test(userData.dni)) {
             showToast("DNI inválido", "El DNI debe tener exactamente 8 dígitos", "warning");
@@ -215,7 +290,11 @@ export default function ConfiguracionPerfil() {
             setUser(storageUser);
             setNombre(userData.nombre);
             setIsEditing(false);
+            setShowPassword(false);
             setUserData(prev => ({ ...prev, password: "" }));
+
+            // Nueva copia base: el botón "Guardar cambios" vuelve a quedar deshabilitado
+            setDatosIniciales(normalizar({ ...userData, vivienda: viviendaFinal }));
 
             setPerfilGuardado(true);
         } catch (error) {
@@ -257,15 +336,7 @@ export default function ConfiguracionPerfil() {
     const canEditDireccion = isEditing && isResidente && userData.vivienda.tipo === "casa";
     const canEditGps = isEditing && isResidente;
 
-    const perfilIncompleto = (() => {
-        if (getUser()?.perfil_completo === true) return false;
-        if (["superadmin", "analista"].includes(userData.rol)) return false;
-        if (!userData.dni || !userData.telefono) return true;
-        if (["user", "adminlocal"].includes(userData.rol)) {
-            if (!userData.vivienda?.location_id) return true;
-        }
-        return false;
-    })();
+    const hayCoords = userData.vivienda.lat !== "" && userData.vivienda.lng !== "";
 
     return (
         <div className={`pf-page ${userData.rol === "adminlocal" ? "pf-local" : ""}`}>
@@ -343,11 +414,18 @@ export default function ConfiguracionPerfil() {
                                 type="button"
                                 className="pf-btn pf-btn--primary"
                                 onClick={handleUsarMiUbicacion}
-                                disabled={!canEditGps}
+                                disabled={!canEditGps || ubicando}
                                 style={{ width: "100%" }}
                             >
-                                Actualizar mi ubicación actual
+                                {ubicando ? "Obteniendo ubicación..." : "Actualizar mi ubicación actual"}
                             </button>
+
+                            {hayCoords && (
+                                <p className="pf-coords">
+                                    📍 Lat: <strong>{userData.vivienda.lat}</strong> · Lng: <strong>{userData.vivienda.lng}</strong>
+                                    {gpsCambio && <span className="pf-coords-new"> (sin guardar)</span>}
+                                </p>
+                            )}
                         </Campo>
                     </Panel>
                 )}
@@ -391,10 +469,16 @@ export default function ConfiguracionPerfil() {
                             </button>
                         ) : (
                             <>
-                                <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setIsEditing(false)}>
+                                <button type="button" className="pf-btn pf-btn--ghost" onClick={cancelarEdicion}>
                                     <FaTimes /> Cancelar
                                 </button>
-                                <button type="button" className="pf-btn pf-btn--primary" onClick={handleUpdate}>
+                                <button
+                                    type="button"
+                                    className="pf-btn pf-btn--primary"
+                                    onClick={handleUpdate}
+                                    disabled={!hayCambios}
+                                    title={!hayCambios ? "No hay cambios para guardar" : ""}
+                                >
                                     <FaSave /> Guardar cambios
                                 </button>
                             </>

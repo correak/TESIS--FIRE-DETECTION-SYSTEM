@@ -412,51 +412,52 @@ async def get_dispositivos_report(current_user: dict = Depends(get_current_user)
 
 @router.delete("/profile/delete/{user_id}")
 async def delete_user(user_id: str, current_user: dict = Depends(get_current_user)):
-    # Solo el superadmin puede eliminar usuarios
-    if current_user["role"] != "superadmin":
-        raise HTTPException(status_code=403, detail="Solo el superadmin puede eliminar usuarios")
- 
-    try:
-        oid = ObjectId(user_id)
-    except (InvalidId, TypeError):
-        raise HTTPException(status_code=400, detail="ID de usuario inválido")
- 
-    # No permitir que el superadmin se elimine a sí mismo
-    if str(current_user.get("_id")) == user_id:
+    es_superadmin = current_user["role"] == "superadmin"
+    es_propio = str(current_user.get("_id")) == user_id
+
+    # Superadmin puede borrar a cualquiera; los demás solo su propia cuenta
+    if not (es_superadmin or es_propio):
+        raise HTTPException(status_code=403, detail="Sin permiso para eliminar este usuario")
+
+    # El superadmin no puede eliminarse a sí mismo
+    if es_superadmin and es_propio:
         raise HTTPException(status_code=400, detail="No puedes eliminar tu propia cuenta")
- 
-    user = await users_collection.find_one({"_id": oid})
+
+    # Armamos la lista de posibles _id: ObjectId (si es válido) y string
+    ids = [user_id]
+    try:
+        ids.append(ObjectId(user_id))
+    except (InvalidId, TypeError):
+        pass  # puede que el _id guardado sea un string que no es ObjectId
+
+    user = await users_collection.find_one({"_id": {"$in": ids}})
     if not user:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
- 
+
+    real_id = user["_id"]  # el _id tal como está guardado en Mongo
     rol = user.get("role")
     eliminados = {}
- 
-    # Qué se borra según el rol:
-    #  - user (residente): su cuenta + todo lo de su vivienda (cámaras, dispositivos,
-    #    sensores, historial de detecciones). Solo si nadie más comparte esa vivienda.
-    #  - adminlocal: su cuenta + lo que esté en SU location_id exacto (el del edificio).
-    #    Los residentes del edificio NO se tocan.
-    #  - analista / superadmin: solo la cuenta.
+
     if rol in ("user", "adminlocal"):
         loc_raw = (user.get("vivienda") or {}).get("location_id")
         if loc_raw:
             valores = list({loc_raw, str(loc_raw)})
- 
+
             comparte = await users_collection.count_documents({
-                "_id": {"$ne": oid},
+                "_id": {"$ne": real_id},
                 "vivienda.location_id": {"$in": valores},
             })
- 
+
             if comparte == 0:
                 for nombre in COLECCIONES_POR_LOCATION:
                     res = await db[nombre].delete_many({"location_id": {"$in": valores}})
                     eliminados[nombre] = res.deleted_count
- 
-    await users_collection.delete_one({"_id": oid})
- 
+
+    await users_collection.delete_one({"_id": real_id})
+
     return {"msg": "Usuario eliminado", "id": user_id, "rol": rol, "eliminados": eliminados}
 
+    
 @router.put("/profile/update/{user_id}")
 async def update_profile(
     user_id: str,
@@ -469,10 +470,12 @@ async def update_profile(
     if not (es_superadmin or es_propio):
         raise HTTPException(status_code=403, detail="No tienes permiso para editar este usuario")
 
+    # Posibles formas del _id: string y, si es válido, ObjectId
+    ids = [user_id]
     try:
-        oid = ObjectId(user_id)
+        ids.append(ObjectId(user_id))
     except (InvalidId, TypeError):
-        raise HTTPException(status_code=400, detail="ID de usuario inválido")
+        pass
 
     try:
         update_dict = data.model_dump(exclude_none=True)
@@ -480,9 +483,11 @@ async def update_profile(
         if "role" in update_dict and not es_superadmin:
             raise HTTPException(status_code=403, detail="Solo el superadmin puede cambiar roles")
 
-        usuario_objetivo = await users_collection.find_one({"_id": oid})
+        usuario_objetivo = await users_collection.find_one({"_id": {"$in": ids}})
         if not usuario_objetivo:
             raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+        real_id = usuario_objetivo["_id"]  # el _id tal como está guardado
 
         ya_tiene_ubicacion = bool(
             (usuario_objetivo.get("vivienda") or {}).get("location_id")
@@ -508,14 +513,14 @@ async def update_profile(
         if "email" in update_dict:
             repetido = await users_collection.find_one({
                 "email": update_dict["email"],
-                "_id": {"$ne": oid},
+                "_id": {"$ne": real_id},
             })
             if repetido:
                 raise HTTPException(status_code=400, detail="Ese email ya está en uso")
 
-        await update_user_profile(user_id, update_dict)
+        await update_user_profile(real_id, update_dict)
 
-        actualizado = await users_collection.find_one({"_id": oid}, {"password": 0})
+        actualizado = await users_collection.find_one({"_id": real_id}, {"password": 0})
         actualizado["_id"] = str(actualizado["_id"])
 
         return {"msg": "Perfil actualizado", "id": user_id, "user": actualizado}

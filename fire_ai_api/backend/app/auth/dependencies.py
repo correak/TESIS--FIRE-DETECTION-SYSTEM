@@ -22,6 +22,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme)):
         user = await users_collection.find_one({"email": sub})
     
     if not user:
+        print("AUTH 404 -> sub del token:", sub)
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
     user["_id"] = str(user["_id"])

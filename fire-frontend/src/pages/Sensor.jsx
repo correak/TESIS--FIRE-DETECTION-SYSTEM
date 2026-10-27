@@ -15,6 +15,7 @@ import { BsCloudFog2 } from "react-icons/bs";
 import SensorIcon from "../assets/images/sensor_sen.png";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
+import ModalMessage from "../components/modal/ModalMessage";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -582,6 +583,7 @@ function SensorAdmin({ token, esLocal }) {
     const { liveData, historialMap, dispositivos, cargando } = useSensoresData(token, esLocal);
 
     const [modalAbierto, setModalAbierto] = useState(false);
+    const [exitoRegistro, setExitoRegistro] = useState(false);
     const [graficaKey, setGraficaKey] = useState("");
     const [graficaLoc, setGraficaLoc] = useState("");
     const [drawerDisp, setDrawerDisp] = useState(null);
@@ -900,8 +902,17 @@ function SensorAdmin({ token, esLocal }) {
             {modalAbierto && (
                 <ModalAddSensor modo="dispositivo"
                     onCerrar={() => setModalAbierto(false)}
-                    onSuccess={() => setModalAbierto(false)} />
+                    onSuccess={() => { setModalAbierto(false); setExitoRegistro(true); }} />
             )}
+
+            <ModalMessage
+                isOpen={exitoRegistro}
+                onClose={() => setExitoRegistro(false)}
+                title="¡Registro exitoso!"
+                subtitle="Dispositivo"
+                description="El dispositivo se registró correctamente."
+                buttonText="Aceptar"
+            />
 
             {drawerDisp && (
                 <DrawerDispositivo
@@ -925,6 +936,7 @@ function SensorResidente({ token }) {
     const [historial, setHistorial] = useState([]);
     const [grafica, setGrafica] = useState("");
     const [modalAbierto, setModalAbierto] = useState(false);
+    const [exitoRegistro, setExitoRegistro] = useState(false); 
     const [cargando, setCargando] = useState(true);
     const [esp32Online, setEsp32Online] = useState(false);
     const [dispositivoResidente, setDispositivoResidente] = useState(null);
@@ -943,7 +955,6 @@ function SensorResidente({ token }) {
                 const dispRes = await fetch(`${API}/device_iot/mi-dispositivo`, { headers });
                 const miDispositivo = await dispRes.json();
                 const disp = Array.isArray(miDispositivo) ? miDispositivo[0] : miDispositivo;
-
                 const locId = disp?.location_id || locationId;
                 const [ultRes, histRes] = await Promise.all([
                     fetch(`${API}/sensores/ultimos/${locId}`, { headers }),
@@ -1135,8 +1146,19 @@ function SensorResidente({ token }) {
             )}
 
             {modalAbierto && (
-                <ModalAddSensor modo="sensor" onCerrar={() => setModalAbierto(false)} onSuccess={() => setModalAbierto(false)} />
+                <ModalAddSensor modo="sensor"
+                    onCerrar={() => setModalAbierto(false)}
+                    onSuccess={() => { setModalAbierto(false); setExitoRegistro(true); }} />
             )}
+
+            <ModalMessage
+                isOpen={exitoRegistro}
+                onClose={() => setExitoRegistro(false)}
+                title="¡Registro exitoso!"
+                subtitle="Sensor"
+                description="El dispositivo o sensor se registró correctamente."
+                buttonText="Aceptar"
+            />
         </div>
     );
 }

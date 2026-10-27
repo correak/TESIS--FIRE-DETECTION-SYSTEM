@@ -73,19 +73,24 @@ async def create_user(data: UserRegister):
 # actualización
 
 async def update_user_profile(user_id, update_data):
+    # user_id llega tal como está guardado en Mongo (ObjectId o str); no se convierte
     if "_id" in update_data:
         del update_data["_id"]
+
+    if update_data.get("password"):
+        update_data["password"] = hash_password(update_data["password"])
+    else:
+        update_data.pop("password", None)
+
     if "vivienda" in update_data and update_data["vivienda"]:
         vivienda_data = update_data.pop("vivienda")
         for k, v in vivienda_data.items():
             if v is not None:
                 update_data[f"vivienda.{k}"] = v
-    await users_collection.update_one(
-        {"_id": ObjectId(user_id)},
-        {"$set": update_data}
-    )
-    updated_user = await users_collection.find_one({"_id": ObjectId(user_id)})
+
+    await users_collection.update_one({"_id": user_id}, {"$set": update_data})
+
+    updated_user = await users_collection.find_one({"_id": user_id})
     if updated_user:
         await sync_to_atlas("users", updated_user)
     return True
-
