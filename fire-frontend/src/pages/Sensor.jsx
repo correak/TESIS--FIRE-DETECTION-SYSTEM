@@ -51,6 +51,8 @@ const SENSOR_KEYS_MAP = {
     "DHT11": [{ key: "temperatura", label: "Temperatura", color: "#ec1f78" }, { key: "humedad", label: "Humedad", color: "#bef264" }],
 };
 
+const TIPOS_CON_GRAFICA = Object.keys(SENSOR_KEYS_MAP);
+
 const DEVICE_INFO_MOCK = { señal: "Excelente", firmware: "v1.2.0", latencia: "80 ms", ultimoEnvio: "Hace 5 seg." };
 
 const OPCIONES_FILAS = [10, 20, 50];
@@ -71,44 +73,29 @@ function nivelLabel(n) {
     return <span>{NIVEL_TEXTO[n] || "—"}</span>;
 }
 
+const TZ = "America/Lima";
+
 const formatearHistorial = (hist) =>
     (Array.isArray(hist) ? hist : []).map((h) => {
-        let horaFormateada = "—";
-        let fechaFormateada = "—";
-        let fechaISOStr = "";
-
+        let hora = "—", fecha = "—", fechaISO = "";
         if (h.timestamp) {
-            try {
-                let isoStr = h.timestamp;
-                if (!isoStr.endsWith("Z") && !isoStr.includes("+") && !isoStr.includes("-")) {
-                    isoStr += "Z";
-                }
-                const fecha = new Date(isoStr);
-                if (!isNaN(fecha.getTime())) {
-                    fecha.setHours(fecha.getHours() - 5);
-
-                    const yyyy = fecha.getFullYear();
-                    const mm = String(fecha.getMonth() + 1).padStart(2, '0');
-                    const dd = String(fecha.getDate()).padStart(2, '0');
-                    const hh = String(fecha.getHours()).padStart(2, '0');
-                    const min = String(fecha.getMinutes()).padStart(2, '0');
-                    const ss = String(fecha.getSeconds()).padStart(2, '0');
-
-                    fechaISOStr = `${yyyy}-${mm}-${dd}`;
-                    fechaFormateada = `${dd}/${mm}/${String(yyyy).slice(-2)}`;
-                    horaFormateada = `${hh}:${min}:${ss}`;
-                }
-            } catch (e) {
-                fechaISOStr = h.timestamp.slice(0, 10);
+            // Si no trae zona horaria, el backend manda UTC: se le agrega la Z
+            const iso = /Z$|[+-]\d{2}:?\d{2}$/.test(h.timestamp) ? h.timestamp : `${h.timestamp}Z`;
+            const d = new Date(iso);
+            if (!isNaN(d.getTime())) {
+                const p = Object.fromEntries(
+                    new Intl.DateTimeFormat("en-CA", {
+                        timeZone: TZ, hourCycle: "h23",
+                        year: "numeric", month: "2-digit", day: "2-digit",
+                        hour: "2-digit", minute: "2-digit", second: "2-digit",
+                    }).formatToParts(d).map((x) => [x.type, x.value])
+                );
+                fechaISO = `${p.year}-${p.month}-${p.day}`;
+                fecha = `${p.day}/${p.month}/${p.year.slice(-2)}`;
+                hora = `${p.hour}:${p.minute}:${p.second}`;
             }
         }
-
-        return {
-            ...h,
-            hora: horaFormateada,
-            fecha: fechaFormateada,
-            fechaISO: fechaISOStr,
-        };
+        return { ...h, hora, fecha, fechaISO };
     });
 
 function cardsDeSensores(sensores) {
@@ -569,7 +556,11 @@ function useSensoresData(token, esLocal) {
                 const disps = await dispRes.json();
 
                 let lista = Array.isArray(live) ? live : [];
-                if (esLocal) lista = lista.filter((d) => d.location_id?.startsWith(locId));
+                if (esLocal) {
+                    lista = locId
+                        ? lista.filter((d) => d.location_id === locId || d.location_id?.startsWith(`${locId}-`))
+                        : [];   // antes: startsWith("") dejaba pasar todo
+                }
 
                 const entries = await Promise.all(
                     lista.map(async (d) => {
@@ -948,23 +939,23 @@ function SensorAdmin({ token, esLocal }) {
     );
 }
 
-/* ═════════════ Panel del residente ═════════════ */
-
 function SensorResidente({ token }) {
     const locationId = JSON.parse(localStorage.getItem("userData") || "{}")?.vivienda?.location_id || "";
 
     const [ultimoDoc, setUltimoDoc] = useState(null);
     const [historial, setHistorial] = useState([]);
+    const [dispositivos, setDispositivos] = useState([]);
+    const [registrados, setRegistrados] = useState([]);
     const [grafica, setGrafica] = useState("");
     const [modalAbierto, setModalAbierto] = useState(false);
     const [mensajeRegistro, setMensajeRegistro] = useState(null);
     const [cargando, setCargando] = useState(true);
     const [esp32Online, setEsp32Online] = useState(false);
-    const [dispositivoResidente, setDispositivoResidente] = useState(null);
     const [filtroNivel, setFiltroNivel] = useState("");
     const [filtroFecha, setFiltroFecha] = useState("");
     const [pagina, setPagina] = useState(1);
     const [filasPorPagina, setFilasPorPagina] = useState(20);
+    const [recarga, setRecarga] = useState(0);
 
     useEffect(() => {
         if (!locationId) { setCargando(false); return; }
@@ -973,10 +964,16 @@ function SensorResidente({ token }) {
 
         const fetchData = async () => {
             try {
-                const dispRes = await fetch(`${API}/device_iot/mi-dispositivo`, { headers });
-                const miDispositivo = await dispRes.json();
-                const disp = Array.isArray(miDispositivo) ? miDispositivo[0] : miDispositivo;
-                const locId = disp?.location_id || locationId;
+                const [dispRes, regRes] = await Promise.all([
+                    fetch(`${API}/device_iot/mi-dispositivo`, { headers }),
+                    fetch(`${API}/sensores/registrados`, { headers }),
+                ]);
+                const dispJson = await dispRes.json();
+                const regJson = await regRes.json();
+                const listaDisp = Array.isArray(dispJson) ? dispJson.filter((d) => d?._id) : [];
+                const listaReg = Array.isArray(regJson) ? regJson : [];
+
+                const locId = listaDisp[0]?.location_id || locationId;
                 const [ultRes, histRes] = await Promise.all([
                     fetch(`${API}/sensores/ultimos/${locId}`, { headers }),
                     fetch(`${API}/sensores/historial/${locId}?limite=60`, { headers }),
@@ -985,11 +982,16 @@ function SensorResidente({ token }) {
                 const hist = await histRes.json();
 
                 if (!activo) return;
-                setDispositivoResidente(disp?._id ? disp : null);
-                setUltimoDoc(ult);
+                setDispositivos(listaDisp);
+                setRegistrados(listaReg);
+
                 if (ult?.timestamp) {
-                    const ts = ult.timestamp.endsWith("Z") ? ult.timestamp : ult.timestamp + "Z";
+                    setUltimoDoc(ult);
+                    const ts = /Z$|[+-]\d{2}:?\d{2}$/.test(ult.timestamp) ? ult.timestamp : `${ult.timestamp}Z`;
                     setEsp32Online((Date.now() - new Date(ts).getTime()) / 1000 < 45);
+                } else {
+                    setUltimoDoc(null);
+                    setEsp32Online(false);
                 }
                 setHistorial(formatearHistorial(hist));
             } catch (e) {
@@ -1002,7 +1004,36 @@ function SensorResidente({ token }) {
         fetchData();
         const iv = setInterval(fetchData, 10000);
         return () => { activo = false; clearInterval(iv); };
-    }, [locationId, token]);
+    }, [locationId, token, recarga]);
+
+    useEffect(() => { setPagina(1); }, [filtroNivel, filtroFecha]);
+
+    /* ── Sensores = los de todos los dispositivos + los registrados ── */
+    const tiposSensores = useMemo(() => [...new Set([
+        ...dispositivos.flatMap((d) => d.sensores || []),
+        ...registrados.map((s) => s.tipo),
+    ].filter(Boolean))], [dispositivos, registrados]);
+
+    const totalSensores = tiposSensores.length;
+    const tieneDatos = !!ultimoDoc?.timestamp;
+    const sinDispositivo = !cargando && dispositivos.length === 0;
+    const sinNada = sinDispositivo && registrados.length === 0 && !tieneDatos;
+    const nivelGeneral = tieneDatos ? (ultimoDoc.nivel || "LOW") : null;
+
+    const cards = useMemo(() => {
+        const propias = cardsDeSensores(tiposSensores);
+        return propias.length ? propias : CARDS_FULL;
+    }, [tiposSensores]);
+
+    const graficaOpciones = useMemo(
+        () => tiposSensores.filter((t) => TIPOS_CON_GRAFICA.includes(t)),
+        [tiposSensores]
+    );
+    const lineasActivas = SENSOR_KEYS_MAP[grafica] || [];
+
+    useEffect(() => {
+        if (graficaOpciones.length && !graficaOpciones.includes(grafica)) setGrafica(graficaOpciones[0]);
+    }, [graficaOpciones, grafica]);
 
     const historialFiltrado = useMemo(() => [...historial].reverse().filter((d) => {
         if (filtroNivel && (d.nivel || "LOW") !== filtroNivel) return false;
@@ -1013,26 +1044,10 @@ function SensorResidente({ token }) {
     const totalPaginas = Math.max(1, Math.ceil(historialFiltrado.length / filasPorPagina));
     const historialPaginado = historialFiltrado.slice((pagina - 1) * filasPorPagina, pagina * filasPorPagina);
 
-    const nivelGeneral = ultimoDoc?.nivel || "LOW";
-    const sinDispositivo = !cargando && !dispositivoResidente;
-    const totalSensores = dispositivoResidente?.sensores?.length ?? 0;
-
-    const cards = useMemo(() => {
-        const propias = cardsDeSensores(dispositivoResidente?.sensores);
-        return propias.length ? propias : CARDS_FULL;
-    }, [dispositivoResidente]);
-
-    const graficaOpciones = dispositivoResidente?.sensores || [];
-    const lineasActivas = SENSOR_KEYS_MAP[grafica] || [];
-
-    useEffect(() => {
-        if (graficaOpciones.length && !graficaOpciones.includes(grafica)) setGrafica(graficaOpciones[0]);
-    }, [graficaOpciones, grafica]);
-
     const exportarCSV = () => {
         const cols = ["fecha", "hora", "humo", "gas", "temperatura", "co", "humedad", "aire", "nivel"];
         const filas = [...historial].reverse().map((d) => cols.map((c) => d[c] ?? "").join(","));
-        const blob = new Blob([[cols.join(","), ...filas].join("\n")], { type: "text/csv;charset=utf-8;" });
+        const blob = new Blob(["\uFEFF" + [cols.join(","), ...filas].join("\n")], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         Object.assign(document.createElement("a"), { href: url, download: `sensores_${locationId}_${Date.now()}.csv` }).click();
         URL.revokeObjectURL(url);
@@ -1040,12 +1055,10 @@ function SensorResidente({ token }) {
 
     const alRegistrarSensor = () => {
         setModalAbierto(false);
+        setRecarga((n) => n + 1);   // refresca el contador al instante
         setMensajeRegistro(
-            dispositivoResidente
-                ? {
-                    title: "¡Registro exitoso!",
-                    description: "El sensor se registró correctamente.",
-                }
+            dispositivos.length
+                ? { title: "¡Registro exitoso!", description: "El sensor se registró correctamente." }
                 : {
                     title: "Sensor registrado",
                     description: "El sensor ha sido registrado, pero se necesita que el administrador registre y te asocie el dispositivo IoT para tus sensores.",
@@ -1073,8 +1086,8 @@ function SensorResidente({ token }) {
                 metricas={[
                     {
                         label: "Nivel de riesgo",
-                        val: sinDispositivo ? "—" : nivelLabel(nivelGeneral),
-                        color: sinDispositivo ? "#94a3b8" : NIVEL_CIRCLE_COLOR[nivelGeneral],
+                        val: nivelGeneral ? nivelLabel(nivelGeneral) : "—",
+                        color: nivelGeneral ? NIVEL_CIRCLE_COLOR[nivelGeneral] : "#94a3b8",
                     },
                     { label: "Sensores", val: totalSensores, color: "#818cf8", icon: <MdSensors size={20} color="#818cf8" /> },
                 ]}
@@ -1082,10 +1095,12 @@ function SensorResidente({ token }) {
 
             {cargando ? (
                 <div className="sen-spinner-wrap"><div className="sen-spinner" /></div>
-            ) : sinDispositivo ? (
+            ) : sinNada ? (
                 <AvisoSinDispositivo />
             ) : (
                 <>
+                    {sinDispositivo && <AvisoSinDispositivo />}
+
                     <div className="sen-cards-grid">
                         {cards.map(({ key, label, icono: Icono, color, unidad, umbral }) => {
                             const valor = ultimoDoc?.[key] ?? 0;
@@ -1125,7 +1140,7 @@ function SensorResidente({ token }) {
                         <div className="sen-filtro-field">
                             <label className="sen-filtro-label">Nivel de riesgo</label>
                             <select className="sen-filtro-select" value={filtroNivel}
-                                onChange={(e) => { setFiltroNivel(e.target.value); setPagina(1); }}>
+                                onChange={(e) => setFiltroNivel(e.target.value)}>
                                 <option value="">Todos</option>
                                 <option value="CRITICAL">Crítico</option>
                                 <option value="HIGH">Alto</option>
@@ -1136,9 +1151,9 @@ function SensorResidente({ token }) {
                         <div className="sen-filtro-field">
                             <label className="sen-filtro-label">Fecha</label>
                             <input type="date" className="sen-filtro-input" value={filtroFecha}
-                                onChange={(e) => { setFiltroFecha(e.target.value); setPagina(1); }} />
+                                onChange={(e) => setFiltroFecha(e.target.value)} />
                         </div>
-                        <BotonLimpiar onClick={() => { setFiltroNivel(""); setFiltroFecha(""); setPagina(1); }} />
+                        <BotonLimpiar onClick={() => { setFiltroNivel(""); setFiltroFecha(""); }} />
                     </div>
 
                     <div className="sen-tabla-card">
@@ -1165,7 +1180,7 @@ function SensorResidente({ token }) {
                                                 <td style={{ color: "#64748b", fontFamily: "monospace", fontSize: 11 }}>{d.hora}</td>
                                                 {cards.map((cfg) => (
                                                     <td key={cfg.key} style={{ color: d[cfg.key] > cfg.umbral.medium ? cfg.color : "#94a3b8" }}>
-                                                        {d[cfg.key]}{cfg.unidad}
+                                                        {d[cfg.key] ?? 0}{cfg.unidad}
                                                     </td>
                                                 ))}
                                                 <td>

@@ -1,10 +1,49 @@
+import asyncio
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
+
 from app.database.mongo import db
-from datetime import datetime, timezone, timedelta, date
 from app.monitoreo.calibracion import get_umbrales_adaptivos, tiene_deteccion_camara_reciente
 from app.alert.alerts_service import disparar_alerta_hibrida
+from app.utils.location import regex_complejo
 
-ultimas_notificaciones = {}
+LIMA = ZoneInfo("America/Lima")
+VENTANA_ALERTAS_ACTIVAS = timedelta(hours=24)
+COOLDOWN_NOTIFICACION = timedelta(minutes=5)
 
+ultimas_notificaciones: dict = {}
+
+
+# ═════════════ Helpers ═════════════
+
+def _a_lima(ts: datetime) -> datetime:
+    """Convierte un timestamp (UTC, naive o aware) a hora de Lima."""
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    return ts.astimezone(LIMA)
+
+
+def _supera(valor, umbrales: dict, clave: str, nivel: str) -> bool:
+    """True si `valor` alcanza el umbral `nivel` de `clave`. Si no hay umbral, False."""
+    u = umbrales.get(clave) or {}
+    return nivel in u and valor >= u[nivel]
+
+
+def calcular_nivel(doc: dict, umbrales: dict) -> str:
+    lecturas = {
+        "humo":        doc.get("humo", 0),
+        "gas":         doc.get("gas", 0),
+        "temperatura": doc.get("temperatura", 0),
+        "co":          doc.get("co", 0),     # antes se ignoraba
+        "aire":        doc.get("aire", 0),   # antes se ignoraba
+    }
+    for clave_umbral, etiqueta in (("critical", "CRITICAL"), ("high", "HIGH"), ("medium", "MEDIUM")):
+        if any(_supera(v, umbrales, k, clave_umbral) for k, v in lecturas.items()):
+            return etiqueta
+    return "LOW"
+
+
+# ═════════════ Ingesta de datos ═════════════
 
 async def guardar_datos_sensor(data: dict):
     location_id = data.get("location_id")
@@ -48,12 +87,11 @@ async def guardar_datos_sensor(data: dict):
         print(f"[SENSOR-FALLBACK] Sin detección de cámara reciente en {location_id}. "
               f"Disparando alerta desde módulo de sensores (modo respaldo).")
 
-        ahora = datetime.now()
+        ahora = datetime.now(timezone.utc)
         ultima = ultimas_notificaciones.get(location_id)
-        if not ultima or (ahora - ultima) > timedelta(minutes=5):
+        if not ultima or (ahora - ultima) > COOLDOWN_NOTIFICACION:
             user = await db.users.find_one({"vivienda.location_id": location_id})
             if user and user.get("telefono"):
-                import asyncio
                 asyncio.create_task(
                     disparar_alerta_hibrida(
                         phone=user["telefono"],
@@ -72,8 +110,7 @@ async def guardar_datos_sensor(data: dict):
                         },
                         fuego=0,
                         humo=doc.get("humo", 0),
-                        residente=f"{user.get('nombre', '')} {user.get('apellido', '')}".strip(
-                        ),
+                        residente=f"{user.get('nombre', '')} {user.get('apellido', '')}".strip(),
                     )
                 )
             ultimas_notificaciones[location_id] = ahora
@@ -81,41 +118,12 @@ async def guardar_datos_sensor(data: dict):
     return nivel
 
 
-def calcular_nivel(doc: dict, umbrales: dict) -> str:
-    humo = doc.get("humo", 0)
-    gas = doc.get("gas", 0)
-    temp = doc.get("temperatura", 0)
-
-    if (humo >= umbrales["humo"]["critical"] or
-        gas >= umbrales["gas"]["critical"] or
-            temp >= umbrales["temperatura"]["critical"]):
-        return "CRITICAL"
-
-    if (humo >= umbrales["humo"]["high"] or
-        gas >= umbrales["gas"]["high"] or
-            temp >= umbrales["temperatura"]["high"]):
-        return "HIGH"
-
-    if (humo >= umbrales["humo"]["medium"] or
-        gas >= umbrales["gas"]["medium"] or
-            temp >= umbrales["temperatura"]["medium"]):
-        return "MEDIUM"
-
-    if (humo >= umbrales["humo"]["alerta"] or
-        gas >= umbrales["gas"]["alerta"] or
-            temp >= umbrales["temperatura"]["alerta"]):
-        return "LOW"
-
-    return "LOW"
-
+# ═════════════ Agregados (superadmin / adminlocal) ═════════════
 
 async def _get_sensores_agregados(match: dict) -> dict:
     """
     Toma la ÚLTIMA lectura de CADA location_id que matchea el filtro, y
-    promedia esas lecturas entre todas las ubicaciones. Reemplaza el
-    "último sensor global/de la zona" que mostraba el valor de UN
-    departamento al azar como si fuera representativo de todo el edificio
-    o distrito.
+    promedia esas lecturas entre todas las ubicaciones.
     """
     pipeline = [
         {"$match": match},
@@ -145,12 +153,12 @@ async def _get_sensores_agregados(match: dict) -> dict:
                 "co": 0, "humedad": 0, "n_ubicaciones_reportando": 0}
     r = res[0]
     return {
-        "humo":                    round(r.get("humo_prom", 0), 1),
-        "gas":                     round(r.get("gas_prom", 0), 1),
-        "temperatura":             round(r.get("temp_prom", 0), 1),
-        "temperatura_max":         round(r.get("temp_max", 0), 1),
-        "co":                      round(r.get("co_prom", 0), 1),
-        "humedad":                 round(r.get("humedad_prom", 0), 1),
+        "humo":                     round(r.get("humo_prom") or 0, 1),
+        "gas":                      round(r.get("gas_prom") or 0, 1),
+        "temperatura":              round(r.get("temp_prom") or 0, 1),
+        "temperatura_max":          round(r.get("temp_max") or 0, 1),
+        "co":                       round(r.get("co_prom") or 0, 1),
+        "humedad":                  round(r.get("humedad_prom") or 0, 1),
         "n_ubicaciones_reportando": r.get("n_ubicaciones", 0),
     }
 
@@ -158,9 +166,7 @@ async def _get_sensores_agregados(match: dict) -> dict:
 async def _get_historial_agregado(match: dict, limit_puntos: int = 60) -> list:
     """
     Serie de tiempo con el PROMEDIO por minuto entre todas las ubicaciones
-    que matchean el filtro. Antes se mostraban lecturas crudas de distintos
-    departamentos intercaladas en la misma línea, lo cual no representa
-    nada real a nivel edificio/distrito.
+    que matchean el filtro. La hora sale ya en horario de Lima.
     """
     pipeline = [
         {"$match": match},
@@ -173,23 +179,23 @@ async def _get_historial_agregado(match: dict, limit_puntos: int = 60) -> list:
             "temperatura": {"$avg": "$temperatura"},
             "timestamp":   {"$first": "$timestamp"},
         }},
-        {"$sort": {"timestamp": 1}},
+        {"$sort": {"timestamp": -1}},
         {"$limit": limit_puntos},
+        {"$sort": {"timestamp": 1}},
     ]
     docs = await db.sensores.aggregate(pipeline).to_list(limit_puntos)
     return [{
-        "fecha":       d["timestamp"].strftime("%H:%M:%S"),
-        "humo":        round(d.get("humo", 0), 1),
-        "gas":         round(d.get("gas", 0), 1),
-        "temperatura": round(d.get("temperatura", 0), 1),
+        "fecha":       _a_lima(d["timestamp"]).strftime("%H:%M:%S"),
+        "humo":        round(d.get("humo") or 0, 1),
+        "gas":         round(d.get("gas") or 0, 1),
+        "temperatura": round(d.get("temperatura") or 0, 1),
     } for d in docs]
 
 
 async def _get_estado_agregado(match: dict) -> dict:
     """
     Nivel/score reales del edificio o distrito: el nivel más grave visto
-    recientemente (no un doc suelto) y el score promedio de los últimos
-    30 minutos (no el 0 hardcodeado que había antes).
+    recientemente y el score promedio de los últimos 30 minutos.
     """
     peor = await db.detecciones_riesgo.find_one(
         {**match, "nivel": {"$in": ["CRITICAL", "HIGH", "MEDIUM"]}},
@@ -201,25 +207,70 @@ async def _get_estado_agregado(match: dict) -> dict:
         {"$group": {"_id": None, "score_prom": {"$avg": "$score"}}},
     ]
     score_res = await db.detecciones_riesgo.aggregate(pipeline_score).to_list(1)
+    score = score_res[0].get("score_prom") if score_res else None
     return {
         "estado_sistema":  peor["nivel"] if peor else "NORMAL",
-        "probabilidad_ia": round(score_res[0]["score_prom"], 1) if score_res and score_res[0].get("score_prom") is not None else 0,
+        "probabilidad_ia": round(score, 1) if score is not None else 0,
     }
 
 
-# ── ÚNICA definición de get_dashboard_summary ──
+# ═════════════ Rachas (residente) ═════════════
+
+async def _calcular_rachas(loc_id: str) -> tuple[int, int]:
+    """
+    Una sola consulta (antes hasta 365).
+    Devuelve (racha_actual_en_días, mejor_racha_en_días) de días sin alertas HIGH/CRITICAL.
+    """
+    hoy = datetime.now(LIMA).date()
+    desde = datetime.now(timezone.utc) - timedelta(days=365)
+
+    res = await db.detecciones_riesgo.aggregate([
+        {"$match": {
+            "location_id": loc_id,
+            "nivel":       {"$in": ["HIGH", "CRITICAL"]},
+            "timestamp":   {"$gte": desde},
+        }},
+        {"$group": {"_id": {"$dateToString": {
+            "format": "%Y-%m-%d", "date": "$timestamp", "timezone": "America/Lima",
+        }}}},
+    ]).to_list(400)
+    dias_con_alerta = {r["_id"] for r in res}
+
+    # Racha actual: días consecutivos sin alerta hasta hoy
+    racha = 0
+    for i in range(365):
+        if (hoy - timedelta(days=i)).isoformat() in dias_con_alerta:
+            break
+        racha += 1
+
+    # Mejor racha en el último año
+    mejor = actual = 0
+    for i in range(365):
+        if (hoy - timedelta(days=i)).isoformat() in dias_con_alerta:
+            actual = 0
+        else:
+            actual += 1
+            mejor = max(mejor, actual)
+
+    return racha, mejor
+
+
+# ═════════════ Dashboard ═════════════
+
 async def get_dashboard_summary(current_user: dict):
     try:
         role = current_user.get("role")
+        desde_activas = datetime.now(timezone.utc) - VENTANA_ALERTAS_ACTIVAS
 
         # ── SUPERADMIN ──
         if role == "superadmin":
-            match = {}
+            match: dict = {}
             total_users = await db.users.count_documents({"role": "user"})
             total_camaras = await db.cameras.count_documents({})
-            alertas_activas = await db.detecciones_riesgo.count_documents(
-                {"nivel": {"$in": ["HIGH", "CRITICAL"]}}
-            )
+            alertas_activas = await db.detecciones_riesgo.count_documents({
+                "nivel":     {"$in": ["HIGH", "CRITICAL"]},
+                "timestamp": {"$gte": desde_activas},
+            })
 
             sensores_agg = await _get_sensores_agregados(match)
             historial = await _get_historial_agregado(match)
@@ -237,20 +288,35 @@ async def get_dashboard_summary(current_user: dict):
 
         # ── ADMINLOCAL ──
         elif role == "adminlocal":
-            loc_id = current_user.get("vivienda", {}).get("location_id")
-            match = {"location_id": {"$regex": f"^{loc_id}"}} if loc_id else {"location_id": "__nunca__"}
+            loc_id = (current_user.get("vivienda") or {}).get("location_id")
+
+            if not loc_id:
+                return {
+                    "sensores":          {"humo": 0, "gas": 0, "temperatura": 0, "n_ubicaciones_reportando": 0},
+                    "historial":         [],
+                    "probabilidad_ia":   0,
+                    "estado_sistema":    "Sin Ubicación",
+                    "total_residencias": 0,
+                    "total_camaras":     0,
+                    "alertas_activas":   0,
+                }
+
+            rx = regex_complejo(loc_id)
+            match = {"location_id": rx}
 
             total_users = await db.users.count_documents(
-                {"vivienda.location_id": {"$regex": f"^{loc_id}"}, "role": "user"}
-            ) if loc_id else 0
-            total_camaras = await db.cameras.count_documents(match) if loc_id else 0
-            alertas_activas = await db.detecciones_riesgo.count_documents(
-                {**match, "nivel": {"$in": ["HIGH", "CRITICAL"]}}
-            ) if loc_id else 0
+                {"vivienda.location_id": rx, "role": "user"}
+            )
+            total_camaras = await db.cameras.count_documents(match)
+            alertas_activas = await db.detecciones_riesgo.count_documents({
+                **match,
+                "nivel":     {"$in": ["HIGH", "CRITICAL"]},
+                "timestamp": {"$gte": desde_activas},
+            })
 
-            sensores_agg = await _get_sensores_agregados(match) if loc_id else {"humo": 0, "gas": 0, "temperatura": 0, "n_ubicaciones_reportando": 0}
-            historial = await _get_historial_agregado(match) if loc_id else []
-            estado = await _get_estado_agregado(match) if loc_id else {"estado_sistema": "Sin Ubicación", "probabilidad_ia": 0}
+            sensores_agg = await _get_sensores_agregados(match)
+            historial = await _get_historial_agregado(match)
+            estado = await _get_estado_agregado(match)
 
             return {
                 "sensores":          sensores_agg,
@@ -262,9 +328,9 @@ async def get_dashboard_summary(current_user: dict):
                 "alertas_activas":   alertas_activas,
             }
 
-        # ── USER (residente) — SIN CAMBIOS, ya usaba su propio location_id ──
+        # ── USER (residente) ──
         else:
-            vivienda = current_user.get("vivienda", {})
+            vivienda = current_user.get("vivienda") or {}
             loc_id = vivienda.get("location_id")
 
             if not loc_id:
@@ -297,22 +363,7 @@ async def get_dashboard_summary(current_user: dict):
                 {"location_id": loc_id}
             )
 
-            racha = 0
-            mejor_racha = 0
-            check = date.today()
-            for _ in range(365):
-                inicio = datetime(check.year, check.month, check.day, tzinfo=timezone.utc)
-                fin = inicio + timedelta(days=1)
-                tiene_alerta = await db.detecciones_riesgo.find_one({
-                    "location_id": loc_id,
-                    "nivel":       {"$in": ["HIGH", "CRITICAL"]},
-                    "timestamp":   {"$gte": inicio, "$lt": fin},
-                })
-                if tiene_alerta:
-                    break
-                racha += 1
-                mejor_racha = max(mejor_racha, racha)
-                check -= timedelta(days=1)
+            racha, mejor_racha = await _calcular_rachas(loc_id)
 
             return {
                 "sensores": {
@@ -323,7 +374,7 @@ async def get_dashboard_summary(current_user: dict):
                     "humedad":     ultima.get("humedad", 0) if ultima else 0,
                 },
                 "historial": [{
-                    "fecha":       d["timestamp"].strftime("%H:%M:%S"),
+                    "fecha":       _a_lima(d["timestamp"]).strftime("%H:%M:%S"),
                     "humo":        d.get("humo", 0),
                     "gas":         d.get("gas", 0),
                     "temperatura": d.get("temperatura", 0),
