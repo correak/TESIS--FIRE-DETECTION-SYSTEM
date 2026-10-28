@@ -319,6 +319,27 @@ function ResumenCards({ stats }) {
     );
 }
 
+function AvisoSinDispositivo() {
+    return (
+        <div style={{
+            display: "flex", alignItems: "center", gap: 14,
+            padding: "16px 20px", marginBottom: "1.25rem", borderRadius: 12,
+            background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.35)",
+        }}>
+            <MdWifiOff size={28} color="#eab308" style={{ flexShrink: 0 }} />
+            <div>
+                <p style={{ margin: 0, color: "#fde68a", fontWeight: 600, fontSize: 14 }}>
+                    No tienes un dispositivo IoT asociado
+                </p>
+                <p style={{ margin: "4px 0 0", color: "#a2a9b4", fontSize: 13 }}>
+                    Pídele al administrador que registre y te asocie un dispositivo para que tus sensores
+                    empiecen a enviar datos. Mientras tanto, espera a que te lo asignen.
+                </p>
+            </div>
+        </div>
+    );
+}
+
 function GraficaHistorial({ titulo, selectorIzq, opciones, valor, onChange, data, lineas }) {
     return (
         <div className="sen-grafica-card">
@@ -936,7 +957,7 @@ function SensorResidente({ token }) {
     const [historial, setHistorial] = useState([]);
     const [grafica, setGrafica] = useState("");
     const [modalAbierto, setModalAbierto] = useState(false);
-    const [exitoRegistro, setExitoRegistro] = useState(false); 
+    const [mensajeRegistro, setMensajeRegistro] = useState(null);
     const [cargando, setCargando] = useState(true);
     const [esp32Online, setEsp32Online] = useState(false);
     const [dispositivoResidente, setDispositivoResidente] = useState(null);
@@ -993,6 +1014,8 @@ function SensorResidente({ token }) {
     const historialPaginado = historialFiltrado.slice((pagina - 1) * filasPorPagina, pagina * filasPorPagina);
 
     const nivelGeneral = ultimoDoc?.nivel || "LOW";
+    const sinDispositivo = !cargando && !dispositivoResidente;
+    const totalSensores = dispositivoResidente?.sensores?.length ?? 0;
 
     const cards = useMemo(() => {
         const propias = cardsDeSensores(dispositivoResidente?.sensores);
@@ -1015,6 +1038,21 @@ function SensorResidente({ token }) {
         URL.revokeObjectURL(url);
     };
 
+    const alRegistrarSensor = () => {
+        setModalAbierto(false);
+        setMensajeRegistro(
+            dispositivoResidente
+                ? {
+                    title: "¡Registro exitoso!",
+                    description: "El sensor se registró correctamente.",
+                }
+                : {
+                    title: "Sensor registrado",
+                    description: "El sensor ha sido registrado, pero se necesita que el administrador registre y te asocie el dispositivo IoT para tus sensores.",
+                }
+        );
+    };
+
     return (
         <div className="sen-page">
             <BarraAcciones>
@@ -1024,7 +1062,7 @@ function SensorResidente({ token }) {
                 </div>
                 <button className="sen-btn-export" onClick={exportarCSV}><RiFileExcel2Fill /> Exportar</button>
                 <button className="sen-btn-agregar" onClick={() => setModalAbierto(true)}>
-                    <IoAddOutline /> Registrar Dispositivo
+                    <IoAddOutline /> Registrar Sensor
                 </button>
             </BarraAcciones>
 
@@ -1033,13 +1071,19 @@ function SensorResidente({ token }) {
                 subtitulo="Estado de tus sensores en tiempo real"
                 badge="Residente"
                 metricas={[
-                    { label: "Nivel de riesgo", val: nivelLabel(nivelGeneral), color: NIVEL_CIRCLE_COLOR[nivelGeneral] },
-                    { label: "Sensores", val: cards.length, color: "#818cf8", icon: <MdSensors size={20} color="#818cf8" /> },
+                    {
+                        label: "Nivel de riesgo",
+                        val: sinDispositivo ? "—" : nivelLabel(nivelGeneral),
+                        color: sinDispositivo ? "#94a3b8" : NIVEL_CIRCLE_COLOR[nivelGeneral],
+                    },
+                    { label: "Sensores", val: totalSensores, color: "#818cf8", icon: <MdSensors size={20} color="#818cf8" /> },
                 ]}
             />
 
             {cargando ? (
                 <div className="sen-spinner-wrap"><div className="sen-spinner" /></div>
+            ) : sinDispositivo ? (
+                <AvisoSinDispositivo />
             ) : (
                 <>
                     <div className="sen-cards-grid">
@@ -1148,15 +1192,15 @@ function SensorResidente({ token }) {
             {modalAbierto && (
                 <ModalAddSensor modo="sensor"
                     onCerrar={() => setModalAbierto(false)}
-                    onSuccess={() => { setModalAbierto(false); setExitoRegistro(true); }} />
+                    onSuccess={alRegistrarSensor} />
             )}
 
             <ModalMessage
-                isOpen={exitoRegistro}
-                onClose={() => setExitoRegistro(false)}
-                title="¡Registro exitoso!"
+                isOpen={!!mensajeRegistro}
+                onClose={() => setMensajeRegistro(null)}
+                title={mensajeRegistro?.title || ""}
                 subtitle="Sensor"
-                description="El dispositivo o sensor se registró correctamente."
+                description={mensajeRegistro?.description || ""}
                 buttonText="Aceptar"
             />
         </div>
