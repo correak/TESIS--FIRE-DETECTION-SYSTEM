@@ -1,4 +1,5 @@
 import Sidebar from "./Sidebar";
+import ServerDownModal from "../modal/ServerDownModal";
 import "../../styles/layout.css";
 
 export default function Layout({ children }) {
@@ -10,6 +11,7 @@ export default function Layout({ children }) {
                     {children}
                 </main>
             </div>
+            <ServerDownModal />
         </div>
     );
 }
