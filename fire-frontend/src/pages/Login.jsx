@@ -6,13 +6,20 @@ import { setToken, setRole, setNombre, setUser, setLocationId } from "../utils/a
 import logoFireSy from "../assets/images/fireSy_log3.png";
 import { useGoogleLogin } from "@react-oauth/google";
 import { useToastGlobal } from "../components/ui/ToastContext";
+import ModalMessage from "../components/modal/ModalMessage";
 
+// Detecta si el backend no responde (sin conexión, caído o dormido)
+const isServerDown = (err) =>
+  !err?.response ||
+  err?.code === "ERR_NETWORK" ||
+  err?.response?.status >= 502;
 
 export default function Login() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [step, setStep] = useState("email");
   const [password, setPassword] = useState("");
+  const [showServerModal, setShowServerModal] = useState(false);
   const navigate = useNavigate();
   const { showToast } = useToastGlobal();
 
@@ -38,10 +45,13 @@ export default function Login() {
         });
       }, 1000);
     } else {
-      sessionStorage.setItem("firesy_welcome", JSON.stringify({
-        titulo: "¡Bienvenid@ de nuevo!",
-        descripcion: "Accede a tu panel",
-      }));
+      sessionStorage.setItem(
+        "firesy_welcome",
+        JSON.stringify({
+          titulo: "¡Bienvenid@ de nuevo!",
+          descripcion: "Accede a tu panel",
+        })
+      );
       navigate("/dashboard");
     }
   };
@@ -56,6 +66,11 @@ export default function Login() {
       const { data } = await API.post("/auth/login", { email, password });
       if (data.access_token) handleAuthSuccess(data);
     } catch (err) {
+      if (isServerDown(err)) {
+        setError("");
+        setShowServerModal(true);
+        return;
+      }
       setError(err.response?.data?.detail || "Credenciales incorrectas");
     }
   };
@@ -68,7 +83,12 @@ export default function Login() {
           token: tokenResponse.access_token,
         });
         if (data.access_token) handleAuthSuccess(data);
-      } catch {
+      } catch (err) {
+        if (isServerDown(err)) {
+          setError("");
+          setShowServerModal(true);
+          return;
+        }
         setError("Error al iniciar sesión con Google");
       }
     },
@@ -95,7 +115,14 @@ export default function Login() {
             });
             if (data.access_token) handleAuthSuccess(data);
           } catch (err) {
-            setError(err.response?.data?.detail || "Error al iniciar sesión con Facebook");
+            if (isServerDown(err)) {
+              setError("");
+              setShowServerModal(true);
+              return;
+            }
+            setError(
+              err.response?.data?.detail || "Error al iniciar sesión con Facebook"
+            );
           }
         })();
       },
@@ -120,8 +147,13 @@ export default function Login() {
     } catch (err) {
       if (err?.error === "popup_closed_by_user") {
         setError("Login con Apple cancelado");
+      } else if (isServerDown(err)) {
+        setError("");
+        setShowServerModal(true);
       } else {
-        setError(err.response?.data?.detail || "Error al iniciar sesión con Apple");
+        setError(
+          err.response?.data?.detail || "Error al iniciar sesión con Apple"
+        );
       }
     }
   };
@@ -206,6 +238,25 @@ export default function Login() {
           </div>
         </div>
       </div>
+
+      {/* Modal: backend sin conexión */}
+      <ModalMessage
+        isOpen={showServerModal}
+        onClose={() => setShowServerModal(false)}
+        title="Servidor no disponible"
+        icon={<span style={{ fontSize: 64 }}>🔌</span>}
+        description={
+          <>
+            El servidor está disponible de{" "}
+            <b>lunes a sábado, de 11:00 am a 10:00 pm</b>.
+            <br />
+            <br />
+            Si necesitas que se reactive, escríbenos por correo{" "}
+            
+          </>
+        }
+        buttonText="Entendido"
+      />
     </div>
   );
 }
