@@ -2,12 +2,14 @@ from app.database.mongo import db
 from datetime import datetime, timezone, timedelta
 
 # valores promedio de sensores en condiciones normales para cada vivienda
+
+
 async def calcular_baseline(location_id: str) -> dict:
     hace_24h = datetime.now(timezone.utc) - timedelta(hours=24)
 
     muestras = await db.sensores.find({
         "location_id": location_id,
-        "nivel":       "NORMAL",
+        "nivel":       "LOW",
         "timestamp":   {"$gte": hace_24h}
     }).to_list(500)
 
@@ -16,10 +18,10 @@ async def calcular_baseline(location_id: str) -> dict:
 # si hay suficientes muestras, calculamos el baseline como el promedio de cada sensor en las condiciones normales de las ultims 24 horas
 
     baseline = {
-        "humo":        sum(m.get("humo", 0)        for m in muestras) / len(muestras),
-        "gas":         sum(m.get("gas", 0)         for m in muestras) / len(muestras),
+        "humo":        sum(m.get("humo", 0) for m in muestras) / len(muestras),
+        "gas":         sum(m.get("gas", 0) for m in muestras) / len(muestras),
         "temperatura": sum(m.get("temperatura", 0) for m in muestras) / len(muestras),
-        "aire":        sum(m.get("aire", 0)        for m in muestras) / len(muestras),
+        "aire":        sum(m.get("aire", 0) for m in muestras) / len(muestras),
         "muestras":    len(muestras),
         "timestamp":   datetime.now(timezone.utc),
     }
@@ -43,7 +45,7 @@ async def get_umbrales_adaptivos(location_id: str) -> dict:
             "humo":        {"alerta": 150, "medium": 300, "high": 600,  "critical": 900},
             "gas":         {"alerta": 100, "medium": 200, "high": 500,  "critical": 800},
             "temperatura": {"alerta": 35,  "medium": 45,  "high": 65,   "critical": 85},
-            "aire":        {"alerta": 100, "medium": 300, "high": 600,  "critical": 900},
+            "aire": {"alerta": 450, "medium": 550, "high": 800, "critical": 1200},
         }
 
     return {

@@ -770,6 +770,72 @@
     animation: sen-spin 0.7s linear infinite;
 }
 
+/* ---------- Acciones de fila ---------- */
+
+.sen-acciones {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+}
+
+.sen-btn-icono {
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 99px;
+    background: #2d2f4d;
+    color: #cbd5e1;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.sen-btn-icono:hover {
+    background: #9436f1;
+    color: #fff;
+}
+
+.sen-btn-icono.peligro:hover {
+    background: #dc2626;
+}
+
+.sen-btn-peligro {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: #dc2626;
+    border: none;
+    color: #fff;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.sen-btn-peligro:hover:not(:disabled) {
+    background: #b91c1c;
+}
+
+.sen-btn-peligro:disabled,
+.sen-btn-agregar:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.sen-vacio {
+    margin: 0;
+    padding: 28px 18px;
+    text-align: center;
+    color: #94a3b8;
+    font-size: 13px;
+}
+
+
 @keyframes sen-spin {
     to {
         transform: rotate(360deg);

@@ -2,7 +2,9 @@ from pydantic import BaseModel, EmailStr
 from typing import Optional
 from enum import Enum
 from typing import List
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from bson import ObjectId
+from bson.errors import InvalidId
 import re
 
 
@@ -167,3 +169,14 @@ class DashboardStats(BaseModel):
     total_residencias:     Optional[int] = None
     total_camaras:         Optional[int] = None
     alertas_activas:       Optional[int] = None
+
+class SensorRegistro(BaseModel):
+    nombre: str | None = None
+    tipo: str = Field(min_length=1, max_length=40)
+    parametro: str | None = None
+
+class SensorActualizar(BaseModel):
+    nombre: str | None = None
+    tipo: str | None = Field(default=None, min_length=1, max_length=40)
+    parametro: str | None = None
+    activo: bool | None = None

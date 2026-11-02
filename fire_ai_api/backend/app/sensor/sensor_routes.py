@@ -3,6 +3,8 @@ import os
 import re
 from datetime import datetime, timezone
 
+from bson import ObjectId
+from bson.errors import InvalidId
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo.errors import DuplicateKeyError
@@ -11,6 +13,7 @@ from app.database.mongo import db
 from app.sensor.sensor_service import guardar_datos_sensor
 from app.monitoreo.calibracion import calcular_baseline
 from app.auth.dependencies import get_current_user
+from app.auth.schemas import SensorRegistro, SensorActualizar
 from app.utils.location import puede_ver_location
 
 router = APIRouter(prefix="/sensores", tags=["Sensores"])
@@ -31,12 +34,6 @@ class LecturaSensor(BaseModel):
     aire: float = 0
     humedad: float = 0
     co: float = 0
-
-
-class SensorRegistro(BaseModel):
-    nombre: str | None = None
-    tipo: str = Field(min_length=1, max_length=40)
-    parametro: str | None = None
 
 
 # ═════════════ Ingesta (ESP32) ═════════════
@@ -62,6 +59,22 @@ async def recalcular_baseline(location_id: str, current_user: dict = Depends(get
 
 
 # ═════════════ Sensores registrados ═════════════
+
+def _oid(sensor_id: str) -> ObjectId:
+    try:
+        return ObjectId(sensor_id)
+    except (InvalidId, TypeError):
+        raise HTTPException(status_code=400, detail="ID de sensor inválido")
+
+
+async def _get_sensor_autorizado(sensor_id: str, current_user: dict) -> dict:
+    sensor = await db.sensores_registrados.find_one({"_id": _oid(sensor_id)})
+    if not sensor:
+        raise HTTPException(status_code=404, detail="Sensor no encontrado")
+    if not puede_ver_location(current_user, sensor["location_id"]):
+        raise HTTPException(status_code=403, detail="Sin acceso")
+    return sensor
+
 
 @router.post("/registrar")
 async def registrar_sensor(data: SensorRegistro, current_user: dict = Depends(get_current_user)):
@@ -114,6 +127,64 @@ async def listar_sensores_registrados(current_user: dict = Depends(get_current_u
     for d in docs:
         d["_id"] = str(d["_id"])
     return docs
+
+
+@router.put("/registrados/{sensor_id}")
+async def editar_sensor(sensor_id: str, data: SensorActualizar,
+                        current_user: dict = Depends(get_current_user)):
+    sensor = await _get_sensor_autorizado(sensor_id, current_user)
+
+    cambios = data.model_dump(exclude_unset=True)
+    if not cambios:
+        raise HTTPException(status_code=400, detail="No hay cambios para aplicar")
+
+    tipo_anterior = sensor["tipo"]
+    if "tipo" in cambios:
+        nuevo_tipo = (cambios["tipo"] or "").strip().upper()
+        if not nuevo_tipo:
+            raise HTTPException(status_code=400, detail="El tipo de sensor es obligatorio")
+        cambios["tipo"] = nuevo_tipo
+
+        # Evitar duplicados (excluyendo este mismo sensor)
+        duplicado = await db.sensores_registrados.find_one({
+            "_id": {"$ne": sensor["_id"]},
+            "location_id": sensor["location_id"],
+            "tipo": {"$regex": f"^{re.escape(nuevo_tipo)}$", "$options": "i"},
+        })
+        if duplicado:
+            raise HTTPException(status_code=409, detail="Ese sensor ya está registrado")
+
+    cambios["fecha_actualizacion"] = datetime.now(timezone.utc)
+
+    try:
+        await db.sensores_registrados.update_one({"_id": sensor["_id"]}, {"$set": cambios})
+    except DuplicateKeyError:
+        raise HTTPException(status_code=409, detail="Ese sensor ya está registrado")
+
+    # Si cambió el tipo, actualizar la lista del ESP32 (dos operaciones: Mongo
+    # no permite $pull y $addToSet sobre el mismo campo en un solo update)
+    if cambios.get("tipo") and cambios["tipo"] != tipo_anterior:
+        filtro = {"location_id": sensor["location_id"],
+                  "tipo": {"$regex": "^esp32$", "$options": "i"}}
+        await db.dispositivos_iot.update_one(filtro, {"$pull": {"sensores": tipo_anterior}})
+        await db.dispositivos_iot.update_one(filtro, {"$addToSet": {"sensores": cambios["tipo"]}})
+
+    actualizado = await db.sensores_registrados.find_one({"_id": sensor["_id"]})
+    actualizado["_id"] = str(actualizado["_id"])
+    return actualizado
+
+
+@router.delete("/registrados/{sensor_id}")
+async def eliminar_sensor(sensor_id: str, current_user: dict = Depends(get_current_user)):
+    sensor = await _get_sensor_autorizado(sensor_id, current_user)
+
+    await db.sensores_registrados.delete_one({"_id": sensor["_id"]})
+    await db.dispositivos_iot.update_one(
+        {"location_id": sensor["location_id"],
+         "tipo": {"$regex": "^esp32$", "$options": "i"}},
+        {"$pull": {"sensores": sensor["tipo"]}},
+    )
+    return {"msg": "Sensor eliminado", "id": sensor_id}
 
 
 # ═════════════ Lecturas ═════════════

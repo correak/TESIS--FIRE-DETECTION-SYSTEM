@@ -3,21 +3,33 @@ import {
     LineChart, Line, XAxis, YAxis, Tooltip,
     ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
-import ModalAddSensor from "../components/modal/ModalAddSensor";
-import "../styles/sensor.css";
-import { FaCircle, FaFire } from "react-icons/fa";
+import ExcelJS from "exceljs";
+import { saveAs } from "file-saver";
+
+import { FaFire } from "react-icons/fa";
 import { RiFileExcel2Fill, RiFireFill } from "react-icons/ri";
 import { IoAddOutline, IoWaterOutline } from "react-icons/io5";
-import { MdOutlineCleaningServices, MdAir, MdOutlineDevicesOther, MdWifi, MdWifiOff, MdSensors } from "react-icons/md";
+import {
+    MdOutlineCleaningServices, MdAir, MdOutlineDevicesOther, MdWifi, MdWifiOff,
+    MdSensors, MdEdit, MdDeleteOutline, MdScience,
+} from "react-icons/md";
 import { TbWind } from "react-icons/tb";
 import { WiThermometer } from "react-icons/wi";
 import { BsCloudFog2 } from "react-icons/bs";
+
 import SensorIcon from "../assets/images/sensor_sen.png";
-import ExcelJS from "exceljs";
-import { saveAs } from "file-saver";
+import ModalAddSensor from "../components/modal/ModalAddSensor";
+import ModalEditSensor from "../components/modal/ModalEditSensor";
+import ModalDeleteUser from "../components/modal/ModalDeleteUser";
 import ModalMessage from "../components/modal/ModalMessage";
+import ModalSimulador from "../components/modal/ModalSimulador";
+import "../styles/sensor.css";
 
 const API = import.meta.env.VITE_API_URL;
+const TZ = "America/Lima";
+
+// Simulador: ponlo en false (y quita el router del main.py) antes de la entrega final
+const SIMULADOR_ON = true;
 
 /* ═════════════ Constantes ═════════════ */
 
@@ -26,7 +38,7 @@ const NIVEL_BG = {
     CRITICAL: "rgba(239, 68, 68, 0.15)", HIGH: "rgba(249, 115, 22, 0.15)",
     MEDIUM: "rgba(234, 179, 8, 0.15)", LOW: "rgba(34, 197, 94, 0.15)",
 };
-const NIVEL_CIRCLE_COLOR = { CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#eab308", LOW: "#22c55e" };
+const NIVEL_CIRCLE_COLOR = NIVEL_COLOR;
 const NIVEL_TEXTO = { CRITICAL: "Crítico", HIGH: "Alto", MEDIUM: "Medio", LOW: "Bajo" };
 
 const CARDS_USER = [
@@ -53,14 +65,35 @@ const SENSOR_KEYS_MAP = {
 
 const TIPOS_CON_GRAFICA = Object.keys(SENSOR_KEYS_MAP);
 
-const DEVICE_INFO_MOCK = { señal: "Excelente", firmware: "v1.2.0", latencia: "80 ms", ultimoEnvio: "Hace 5 seg." };
+const DEVICE_INFO_MOCK = { señal: "Excelente", firmware: "v1.2.0", latencia: "80 ms" };
 
 const OPCIONES_FILAS = [10, 20, 50];
 const FILTROS_VACIOS = { residente: "", locationId: "", nivel: "", fechaDesde: "", fechaHasta: "" };
 
+const UMBRALES_EXCEL = {
+    humo: [300, "FFF97316"],
+    gas: [200, "FFFBBF24"],
+    temperatura: [45, "FFEF4444"],
+    co: [50, "FFA855F7"],
+    aire: [800, "FF818CF8"],
+};
+const COLOR_NIVEL_EXCEL = { LOW: "FF22C55E", MEDIUM: "FFEAB308", HIGH: "FFF97316", CRITICAL: "FFEF4444" };
+
+const ESTILO_INSIGNIA_ROL = {
+    display: "inline-flex", alignItems: "center",
+    padding: "4px 12px", borderRadius: 999,
+    fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase",
+    color: "#c7d2fe",
+    background: "#10111d",
+    border: "1px solid rgba(129, 140, 248, 0.35)",
+};
+
 /* ═════════════ Helpers ═════════════ */
 
 const authHeaders = (token) => ({ Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" });
+
+// Si el timestamp no trae zona horaria, el backend manda UTC: se le agrega la Z
+const aISO = (ts) => (/Z$|[+-]\d{2}:?\d{2}$/.test(ts) ? ts : `${ts}Z`);
 
 function calcularNivel(valor, umbral) {
     if (valor >= umbral.critical) return "CRITICAL";
@@ -69,19 +102,19 @@ function calcularNivel(valor, umbral) {
     return "LOW";
 }
 
-function nivelLabel(n) {
-    return <span>{NIVEL_TEXTO[n] || "—"}</span>;
-}
+const nivelLabel = (n) => <span>{NIVEL_TEXTO[n] || "—"}</span>;
 
-const TZ = "America/Lima";
+const fechaCorta = (ts) => {
+    if (!ts) return "—";
+    const d = new Date(aISO(ts));
+    return isNaN(d.getTime()) ? "—" : d.toLocaleDateString("es-PE", { timeZone: TZ });
+};
 
 const formatearHistorial = (hist) =>
     (Array.isArray(hist) ? hist : []).map((h) => {
         let hora = "—", fecha = "—", fechaISO = "";
         if (h.timestamp) {
-            // Si no trae zona horaria, el backend manda UTC: se le agrega la Z
-            const iso = /Z$|[+-]\d{2}:?\d{2}$/.test(h.timestamp) ? h.timestamp : `${h.timestamp}Z`;
-            const d = new Date(iso);
+            const d = new Date(aISO(h.timestamp));
             if (!isNaN(d.getTime())) {
                 const p = Object.fromEntries(
                     new Intl.DateTimeFormat("en-CA", {
@@ -107,16 +140,7 @@ function cardsDeSensores(sensores) {
         .filter(Boolean);
 }
 
-/* ═════════════ Exportar a Excel (compartido) ═════════════ */
-
-const UMBRALES_EXCEL = {
-    humo: [300, "FFF97316"],
-    gas: [200, "FFFBBF24"],
-    temperatura: [45, "FFEF4444"],
-    co: [50, "FFA855F7"],
-    aire: [800, "FF818CF8"],
-};
-const COLOR_NIVEL_EXCEL = { LOW: "FF22C55E", MEDIUM: "FFEAB308", HIGH: "FFF97316", CRITICAL: "FFEF4444" };
+/* ═════════════ Exportar a Excel ═════════════ */
 
 async function exportarExcelHistorial({ filas, dispositivos, titulo, incluirAire, archivo }) {
     try {
@@ -228,15 +252,6 @@ async function exportarExcelHistorial({ filas, dispositivos, titulo, incluirAire
 
 /* ═════════════ Componentes compartidos ═════════════ */
 
-const ESTILO_INSIGNIA_ROL = {
-    display: "inline-flex", alignItems: "center",
-    padding: "4px 12px", borderRadius: 999,
-    fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase",
-    color: "#c7d2fe",
-    background: "#10111d",
-    border: "1px solid rgba(129, 140, 248, 0.35)",
-};
-
 function SensorHeroBanner({ titulo, subtitulo, badge, metricas }) {
     return (
         <div className="sen-banner">
@@ -280,6 +295,15 @@ function BarraAcciones({ children }) {
             </div>
             <div style={{ height: 1, borderBottom: "1px solid #344053", margin: "0 10px 15px" }} />
         </>
+    );
+}
+
+function BotonSimulador({ onClick }) {
+    if (!SIMULADOR_ON) return null;
+    return (
+        <button className="sen-btn-export" onClick={onClick}>
+            <MdScience /> Simulador
+        </button>
     );
 }
 
@@ -465,7 +489,16 @@ const ChipsSensores = ({ sensores, grande = false }) => (
     </div>
 );
 
-/* ═════════════ Drawer de dispositivo ═════════════ */
+function PillEstado({ activo }) {
+    return (
+        <span className="sen-estado-pill"
+            style={!activo ? { background: "rgba(148,163,184,0.1)", color: "#94a3b8" } : {}}>
+            {activo ? "Activo" : "Inactivo"}
+        </span>
+    );
+}
+
+/* ═════════════ Drawers ═════════════ */
 
 function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal }) {
     const loc = liveData.find((l) => l.location_id === disp.location_id);
@@ -531,7 +564,73 @@ function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal }) {
     );
 }
 
-/* ═════════════ Carga de datos ═════════════ */
+function DrawerSensor({ sensor, ultimoDoc, onClose, onEditar, onEliminar }) {
+    const claves = SENSOR_KEYS_MAP[sensor.tipo] || [];
+    const cards = claves.map(({ key }) => CARDS_FULL.find((c) => c.key === key)).filter(Boolean);
+
+    const info = [
+        { label: "Tipo", valor: sensor.tipo },
+        { label: "Parámetro", valor: sensor.parametro || "—" },
+        { label: "Registrado", valor: fechaCorta(sensor.fecha_registro) },
+        { label: "Actualizado", valor: fechaCorta(sensor.fecha_actualizacion) },
+    ];
+
+    return (
+        <>
+            <div className="sen-drawer-overlay" onClick={onClose} />
+            <div className="sen-drawer">
+                <div className="sen-drawer-header">
+                    <div>
+                        <p className="sen-drawer-titulo">{sensor.nombre || sensor.tipo}</p>
+                        <p className="sen-drawer-sub">{sensor.tipo}</p>
+                    </div>
+                    <button className="sen-drawer-close" onClick={onClose}>✕</button>
+                </div>
+                <div className="sen-divider" />
+
+                <div className="sen-drawer-section">
+                    <p className="sen-section-label">Lectura actual</p>
+                    {cards.length === 0 ? (
+                        <p style={{ color: "#94a3b8", fontSize: 12, margin: 0 }}>Este tipo de sensor no tiene lecturas asociadas.</p>
+                    ) : (
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                            {cards.map((card) => (
+                                <CardSensor key={card.key} card={card} valor={ultimoDoc?.[card.key] ?? 0} />
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                <div className="sen-drawer-section">
+                    <p className="sen-section-label">Información</p>
+                    <div className="sen-drawer-info-grid">
+                        {info.map(({ label, valor }) => (
+                            <div key={label} className="sen-drawer-info-item">
+                                <span className="sen-drawer-info-label">{label}</span>
+                                <span className="sen-drawer-info-val">{valor}</span>
+                            </div>
+                        ))}
+                        <div className="sen-drawer-info-item">
+                            <span className="sen-drawer-info-label">Estado</span>
+                            <PillEstado activo={sensor.activo !== false} />
+                        </div>
+                    </div>
+                </div>
+
+                <div className="sen-drawer-section" style={{ display: "flex", gap: 8, borderBottom: "none" }}>
+                    <button className="sen-btn-agregar" style={{ flex: 1 }} onClick={() => onEditar(sensor)}>
+                        <MdEdit /> Editar
+                    </button>
+                    <button className="sen-btn-peligro" style={{ flex: 1 }} onClick={() => onEliminar(sensor)}>
+                        <MdDeleteOutline /> Eliminar
+                    </button>
+                </div>
+            </div>
+        </>
+    );
+}
+
+/* ═════════════ Carga de datos (admin) ═════════════ */
 
 function useSensoresData(token, esLocal) {
     const [liveData, setLiveData] = useState([]);
@@ -559,7 +658,7 @@ function useSensoresData(token, esLocal) {
                 if (esLocal) {
                     lista = locId
                         ? lista.filter((d) => d.location_id === locId || d.location_id?.startsWith(`${locId}-`))
-                        : [];   // antes: startsWith("") dejaba pasar todo
+                        : [];
                 }
 
                 const entries = await Promise.all(
@@ -603,6 +702,7 @@ function SensorAdmin({ token, esLocal }) {
     const [pagina, setPagina] = useState(1);
     const [filasPorPagina, setFilasPorPagina] = useState(20);
     const [filtros, setFiltros] = useState(FILTROS_VACIOS);
+    const [simAbierto, setSimAbierto] = useState(false);
 
     const cambiarTab = (key) => { setTab(key); setFiltros(FILTROS_VACIOS); setPagina(1); };
     useEffect(() => { setPagina(1); }, [filtros]);
@@ -713,6 +813,7 @@ function SensorAdmin({ token, esLocal }) {
     return (
         <div className="sen-page">
             <BarraAcciones>
+                <BotonSimulador onClick={() => setSimAbierto(true)} />
                 <button className="sen-btn-export" onClick={exportar}><RiFileExcel2Fill /> Exportar</button>
                 {!esLocal && (
                     <button className="sen-btn-agregar" onClick={() => setModalAbierto(true)}>
@@ -935,9 +1036,15 @@ function SensorAdmin({ token, esLocal }) {
                     onClose={() => setDrawerDisp(null)}
                 />
             )}
+
+            {simAbierto && (
+                <ModalSimulador token={token} locationId={graficaLoc || null} onClose={() => setSimAbierto(false)} />
+            )}
         </div>
     );
 }
+
+/* ═════════════ Panel Residente ═════════════ */
 
 function SensorResidente({ token }) {
     const locationId = JSON.parse(localStorage.getItem("userData") || "{}")?.vivienda?.location_id || "";
@@ -947,16 +1054,26 @@ function SensorResidente({ token }) {
     const [dispositivos, setDispositivos] = useState([]);
     const [registrados, setRegistrados] = useState([]);
     const [grafica, setGrafica] = useState("");
-    const [modalAbierto, setModalAbierto] = useState(false);
-    const [mensajeRegistro, setMensajeRegistro] = useState(null);
     const [cargando, setCargando] = useState(true);
     const [esp32Online, setEsp32Online] = useState(false);
+    const [recarga, setRecarga] = useState(0);
+
+    const [tab, setTab] = useState("historial");
     const [filtroNivel, setFiltroNivel] = useState("");
     const [filtroFecha, setFiltroFecha] = useState("");
     const [pagina, setPagina] = useState(1);
     const [filasPorPagina, setFilasPorPagina] = useState(20);
-    const [recarga, setRecarga] = useState(0);
 
+    const [modalAbierto, setModalAbierto] = useState(false);
+    const [mensajeRegistro, setMensajeRegistro] = useState(null);
+    const [sensorDrawer, setSensorDrawer] = useState(null);
+    const [sensorEditar, setSensorEditar] = useState(null);
+    const [sensorEliminar, setSensorEliminar] = useState(null);
+    const [eliminando, setEliminando] = useState(false);
+    const [errorEliminar, setErrorEliminar] = useState("");
+    const [simAbierto, setSimAbierto] = useState(false);
+
+    /* ── Carga de datos ── */
     useEffect(() => {
         if (!locationId) { setCargando(false); return; }
         let activo = true;
@@ -987,8 +1104,7 @@ function SensorResidente({ token }) {
 
                 if (ult?.timestamp) {
                     setUltimoDoc(ult);
-                    const ts = /Z$|[+-]\d{2}:?\d{2}$/.test(ult.timestamp) ? ult.timestamp : `${ult.timestamp}Z`;
-                    setEsp32Online((Date.now() - new Date(ts).getTime()) / 1000 < 45);
+                    setEsp32Online((Date.now() - new Date(aISO(ult.timestamp)).getTime()) / 1000 < 45);
                 } else {
                     setUltimoDoc(null);
                     setEsp32Online(false);
@@ -1008,7 +1124,7 @@ function SensorResidente({ token }) {
 
     useEffect(() => { setPagina(1); }, [filtroNivel, filtroFecha]);
 
-    /* ── Sensores = los de todos los dispositivos + los registrados ── */
+    /* ── Derivados ── */
     const tiposSensores = useMemo(() => [...new Set([
         ...dispositivos.flatMap((d) => d.sensores || []),
         ...registrados.map((s) => s.tipo),
@@ -1044,6 +1160,12 @@ function SensorResidente({ token }) {
     const totalPaginas = Math.max(1, Math.ceil(historialFiltrado.length / filasPorPagina));
     const historialPaginado = historialFiltrado.slice((pagina - 1) * filasPorPagina, pagina * filasPorPagina);
 
+    const tabsResidente = [
+        { key: "historial", label: "Historial" },
+        { key: "sensores", label: "Mis sensores" },
+    ];
+
+    /* ── Acciones ── */
     const exportarCSV = () => {
         const cols = ["fecha", "hora", "humo", "gas", "temperatura", "co", "humedad", "aire", "nivel"];
         const filas = [...historial].reverse().map((d) => cols.map((c) => d[c] ?? "").join(","));
@@ -1055,7 +1177,7 @@ function SensorResidente({ token }) {
 
     const alRegistrarSensor = () => {
         setModalAbierto(false);
-        setRecarga((n) => n + 1);   // refresca el contador al instante
+        setRecarga((n) => n + 1);
         setMensajeRegistro(
             dispositivos.length
                 ? { title: "¡Registro exitoso!", description: "El sensor se registró correctamente." }
@@ -1066,6 +1188,40 @@ function SensorResidente({ token }) {
         );
     };
 
+    const alModificarSensor = (titulo, descripcion) => {
+        setSensorEditar(null);
+        setSensorEliminar(null);
+        setSensorDrawer(null);
+        setRecarga((n) => n + 1);
+        setMensajeRegistro({ title: titulo, description: descripcion });
+    };
+
+    const cerrarEliminar = () => {
+        if (eliminando) return;
+        setSensorEliminar(null);
+        setErrorEliminar("");
+    };
+
+    const confirmarEliminar = async () => {
+        setEliminando(true);
+        setErrorEliminar("");
+        try {
+            const res = await fetch(`${API}/sensores/registrados/${sensorEliminar._id}`, {
+                method: "DELETE",
+                headers: authHeaders(token),
+            });
+            if (!res.ok) {
+                const j = await res.json().catch(() => ({}));
+                throw new Error(typeof j.detail === "string" ? j.detail : "No se pudo eliminar el sensor");
+            }
+            alModificarSensor("Sensor eliminado", "El sensor se eliminó correctamente.");
+        } catch (e) {
+            setErrorEliminar(e.message);
+        } finally {
+            setEliminando(false);
+        }
+    };
+
     return (
         <div className="sen-page">
             <BarraAcciones>
@@ -1073,6 +1229,7 @@ function SensorResidente({ token }) {
                     <span className="sen-esp32-dot" />
                     ESP32 {esp32Online ? "En línea" : "Sin conexión"}
                 </div>
+                <BotonSimulador onClick={() => setSimAbierto(true)} />
                 <button className="sen-btn-export" onClick={exportarCSV}><RiFileExcel2Fill /> Exportar</button>
                 <button className="sen-btn-agregar" onClick={() => setModalAbierto(true)}>
                     <IoAddOutline /> Registrar Sensor
@@ -1136,74 +1293,142 @@ function SensorResidente({ token }) {
                         lineas={lineasActivas}
                     />
 
-                    <div className="sen-filtros-grid" style={{ marginBottom: "1.25rem" }}>
-                        <div className="sen-filtro-field">
-                            <label className="sen-filtro-label">Nivel de riesgo</label>
-                            <select className="sen-filtro-select" value={filtroNivel}
-                                onChange={(e) => setFiltroNivel(e.target.value)}>
-                                <option value="">Todos</option>
-                                <option value="CRITICAL">Crítico</option>
-                                <option value="HIGH">Alto</option>
-                                <option value="MEDIUM">Medio</option>
-                                <option value="LOW">Bajo</option>
-                            </select>
-                        </div>
-                        <div className="sen-filtro-field">
-                            <label className="sen-filtro-label">Fecha</label>
-                            <input type="date" className="sen-filtro-input" value={filtroFecha}
-                                onChange={(e) => setFiltroFecha(e.target.value)} />
-                        </div>
-                        <BotonLimpiar onClick={() => { setFiltroNivel(""); setFiltroFecha(""); }} />
-                    </div>
+                    <Tabs tabs={tabsResidente} tab={tab} onChange={setTab} />
 
-                    <div className="sen-tabla-card">
-                        <div className="sen-tabla-head">
-                            <p className="sen-section-label" style={{ margin: 0 }}>
-                                Últimos registros : N° {historialFiltrado.length} registros
-                            </p>
-                        </div>
-                        <div className="sen-tabla-wrap">
-                            <table className="sen-tabla">
-                                <thead>
-                                    <tr>
-                                        <th>Hora</th>
-                                        {cards.map(({ key, label }) => <th key={key}>{label}</th>)}
-                                        <th>Riesgo</th>
-                                        <th>Estado</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {historialPaginado.map((d, i) => {
-                                        const niv = d.nivel || "LOW";
-                                        return (
-                                            <tr key={`${d.timestamp}-${i}`}>
-                                                <td style={{ color: "#64748b", fontFamily: "monospace", fontSize: 11 }}>{d.hora}</td>
-                                                {cards.map((cfg) => (
-                                                    <td key={cfg.key} style={{ color: d[cfg.key] > cfg.umbral.medium ? cfg.color : "#94a3b8" }}>
-                                                        {d[cfg.key] ?? 0}{cfg.unidad}
-                                                    </td>
-                                                ))}
-                                                <td>
-                                                    <span className="sen-tabla-nivel" style={{ color: NIVEL_COLOR[niv], background: NIVEL_BG[niv] }}>
-                                                        {nivelLabel(niv)}
-                                                    </span>
-                                                </td>
-                                                <td>
-                                                    <span className="sen-estado-pill"><span className="sen-estado-dot" />Activo</span>
-                                                </td>
+                    {/* ═════ Pestaña: Historial ═════ */}
+                    {tab === "historial" && (
+                        <>
+                            <div className="sen-filtros-grid" style={{ marginBottom: "1.25rem" }}>
+                                <div className="sen-filtro-field">
+                                    <label className="sen-filtro-label">Nivel de riesgo</label>
+                                    <select className="sen-filtro-select" value={filtroNivel}
+                                        onChange={(e) => setFiltroNivel(e.target.value)}>
+                                        <option value="">Todos</option>
+                                        <option value="CRITICAL">Crítico</option>
+                                        <option value="HIGH">Alto</option>
+                                        <option value="MEDIUM">Medio</option>
+                                        <option value="LOW">Bajo</option>
+                                    </select>
+                                </div>
+                                <div className="sen-filtro-field">
+                                    <label className="sen-filtro-label">Fecha</label>
+                                    <input type="date" className="sen-filtro-input" value={filtroFecha}
+                                        onChange={(e) => setFiltroFecha(e.target.value)} />
+                                </div>
+                                <BotonLimpiar onClick={() => { setFiltroNivel(""); setFiltroFecha(""); }} />
+                            </div>
+
+                            <div className="sen-tabla-card">
+                                <div className="sen-tabla-head">
+                                    <p className="sen-section-label" style={{ margin: 0 }}>
+                                        Últimos registros : N° {historialFiltrado.length} registros
+                                    </p>
+                                </div>
+                                <div className="sen-tabla-wrap">
+                                    <table className="sen-tabla">
+                                        <thead>
+                                            <tr>
+                                                <th>Hora</th>
+                                                {cards.map(({ key, label }) => <th key={key}>{label}</th>)}
+                                                <th>Riesgo</th>
+                                                <th>Estado</th>
                                             </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
+                                        </thead>
+                                        <tbody>
+                                            {historialPaginado.map((d, i) => {
+                                                const niv = d.nivel || "LOW";
+                                                return (
+                                                    <tr key={`${d.timestamp}-${i}`}>
+                                                        <td style={{ color: "#64748b", fontFamily: "monospace", fontSize: 11 }}>{d.hora}</td>
+                                                        {cards.map((cfg) => (
+                                                            <td key={cfg.key} style={{ color: d[cfg.key] > cfg.umbral.medium ? cfg.color : "#94a3b8" }}>
+                                                                {d[cfg.key] ?? 0}{cfg.unidad}
+                                                            </td>
+                                                        ))}
+                                                        <td>
+                                                            <span className="sen-tabla-nivel" style={{ color: NIVEL_COLOR[niv], background: NIVEL_BG[niv] }}>
+                                                                {nivelLabel(niv)}
+                                                            </span>
+                                                        </td>
+                                                        <td>
+                                                            <span className="sen-estado-pill"><span className="sen-estado-dot" />Activo</span>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <Paginador pagina={pagina} setPagina={setPagina} totalPaginas={totalPaginas}
+                                    filasPorPagina={filasPorPagina}
+                                    onFilasChange={(n) => { setFilasPorPagina(n); setPagina(1); }} />
+                            </div>
+                        </>
+                    )}
+
+                    {/* ═════ Pestaña: Mis sensores ═════ */}
+                    {tab === "sensores" && (
+                        <div className="sen-tabla-card">
+                            <div className="sen-tabla-head">
+                                <p className="sen-section-label" style={{ margin: 0 }}>
+                                    Mis sensores registrados : N° {registrados.length}
+                                </p>
+                            </div>
+                            {registrados.length === 0 ? (
+                                <p className="sen-vacio">Aún no has registrado sensores. Usa el botón «Registrar Sensor».</p>
+                            ) : (
+                                <div className="sen-tabla-wrap">
+                                    <table className="sen-tabla">
+                                        <thead>
+                                            <tr>
+                                                <th>Nombre</th><th>Tipo</th><th>Parámetro</th>
+                                                <th>Lectura actual</th><th>Registrado</th><th>Estado</th>
+                                                <th style={{ textAlign: "right" }}>Acciones</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {registrados.map((s) => {
+                                                const claves = SENSOR_KEYS_MAP[s.tipo] || [];
+                                                return (
+                                                    <tr key={s._id} className="sen-fila-clickeable" onClick={() => setSensorDrawer(s)}>
+                                                        <td style={{ color: "#e2e8f0", fontWeight: 500 }}>{s.nombre || "—"}</td>
+                                                        <td><ChipsSensores sensores={[s.tipo]} /></td>
+                                                        <td style={{ color: "#94a3b8" }}>{s.parametro || "—"}</td>
+                                                        <td style={{ color: "#94a3b8" }}>
+                                                            {claves.length
+                                                                ? claves.map(({ key, label }) => {
+                                                                    const c = CARDS_FULL.find((x) => x.key === key);
+                                                                    return `${label} ${ultimoDoc?.[key] ?? 0}${c?.unidad || ""}`;
+                                                                }).join(" · ")
+                                                                : "—"}
+                                                        </td>
+                                                        <td style={{ color: "#64748b" }}>{fechaCorta(s.fecha_registro)}</td>
+                                                        <td><PillEstado activo={s.activo !== false} /></td>
+                                                        <td>
+                                                            <div className="sen-acciones">
+                                                                <button className="sen-btn-icono" title="Editar"
+                                                                    onClick={(e) => { e.stopPropagation(); setSensorEditar(s); }}>
+                                                                    <MdEdit size={16} />
+                                                                </button>
+                                                                <button className="sen-btn-icono peligro" title="Eliminar"
+                                                                    onClick={(e) => { e.stopPropagation(); setSensorEliminar(s); }}>
+                                                                    <MdDeleteOutline size={16} />
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
                         </div>
-                        <Paginador pagina={pagina} setPagina={setPagina} totalPaginas={totalPaginas}
-                            filasPorPagina={filasPorPagina}
-                            onFilasChange={(n) => { setFilasPorPagina(n); setPagina(1); }} />
-                    </div>
+                    )}
                 </>
             )}
 
+            {/* ═════ Modales y drawers ═════ */}
             {modalAbierto && (
                 <ModalAddSensor modo="sensor"
                     onCerrar={() => setModalAbierto(false)}
@@ -1218,6 +1443,38 @@ function SensorResidente({ token }) {
                 description={mensajeRegistro?.description || ""}
                 buttonText="Aceptar"
             />
+
+            {sensorDrawer && (
+                <DrawerSensor
+                    sensor={sensorDrawer}
+                    ultimoDoc={ultimoDoc}
+                    onClose={() => setSensorDrawer(null)}
+                    onEditar={(s) => { setSensorDrawer(null); setSensorEditar(s); }}
+                    onEliminar={(s) => { setSensorDrawer(null); setSensorEliminar(s); }}
+                />
+            )}
+
+            {sensorEditar && (
+                <ModalEditSensor
+                    sensor={sensorEditar}
+                    token={token}
+                    onClose={() => setSensorEditar(null)}
+                    onSaved={() => setRecarga((n) => n + 1)}
+                />
+            )}
+
+            <ModalDeleteUser
+                isOpen={!!sensorEliminar}
+                onClose={cerrarEliminar}
+                onDelete={confirmarEliminar}
+                loading={eliminando}
+                message={
+                    errorEliminar ||
+                    `¿Deseas eliminar el sensor "${sensorEliminar?.nombre || sensorEliminar?.tipo || ""}"? Esta acción no se puede deshacer.`
+                }
+            />
+
+            {simAbierto && <ModalSimulador token={token} onClose={() => setSimAbierto(false)} />}
         </div>
     );
 }
