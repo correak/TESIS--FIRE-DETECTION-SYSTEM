@@ -293,4 +293,7 @@ Sistema propuesto:
 
 
 VITE_API_URL=https://police-kite-trouble.ngrok-free.dev
-VITE_WS_URL=wss://police-kite-trouble.ngrok-free.dev
+VITE_WS_URL=wss://police-kite-trouble.ngrok-free.
+
+
+-----------------------------------------------
