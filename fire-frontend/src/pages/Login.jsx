@@ -7,6 +7,7 @@ import logoFireSy from "../assets/images/fireSy_log3.png";
 import { useGoogleLogin } from "@react-oauth/google";
 import { useToastGlobal } from "../components/ui/ToastContext";
 import ModalMessage from "../components/modal/ModalMessage";
+import { BiArrowBack } from "react-icons/bi";
 
 // Detecta si el backend no responde (sin conexión, caído o dormido)
 const isServerDown = (err) =>
@@ -73,6 +74,13 @@ export default function Login() {
       }
       setError(err.response?.data?.detail || "Credenciales incorrectas");
     }
+  };
+
+  // Volver al paso del correo (limpia contraseña y error)
+  const handleBack = () => {
+    setStep("email");
+    setPassword("");
+    setError("");
   };
 
   // google
@@ -191,6 +199,17 @@ export default function Login() {
               </>
             ) : (
               <>
+                <div className="firesy-back-row">
+                  <button
+                    type="button"
+                    className="firesy-back-btn"
+                    onClick={handleBack}
+                    aria-label="Volver al correo"
+                  >
+                    <BiArrowBack />
+                  </button>
+                  <span className="firesy-back-email">{email}</span>
+                </div>
                 <label className="firesy-label">Contraseña</label>
                 <input
                   type="password"
@@ -198,6 +217,7 @@ export default function Login() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="firesy-input"
+                  autoFocus
                   required
                 />
               </>
