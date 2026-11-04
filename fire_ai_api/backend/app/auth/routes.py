@@ -61,6 +61,45 @@ def build_vivienda_location_query(loc_id: str, extra: dict | None = None) -> dic
         query.update(extra)
     return query
 
+VENTANA_SENSOR_SEG = 45 
+
+async def estado_dispositivos(user: dict) -> dict:
+    ahora = datetime.now(timezone.utc)
+    loc_id = (user.get("vivienda") or {}).get("location_id")
+
+    # ESP32: antigüedad de la última lectura
+    esp32_activo, segundos = False, None
+    if loc_id:
+        doc = await db.sensores.find_one(
+            {"location_id": loc_id}, sort=[("timestamp", -1)],
+            projection={"timestamp": 1},
+        )
+        ts = doc.get("timestamp") if doc else None
+        if ts:
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            segundos = (ahora - ts).total_seconds()
+            esp32_activo = segundos < VENTANA_SENSOR_SEG
+
+    # Cámaras: mismos helpers que /camaras/reportes
+    camaras = await db.cameras.find({"user_id": str(user["_id"])}).to_list(20)
+    activas = 0
+    for c in camaras:
+        ult = None
+        if not c.get("url_stream"):  # cámara local: manda la última detección
+            d = await db.detecciones_camara.find_one(
+                {"camera_id": str(c["_id"])}, sort=[("timestamp", -1)],
+                projection={"timestamp": 1},
+            )
+            ult = d.get("timestamp") if d else None
+        if esta_online(referencia_conexion(c, ult), ahora):
+            activas += 1
+
+    return {
+        "esp32_activo": esp32_activo,
+        "camaras_activas": activas,
+        "segundos_desde_ultimo_envio": segundos,
+    }
 
 # login normal
 @router.post("/login")
@@ -553,8 +592,10 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
     if "error" in stats:
         raise HTTPException(status_code=400, detail=stats["error"])
 
-    # agregamos el teléfono del usuario a las stats para que el Front pueda usarlo en caso de alertas
     stats["telefono_notificacion"] = current_user.get("telefono")
+
+    if current_user["role"] == "user":
+        stats.update(await estado_dispositivos(current_user))
 
     return stats
 

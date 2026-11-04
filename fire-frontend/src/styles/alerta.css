@@ -1607,7 +1607,6 @@ div:has(.al-page) {
   color: #64748b;
 }
 
-/* ---------- Lista de tarjetas horizontales (colores de CameraCard) ---------- */
 .res-alert-list {
   display: flex;
   flex-direction: column;
@@ -1737,6 +1736,8 @@ div:has(.al-page) {
   cursor: pointer;
   transition: color 0.2s, border-color 0.2s;
 }
+
+
 
 .res-btn-ocultar:hover {
   color: #ef4444;

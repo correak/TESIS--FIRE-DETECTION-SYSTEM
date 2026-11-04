@@ -1,15 +1,13 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { GoogleMap, useJsApiLoader, Marker, DirectionsRenderer } from "@react-google-maps/api";
 import { FaFire } from "react-icons/fa";
-import { BsShieldFill } from "react-icons/bs";
-import {
-    TbAlarmSmoke,
-    TbGasStation,
-} from "react-icons/tb";
+import { BsShieldFill, BsCloudFog2 } from "react-icons/bs";
+import { TbAlarmSmoke } from "react-icons/tb";
 import { WiThermometer } from "react-icons/wi";
-import { BsCloudFog2 } from "react-icons/bs";
-import { MdVideocam, MdOutlineWifiTethering, MdOutlineWifiOff, MdSensors, MdLightMode, MdDarkMode, MdHomeWork, MdWarningAmber, MdCheckCircleOutline } from "react-icons/md";
-import { IoSpeedometerOutline } from "react-icons/io5";
+import {
+    MdVideocam, MdOutlineWifiOff, MdLightMode, MdDarkMode,
+    MdHomeWork, MdWarningAmber, MdCheckCircleOutline,
+} from "react-icons/md";
 import { BiLock, BiNavigation, BiX } from "react-icons/bi";
 import CameraImage from "../components/common/CameraImage";
 import { urlSnapshotProxy } from "../utils/camUrl";
@@ -19,6 +17,13 @@ import flameMarker from "../assets/images/flint_ver4.png";
 import flameAlert from "../assets/images/fire.png";
 
 const GOOGLE_API_KEY = "AIzaSyAaUXCh90Zmcc-S5qpdMI0ooJTqdv7V4g8";
+
+const CENTRO_DEFAULT = { lat: -12.0464, lng: -77.0428 };
+const ZOOM_DEFAULT = 14;
+const LIBRARIES = ["visualization", "routes", "geometry"];
+const UMBRAL_OFFLINE_SEG = 45;
+const INTERVALO_REFRESCO_MS = 15000;
+const COLOR_SIN_DATO = "#64748b";
 
 const mapStyles = [
     { elementType: "geometry", stylers: [{ color: "#0d0d14" }] },
@@ -53,13 +58,6 @@ const mapStyles = [
     { featureType: "road", elementType: "labels", stylers: [{ visibility: "off" }] },
 ];
 
-// Constantes estables (fuera del componente): si se crean dentro, cada re-render genera un
-// objeto nuevo y el mapa vuelve a centrarse solo (por ejemplo, con el refresco cada 15 s).
-const CENTRO_DEFAULT = { lat: -12.0464, lng: -77.0428 };
-const ZOOM_DEFAULT = 14;
-const LIBRARIES = ["visualization", "routes", "geometry"];
-
-// Estilo del mapa en modo claro: base de Google, ocultando POIs/transporte para que quede limpio
 const mapStylesClaro = [
     { featureType: "poi", stylers: [{ visibility: "off" }] },
     { featureType: "transit", stylers: [{ visibility: "off" }] },
@@ -70,6 +68,7 @@ const nivelColor = {
     MEDIUM: { hex: "#fbbf24", cls: "nivel-medium" },
     HIGH: { hex: "#f97316", cls: "nivel-high" },
     CRITICAL: { hex: "#ef4444", cls: "nivel-critical" },
+    SIN_DATOS: { hex: COLOR_SIN_DATO, cls: "nivel-sindatos" },
 };
 
 const nivelLabel = {
@@ -77,14 +76,30 @@ const nivelLabel = {
     MEDIUM: "Advertencia",
     HIGH: "Alerta alta",
     CRITICAL: "Crítico",
+    SIN_DATOS: "Sin datos",
 };
 
-const crearIcono = (nivel) => {
-    const esCritico = nivel === "CRITICAL";
-    const esAlto = nivel === "HIGH";
+const OPCIONES_FILTRO = ["todos", "LOW", "MEDIUM", "HIGH", "CRITICAL", "SIN_DATOS"];
 
-    // Alta / Crítica (peligro): llama roja
-    if (esCritico || esAlto) {
+function sensorOffline(u) {
+    if (!u) return false;
+    if (u.esp32_activo === false) return true;
+    const seg = u.segundos_desde_ultimo_envio;
+    return typeof seg === "number" && seg > UMBRAL_OFFLINE_SEG;
+}
+
+function residenciaSinDatos(u) {
+    const camaras = u.camaras || [];
+    const camarasOff = camaras.length === 0 || camaras.every(c => !c.activa);
+    return sensorOffline(u) && camarasOff;
+}
+
+function nivelVisible(u) {
+    return residenciaSinDatos(u) ? "SIN_DATOS" : (u.nivel || "LOW");
+}
+
+const crearIcono = (nivel) => {
+    if (nivel === "CRITICAL" || nivel === "HIGH") {
         return {
             url: flameAlert,
             scaledSize: new window.google.maps.Size(36, 45),
@@ -92,7 +107,6 @@ const crearIcono = (nivel) => {
         };
     }
 
-    // Nivel Normal: icono de llama (imagen) en lugar del pin verde
     if (nivel === "LOW") {
         return {
             url: flameMarker,
@@ -104,7 +118,7 @@ const crearIcono = (nivel) => {
     return {
         path: "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z",
         fillColor: nivelColor[nivel]?.hex ?? "#a855f7",
-        fillOpacity: 1,
+        fillOpacity: nivel === "SIN_DATOS" ? 0.85 : 1,
         strokeColor: "#fff",
         strokeWeight: 1,
         scale: 1.2,
@@ -117,14 +131,12 @@ function formatearRelativo(valor) {
     const fecha = new Date(valor);
     if (isNaN(fecha.getTime())) return null;
 
-    const diffMs = Date.now() - fecha.getTime();
-    const diffMin = Math.floor(diffMs / 60000);
+    const diffMin = Math.floor((Date.now() - fecha.getTime()) / 60000);
     if (diffMin < 1) return "hace instantes";
     if (diffMin < 60) return `hace ${diffMin}m`;
     const diffH = Math.floor(diffMin / 60);
     if (diffH < 24) return `hace ${diffH}h`;
-    const diffD = Math.floor(diffH / 24);
-    return `hace ${diffD}d`;
+    return `hace ${Math.floor(diffH / 24)}d`;
 }
 
 function CapaCalorGoogle({ map, puntos, activo }) {
@@ -189,7 +201,6 @@ function CapaCalorGoogle({ map, puntos, activo }) {
     return null;
 }
 
-/* ── KPI del banner: número + icono, etiqueta debajo (igual que Alertas) ── */
 function BannerKPI({ icon: Icon, valor, label, color }) {
     return (
         <div className="mp-banner-stat">
@@ -202,15 +213,24 @@ function BannerKPI({ icon: Icon, valor, label, color }) {
     );
 }
 
-/* ── Tarjeta de métrica del card de detalle ── */
-function Metrica({ icon, bg, label, value, full }) {
+function Metrica({ icon, bg, label, value, full, apagado = false }) {
     return (
-        <div className={`mp-metrica ${full ? "mp-metrica--full" : ""}`}>
+        <div className={`mp-metrica ${full ? "mp-metrica--full" : ""}`} style={apagado ? { opacity: 0.7 } : undefined}>
             <div className="mp-metrica-left">
-                <span className="mp-metrica-ico" style={{ background: bg }}>{icon}</span>
+                <span
+                    className="mp-metrica-ico"
+                    style={{
+                        background: apagado ? "rgba(100,116,139,0.15)" : bg,
+                        filter: apagado ? "grayscale(1)" : "none",
+                    }}
+                >
+                    {icon}
+                </span>
                 <div className="mp-metrica-text">
                     <span className="mp-metrica-label">{label}</span>
-                    {!full && <span className="mp-metrica-val">{value}</span>}
+                    {!full && (
+                        <span className="mp-metrica-val" style={apagado ? { color: COLOR_SIN_DATO } : undefined}>{value}</span>
+                    )}
                 </div>
             </div>
             {full && <span className="mp-metrica-val">{value}</span>}
@@ -221,7 +241,7 @@ function Metrica({ icon, bg, label, value, full }) {
 export default function Mapa() {
     const [ubicaciones, setUbicaciones] = useState([]);
     const [historial, setHistorial] = useState([]);
-    const [seleccionado, setSeleccionado] = useState(null);
+    const [seleccionadoId, setSeleccionadoId] = useState(null);
     const [filtro, setFiltro] = useState("todos");
     const [mostrarFiltros, setMostrarFiltros] = useState(false);
     const [vistaCalor, setVistaCalor] = useState(false);
@@ -241,7 +261,6 @@ export default function Mapa() {
         version: "3.64",
     });
 
-    // El tema de la interfaz queda fijo en oscuro; el botón solo cambia el mapa.
     useEffect(() => {
         document.documentElement.setAttribute("data-mapa-theme", "dark");
     }, []);
@@ -252,13 +271,11 @@ export default function Mapa() {
         const headers = { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" };
         const base = import.meta.env.VITE_API_URL;
 
-        // Historial: en paralelo pero sin bloquear
         fetch(`${base}/monitoreo/historial/analisis?limit=200`, { headers })
             .then(r => r.json())
             .then(h => setHistorial(h.data || []))
             .catch(e => console.error("Error historial:", e));
 
-        // Live: pinta apenas llegue
         try {
             const liveRes = await fetch(`${base}/monitoreo/monitor/live`, { headers });
             const data = await liveRes.json();
@@ -274,28 +291,41 @@ export default function Mapa() {
 
     useEffect(() => {
         cargar();
-        const iv = setInterval(cargar, 15000);
+        const iv = setInterval(cargar, INTERVALO_REFRESCO_MS);
         return () => clearInterval(iv);
     }, [cargar]);
 
-    // Calcula la ruta (Cómo llegar) desde la ubicación actual del navegador o el centro predeterminado
+    const limpiarRuta = () => {
+        setDirecciones(null);
+        setPasosRuta([]);
+        setResumenRuta(null);
+    };
+
+    const seleccionar = (u) => {
+        setSeleccionadoId(u.user_id);
+        limpiarRuta();
+    };
+
+    const cerrarPanel = () => {
+        setSeleccionadoId(null);
+        limpiarRuta();
+    };
+
     const calcularRuta = (destinoLat, destinoLng) => {
         if (!window.google || !window.google.maps) return;
         setCalculandoRuta(true);
 
-        const obtenerOrigen = () => {
-            return new Promise((resolve) => {
-                if (navigator.geolocation) {
-                    navigator.geolocation.getCurrentPosition(
-                        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-                        () => resolve(CENTRO_DEFAULT),
-                        { timeout: 5000 }
-                    );
-                } else {
-                    resolve(CENTRO_DEFAULT);
-                }
-            });
-        };
+        const obtenerOrigen = () => new Promise((resolve) => {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+                    () => resolve(CENTRO_DEFAULT),
+                    { timeout: 5000 }
+                );
+            } else {
+                resolve(CENTRO_DEFAULT);
+            }
+        });
 
         obtenerOrigen().then((origen) => {
             const directionsService = new window.google.maps.DirectionsService();
@@ -320,11 +350,20 @@ export default function Mapa() {
         });
     };
 
+    const seleccionado = useMemo(
+        () => ubicaciones.find(u => u.user_id === seleccionadoId) || null,
+        [ubicaciones, seleccionadoId]
+    );
+
+    const conteo = useMemo(() => {
+        const c = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, SIN_DATOS: 0 };
+        ubicaciones.forEach(u => { c[nivelVisible(u)] = (c[nivelVisible(u)] || 0) + 1; });
+        return c;
+    }, [ubicaciones]);
+
     const totalResidencias = ubicaciones.length;
-    const enAlerta = ubicaciones.filter(u => ["CRITICAL", "HIGH"].includes(u.nivel)).length;
-    const enAdvertencia = ubicaciones.filter(u => u.nivel === "MEDIUM").length;
-    const enNormal = ubicaciones.filter(u => u.nivel === "LOW").length;
-    const filtradas = ubicaciones.filter(u => filtro === "todos" || u.nivel === filtro);
+    const enAlerta = conteo.CRITICAL + conteo.HIGH;
+    const filtradas = ubicaciones.filter(u => filtro === "todos" || nivelVisible(u) === filtro);
 
     const historialIncidentes = useMemo(
         () => historial.filter(h => (h.fuego > 0 || h.humo > 0)),
@@ -351,20 +390,16 @@ export default function Mapa() {
                 const stats = statsHistoricoPorZona[u.location_id];
                 const tieneCamaraActiva = u.camaras?.some(c => c.activa);
 
-                // Sin incidentes y sin cámara activa: no hay nada que pintar
                 if (!stats && !tieneCamaraActiva) return null;
 
-                // Base verde (estado normal)
                 let weight = 0.2;
 
-                // Histórico: frecuencia × severidad
                 if (stats) {
                     const freqNorm = stats.count / maxFrecuencia;
                     const sevNorm = Math.min((stats.sumScore / stats.count) / 100, 1);
                     weight = Math.max(weight, freqNorm * 0.5 + sevNorm * 0.5);
                 }
 
-                // Estado actual: nunca se pinta más verde de lo que indica el nivel
                 const piso = { MEDIUM: 0.45, HIGH: 0.7, CRITICAL: 0.9 }[u.nivel] ?? 0;
                 weight = Math.max(weight, piso);
 
@@ -373,7 +408,6 @@ export default function Mapa() {
             .filter(Boolean);
     }, [ubicaciones, statsHistoricoPorZona, maxFrecuencia]);
 
-    // Opciones memoizadas: así el mapa no se reconfigura en cada render
     const mapOptions = useMemo(() => ({
         styles: mapaOscuro ? mapStyles : mapStylesClaro,
         disableDefaultUI: true,
@@ -395,9 +429,13 @@ export default function Mapa() {
         </div>
     );
 
+    const nivelSel = seleccionado ? nivelVisible(seleccionado) : null;
+    const sensoresOff = seleccionado ? sensorOffline(seleccionado) : false;
+    const valorSensor = (v, unidad = "") => (sensoresOff || v == null ? "—" : `${v}${unidad}`);
+    const kpi = (n) => (cargandoInicial ? "—" : n);
+
     return (
         <div className="mp-page">
-            {/* ── Banner (mismo estilo que Alertas / Sensores, con iconos en los KPIs) ── */}
             <div className="mp-banner">
                 <div className="mp-banner-bg" style={{ backgroundImage: `url(${mapaIcon})` }} />
                 <div className="mp-banner-overlay" />
@@ -416,20 +454,21 @@ export default function Mapa() {
                 </div>
 
                 <div className="mp-banner-stats">
-                    <BannerKPI icon={MdHomeWork} valor={cargandoInicial ? "—" : totalResidencias} label="Total" color="#c084fc" />
+                    <BannerKPI icon={MdHomeWork} valor={kpi(totalResidencias)} label="Total" color="#c084fc" />
                     <div className="mp-banner-sep" />
-                    <BannerKPI icon={FaFire} valor={cargandoInicial ? "—" : enAlerta} label="En alerta" color="#ef4444" />
+                    <BannerKPI icon={FaFire} valor={kpi(enAlerta)} label="En alerta" color="#ef4444" />
                     <div className="mp-banner-sep" />
-                    <BannerKPI icon={MdWarningAmber} valor={cargandoInicial ? "—" : enAdvertencia} label="Advertencia" color="#fbbf24" />
+                    <BannerKPI icon={MdWarningAmber} valor={kpi(conteo.MEDIUM)} label="Advertencia" color="#fbbf24" />
                     <div className="mp-banner-sep" />
-                    <BannerKPI icon={MdCheckCircleOutline} valor={cargandoInicial ? "—" : enNormal} label="Normal" color="#22c55e" />
+                    <BannerKPI icon={MdCheckCircleOutline} valor={kpi(conteo.LOW)} label="Normal" color="#22c55e" />
+                    <div className="mp-banner-sep" />
+                    <BannerKPI icon={MdOutlineWifiOff} valor={kpi(conteo.SIN_DATOS)} label="Sin datos" color={COLOR_SIN_DATO} />
                 </div>
             </div>
 
             <div className="mp-wrapper">
                 <div className="mp-statsbar">
                     <div className="mp-statsbar-actions">
-                        {/* Botón claro / oscuro: afecta únicamente al mapa */}
                         <button
                             className="mp-ctrl-btn"
                             onClick={() => setMapaOscuro(v => !v)}
@@ -459,17 +498,17 @@ export default function Mapa() {
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
                                     </svg>
-                                    {filtro === "todos" ? "Filtrar" : filtro}
+                                    {filtro === "todos" ? "Filtrar" : (filtro === "SIN_DATOS" ? "Sin datos" : filtro)}
                                 </button>
                                 {mostrarFiltros && (
                                     <div className="mp-dropdown">
-                                        {["todos", "LOW", "MEDIUM", "HIGH", "CRITICAL"].map(f => (
+                                        {OPCIONES_FILTRO.map(f => (
                                             <button
                                                 key={f}
                                                 className={`mp-dropdown-item ${filtro === f ? "active" : ""}`}
                                                 onClick={() => { setFiltro(f); setMostrarFiltros(false); }}
                                             >
-                                                {f === "todos" ? "Todas" : f}
+                                                {f === "todos" ? "Todas" : f === "SIN_DATOS" ? "Sin datos" : f}
                                             </button>
                                         ))}
                                     </div>
@@ -487,22 +526,19 @@ export default function Mapa() {
                         onLoad={map => { mapRef.current = map; }}
                         options={mapOptions}
                     >
-                        {!vistaCalor && filtradas.map(u => (
-                            <Marker
-                                key={u.user_id}
-                                position={{ lat: u.lat, lng: u.lng }}
-                                icon={crearIcono(u.nivel)}
-                                zIndex={["CRITICAL", "HIGH"].includes(u.nivel) ? 999 : 1}
-                                onClick={() => {
-                                    setSeleccionado(u);
-                                    setDirecciones(null); // Limpiar ruta previa al cambiar de residencia
-                                    setPasosRuta([]);
-                                    setResumenRuta(null);
-                                }}
-                            />
-                        ))}
+                        {!vistaCalor && filtradas.map(u => {
+                            const nv = nivelVisible(u);
+                            return (
+                                <Marker
+                                    key={u.user_id}
+                                    position={{ lat: u.lat, lng: u.lng }}
+                                    icon={crearIcono(nv)}
+                                    zIndex={["CRITICAL", "HIGH"].includes(nv) ? 999 : 1}
+                                    onClick={() => seleccionar(u)}
+                                />
+                            );
+                        })}
 
-                        {/* Renderizador de direcciones / ruta en el mapa */}
                         {direcciones && (
                             <DirectionsRenderer
                                 directions={direcciones}
@@ -536,7 +572,6 @@ export default function Mapa() {
                         </div>
                     )}
 
-                    {/* ── Leyenda ── */}
                     <div className="mp-leyenda">
                         <div className="mp-leyenda-head">
                             <p className="mp-leyenda-titulo">
@@ -569,6 +604,7 @@ export default function Mapa() {
                                     { nivel: "HIGH", label: "Alto" },
                                     { nivel: "MEDIUM", label: "Medio" },
                                     { nivel: "LOW", label: "Normal" },
+                                    { nivel: "SIN_DATOS", label: "Sin datos" },
                                 ].map(({ nivel, label }) => (
                                     <div key={nivel} className="mp-leyenda-row">
                                         {nivel === "LOW" ? (
@@ -579,9 +615,7 @@ export default function Mapa() {
                                             <span className="mp-leyenda-dot" style={{ background: nivelColor[nivel].hex }} />
                                         )}
                                         <span className="mp-leyenda-label">{label}</span>
-                                        <span className="mp-leyenda-count">
-                                            {cargandoInicial ? "—" : ubicaciones.filter(u => u.nivel === nivel).length}
-                                        </span>
+                                        <span className="mp-leyenda-count">{kpi(conteo[nivel])}</span>
                                     </div>
                                 ))}
                             </>
@@ -607,7 +641,6 @@ export default function Mapa() {
                         </div>
                     </div>
 
-                    {/* ── Card de detalle de la residencia seleccionada ── */}
                     {!vistaCalor && seleccionado && (
                         <div className="mp-panel">
                             <div className="mp-panel-banner">
@@ -624,16 +657,7 @@ export default function Mapa() {
                                     </div>
                                 </div>
 
-                                <button
-                                    className="mp-panel-close"
-                                    aria-label="Cerrar"
-                                    onClick={() => {
-                                        setSeleccionado(null);
-                                        setDirecciones(null);
-                                        setPasosRuta([]);
-                                        setResumenRuta(null);
-                                    }}
-                                >
+                                <button className="mp-panel-close" aria-label="Cerrar" onClick={cerrarPanel}>
                                     <BiX />
                                 </button>
                             </div>
@@ -646,8 +670,13 @@ export default function Mapa() {
                                         </svg>
                                         {formatearRelativo(seleccionado.ultima_conexion) || (seleccionado.ultima_conexion ?? "Sin registro")}
                                     </span>
-                                    <span className={`mp-nivel-badge ${nivelColor[seleccionado.nivel]?.cls || ""}`}>
-                                        {nivelLabel[seleccionado.nivel] || seleccionado.nivel}
+                                    <span
+                                        className={`mp-nivel-badge ${nivelColor[nivelSel]?.cls || ""}`}
+                                        style={nivelSel === "SIN_DATOS"
+                                            ? { color: COLOR_SIN_DATO, background: "rgba(100,116,139,0.15)", border: "1px solid rgba(100,116,139,0.35)" }
+                                            : undefined}
+                                    >
+                                        {nivelLabel[nivelSel] || nivelSel}
                                     </span>
                                 </div>
 
@@ -665,7 +694,6 @@ export default function Mapa() {
                                 </div>
                             </div>
 
-                            {/* Vista previa */}
                             {["HIGH", "CRITICAL"].includes(seleccionado.nivel) ? (
                                 seleccionado.frame_b64 ? (
                                     <div className="mp-panel-preview">
@@ -707,7 +735,9 @@ export default function Mapa() {
                                         <div className="mp-preview-shade" />
                                         <div className="mp-preview-lock">
                                             <span className="mp-preview-lock-ico"><BiLock size={18} color="#94a3b8" /></span>
-                                            <span className="mp-preview-lock-title">Sin incidentes activos</span>
+                                            <span className="mp-preview-lock-title">
+                                                {nivelSel === "SIN_DATOS" ? "Dispositivos sin conexión" : "Sin incidentes activos"}
+                                            </span>
                                             <p className="mp-preview-lock-text">
                                                 Vista previa disponible ante alertas{" "}
                                                 <strong className="hi">HIGH</strong> o{" "}
@@ -718,31 +748,34 @@ export default function Mapa() {
                                 );
                             })()}
 
-                            {/* Métricas de sensores */}
                             <div className="mp-panel-metricas">
                                 <Metrica
+                                    apagado={sensoresOff}
                                     bg="rgba(236, 72, 153, 0.15)"
                                     icon={<WiThermometer size={18} color="#ec4899" />}
                                     label="Temp"
-                                    value={`${seleccionado.sensores?.temperatura ?? "—"}°C`}
+                                    value={valorSensor(seleccionado.sensores?.temperatura, "°C")}
                                 />
                                 <Metrica
+                                    apagado={sensoresOff}
                                     bg="rgba(148, 163, 184, 0.15)"
                                     icon={<TbAlarmSmoke size={15} color="#c7ced8" />}
                                     label="Humo"
-                                    value={seleccionado.sensores?.humo ?? "—"}
+                                    value={valorSensor(seleccionado.sensores?.humo)}
                                 />
                                 <Metrica
+                                    apagado={sensoresOff}
                                     bg="rgba(14, 165, 233, 0.15)"
                                     icon={<FaFire size={14} color="#0ea5e9" />}
                                     label="Gas"
-                                    value={seleccionado.sensores?.gas ?? "—"}
+                                    value={valorSensor(seleccionado.sensores?.gas)}
                                 />
                                 <Metrica
+                                    apagado={sensoresOff}
                                     bg="rgba(168, 85, 247, 0.15)"
                                     icon={<BsCloudFog2 size={15} color="#a855f7" />}
                                     label="CO"
-                                    value={seleccionado.sensores?.co ?? "—"}
+                                    value={valorSensor(seleccionado.sensores?.co)}
                                 />
                                 <Metrica
                                     full
@@ -753,7 +786,14 @@ export default function Mapa() {
                                 />
                             </div>
 
-                            {/* Panel de ruta / cómo llegar (si está activo) */}
+                            {sensoresOff && (
+                                <p style={{ margin: "0 14px 10px", fontSize: 11, color: COLOR_SIN_DATO, display: "flex", alignItems: "center", gap: 6 }}>
+                                    <MdOutlineWifiOff size={14} />
+                                    Sensores sin conexión
+                                    {seleccionado.ultima_conexion_esp32 ? ` · últ. envío ${seleccionado.ultima_conexion_esp32}` : ""}
+                                </p>
+                            )}
+
                             {resumenRuta && (
                                 <div className="mp-panel-ruta">
                                     <div className="mp-panel-ruta-head">
@@ -775,7 +815,6 @@ export default function Mapa() {
                                 </div>
                             )}
 
-                            {/* Acciones */}
                             {seleccionado.lat && seleccionado.lng && (
                                 <div className="mp-panel-actions">
                                     <button
@@ -797,7 +836,6 @@ export default function Mapa() {
                         </div>
                     )}
 
-                    {/* ── Controles de zoom ── */}
                     <div className="mp-zoom" style={{
                         display: "flex", flexDirection: "column",
                         borderRadius: 8, overflow: "hidden",
@@ -829,9 +867,7 @@ export default function Mapa() {
                                 if (mapRef.current) {
                                     mapRef.current.panTo(CENTRO_DEFAULT);
                                     mapRef.current.setZoom(ZOOM_DEFAULT);
-                                    setDirecciones(null);
-                                    setPasosRuta([]);
-                                    setResumenRuta(null);
+                                    limpiarRuta();
                                 }
                             }}
                             style={{

@@ -18,8 +18,6 @@ const NIVEL_LABEL = { CRITICAL: "Crítico", HIGH: "Alto", MEDIUM: "Medio", LOW: 
 
 const API = import.meta.env.VITE_API_URL;
 
-/* ── Petición con control de errores: si el servidor responde con error, se lanza una excepción
-      (antes la lista quedaba vacía sin avisar). Acepta un AbortSignal para cancelar al desmontar. ── */
 const getJSON = async (path, token, signal) => {
   const res = await fetch(`${API}${path}`, {
     headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
@@ -29,38 +27,116 @@ const getJSON = async (path, token, signal) => {
   return res.json();
 };
 
-/* ── Función para corregir la hora UTC del servidor a la hora de Perú (GMT-5) ── */
-function formatearHoraPeru(timestamp) {
-  if (!timestamp) return "—";
-  try {
-    let isoStr = timestamp;
-    if (!isoStr.endsWith("Z") && !isoStr.includes("+") && !isoStr.includes("-")) {
-      isoStr += "Z";
-    }
-    const fecha = new Date(isoStr);
-    if (isNaN(fecha.getTime())) return timestamp.replace("T", " ").slice(0, 19);
+const numeroDepto = (id) => (id ? String(id).split("-").pop() : "—");
 
-    fecha.setHours(fecha.getHours() - 5);
-
-    const yyyy = fecha.getFullYear();
-    const mm = String(fecha.getMonth() + 1).padStart(2, '0');
-    const dd = String(fecha.getDate()).padStart(2, '0');
-    const hh = String(fecha.getHours()).padStart(2, '0');
-    const min = String(fecha.getMinutes()).padStart(2, '0');
-    const ss = String(fecha.getSeconds()).padStart(2, '0');
-
-    return `${yyyy}-${mm}-${dd} ${hh}:${min}:${ss}`;
-  } catch (e) {
-    return timestamp.replace("T", " ").slice(0, 19);
+function parseFechaServidor(ts) {
+  if (!ts) return null;
+  const m = String(ts).match(/^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}):(\d{2}):(\d{2})/);
+  if (m) {
+    const [, dd, mm, yyyy, hh, mi, ss] = m;
+    return new Date(Date.UTC(+yyyy, +mm - 1, +dd, +hh + 5, +mi, +ss));
   }
+  let iso = String(ts).replace(" ", "T");
+  if (!/(Z|[+-]\d{2}:?\d{2})$/.test(iso)) iso += "Z";
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? null : d;
 }
 
-function NivelBadge({ nivel }) {
-  const n = nivel || "NORMAL";
+const fmtLima = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Lima",
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+function formatearHoraPeru(timestamp) {
+  const fecha = parseFechaServidor(timestamp);
+  if (!fecha) return timestamp ? String(timestamp).replace("T", " ").slice(0, 19) : "—";
+  const p = Object.fromEntries(fmtLima.formatToParts(fecha).map((x) => [x.type, x.value]));
+  const hh = p.hour === "24" ? "00" : p.hour;
+  return `${p.day}/${p.month}/${p.year} ${hh}:${p.minute}:${p.second}`;
+}
+
+function partirFechaHora(ts) {
+  const txt = formatearHoraPeru(ts);
+  if (txt === "—") return { fecha: "—", hora: "" };
+  const [fecha, hora = ""] = txt.split(" ");
+  return { fecha, hora };
+}
+
+function FechaHora({ ts }) {
+  const { fecha, hora } = partirFechaHora(ts);
   return (
-    <span className="ra-badge-clean" style={{ background: NIVEL_BG[n], color: NIVEL_COLOR[n] }}>
-      {NIVEL_LABEL[n] || n}
-    </span>
+    <div style={{ display: "flex", flexDirection: "column", gap: 1, lineHeight: 1.2 }}>
+      <span style={{ fontWeight: 500, fontSize: 12, color: "var(--text, #cacaca)", whiteSpace: "nowrap" }}>
+        {fecha}
+      </span>
+      {hora && (
+        <span style={{ fontSize: 10, color: "var(--text-dim, #8b94a5)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+          {hora}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Spinner({ size = 40 }) {
+  const grosor = Math.max(3, Math.round(size / 12));
+  return (
+    <>
+      <style>{"@keyframes ra-giro { to { transform: rotate(360deg); } }"}</style>
+      <span
+        style={{
+          display: "inline-block",
+          width: size,
+          height: size,
+          boxSizing: "border-box",
+          borderRadius: "50%",
+          border: `${grosor}px solid rgba(139,92,246,0.15)`,
+          borderTopColor: "#a855f7",
+          borderRightColor: "#7c3aed",
+          animation: "ra-giro 0.8s linear infinite",
+        }}
+      />
+    </>
+  );
+}
+
+function LoadingTableRow({ colSpan, mensaje = "Cargando datos..." }) {
+  return (
+    <tr className="ra-tabla-empty">
+      <td colSpan={colSpan} style={{ textAlign: "center", padding: "32px 0" }}>
+        <Spinner />
+        <div style={{ marginTop: 12 }}>{mensaje}</div>
+      </td>
+    </tr>
+  );
+}
+
+function LoadingBlock({ mensaje = "Cargando datos...", alto = 460 }) {
+  return (
+    <div className="ra-hud-container">
+      <div
+        className="ra-hud-viewport"
+        style={{
+          height: alto,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 12,
+          color: "#9aa3b5",
+          fontSize: 13,
+        }}
+      >
+        <Spinner size={44} />
+        <div>{mensaje}</div>
+      </div>
+    </div>
   );
 }
 
@@ -72,6 +148,15 @@ function EmptyTableRow({ colSpan, mensaje }) {
         <div>{mensaje}</div>
       </td>
     </tr>
+  );
+}
+
+function NivelBadge({ nivel }) {
+  const n = nivel || "NORMAL";
+  return (
+    <span className="ra-badge-clean" style={{ background: NIVEL_BG[n], color: NIVEL_COLOR[n] }}>
+      {NIVEL_LABEL[n] || n}
+    </span>
   );
 }
 
@@ -98,15 +183,14 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
   }, [totalPages, page]);
 
   const isGlobalSelected = seleccionado?.isGlobal;
-  const criticos = departamentos.filter(d => d.nivel === "CRITICAL").length;
+  const criticos = departamentos.filter((d) => d.nivel === "CRITICAL").length;
+  const sinDatos = cargando && departamentos.length === 0;
 
   return (
     <div className="ra-matrix-container">
       <div className="ra-matrix-header">
         <span>Complejo</span>
-        <small>
-          {cargando && departamentos.length === 0 ? "Cargando..." : `${departamentos.length} unidades`}
-        </small>
+        <small>{sinDatos ? "Cargando..." : `${departamentos.length} unidades`}</small>
       </div>
 
       <div
@@ -123,31 +207,37 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
       </div>
 
       <div className="ra-matrix-grid">
-        {paginatedData.map((d) => {
-          const isSelected = !isGlobalSelected && seleccionado?.location_id === d.location_id;
-
-          return (
-            <div
-              key={d.user_id || d.location_id}
-              className={`ra-matrix-card ${isSelected ? "selected" : ""}`}
-              onClick={() => onSelect(d)}
-            >
-              <div className="ra-matrix-card-top">
-                <span className="ra-matrix-id">{d.location_id}</span>
+        {sinDatos ? (
+          <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: 24, color: "#9aa3b5", fontSize: 13 }}>
+            <Spinner size={32} />
+            <div style={{ marginTop: 10 }}>Cargando unidades...</div>
+          </div>
+        ) : (
+          paginatedData.map((d) => {
+            const isSelected = !isGlobalSelected && seleccionado?.location_id === d.location_id;
+            return (
+              <div
+                key={d.user_id || d.location_id}
+                className={`ra-matrix-card ${isSelected ? "selected" : ""}`}
+                onClick={() => onSelect(d)}
+              >
+                <div className="ra-matrix-card-top">
+                  <span className="ra-matrix-id">{d.location_id}</span>
+                </div>
+                <p className="ra-matrix-residente">{d.residente || "Sin asignar"}</p>
               </div>
-              <p className="ra-matrix-residente">{d.residente || "Sin asignar"}</p>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
 
       {totalPages > 1 && (
         <div className="ra-pagination-mini">
-          <button disabled={page === 1} onClick={() => setPage(p => p - 1)}>
+          <button disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
             <FiChevronLeft />
           </button>
           <span>{page} / {totalPages}</span>
-          <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)}>
+          <button disabled={page === totalPages} onClick={() => setPage((p) => p + 1)}>
             <FiChevronRight />
           </button>
         </div>
@@ -155,10 +245,6 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
     </div>
   );
 }
-
-/* ════════════════════════════════════════════════════════════════
-   BLOQUE 3D: habitación dollhouse + fuego/humo con sprites
-   ════════════════════════════════════════════════════════════════ */
 
 function clasificarSeveridad(qKw) {
   if (qKw < 3) return { nivel: "FUENTE_MENOR", label: "Fuente térmica menor", color: "#e7b73c" };
@@ -684,9 +770,14 @@ function HUDScannerGlobalPlaceholder() {
         <div className="ra-hud-tag"><FiVideoOff color="#ae04fd" /> Mapeo espacial 3D interactivo</div>
         <div className="ra-hud-location">Vista global</div>
       </div>
-      <div className="ra-hud-viewport" style={{ width: "100%", height: "460px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14 }}>
+      <div
+        className="ra-hud-viewport"
+        style={{ width: "100%", height: "460px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14 }}
+      >
         <FiGlobe size={28} color="#6b7383" />
-        <p style={{ color: "#9aa3b5", fontSize: 13, maxWidth: 320, textAlign: "center", margin: 0 }}>El escáner 3D muestra una habitación a la vez. Elige una unidad en la lista de la izquierda para ver su mapeo espacial.</p>
+        <p style={{ color: "#9aa3b5", fontSize: 13, maxWidth: 320, textAlign: "center", margin: 0 }}>
+          El escáner 3D muestra una habitación a la vez. Elige una unidad en la lista de la izquierda para ver su mapeo espacial.
+        </p>
       </div>
     </div>
   );
@@ -699,14 +790,15 @@ export function RiskSuperAdmin({ token }) {
   const [tab, setTab] = useState("scanner");
   const [filtros, setFiltros] = useState({ nivel: "", fecha: "" });
   const [cargandoLive, setCargandoLive] = useState(true);
+  const [cargandoHist, setCargandoHist] = useState(true);
 
   const [histPage, setHistPage] = useState(1);
   const histPageSize = 10;
   const selectedIdRef = useRef(null);
 
   const construirGlobal = (liveArray) => {
-    const criticos = liveArray.filter(d => d.nivel === "CRITICAL").length;
-    const nivel = criticos > 0 ? "CRITICAL" : (liveArray.some(d => d.nivel === "HIGH") ? "HIGH" : "LOW");
+    const criticos = liveArray.filter((d) => d.nivel === "CRITICAL").length;
+    const nivel = criticos > 0 ? "CRITICAL" : (liveArray.some((d) => d.nivel === "HIGH") ? "HIGH" : "LOW");
     return {
       location_id: "GLOBAL",
       isGlobal: true,
@@ -726,8 +818,6 @@ export function RiskSuperAdmin({ token }) {
     setSelLoc(construirGlobal(liveData));
   };
 
-  // 1) Unidades en vivo: se muestran apenas llegan (sin esperar el historial),
-  //    cada 4 s y sin lanzar otra petición si la anterior sigue en curso.
   useEffect(() => {
     let cancelado = false;
     let enCurso = false;
@@ -747,7 +837,7 @@ export function RiskSuperAdmin({ token }) {
         if (selectedIdRef.current === "GLOBAL") {
           setSelLoc(construirGlobal(liveArray));
         } else if (selectedIdRef.current) {
-          const actualizado = liveArray.find(d => d.location_id === selectedIdRef.current);
+          const actualizado = liveArray.find((d) => d.location_id === selectedIdRef.current);
           if (actualizado) setSelLoc(actualizado);
         } else if (liveArray.length > 0) {
           selectedIdRef.current = liveArray[0].location_id;
@@ -764,10 +854,8 @@ export function RiskSuperAdmin({ token }) {
     cargarLive();
     const iv = setInterval(cargarLive, 4000);
     return () => { cancelado = true; ctrl.abort(); clearInterval(iv); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  // 2) Historial: independiente y menos frecuente (15 s)
   useEffect(() => {
     let cancelado = false;
     let enCurso = false;
@@ -783,6 +871,7 @@ export function RiskSuperAdmin({ token }) {
         if (e.name !== "AbortError") console.error("Error cargando historial:", e);
       } finally {
         enCurso = false;
+        if (!cancelado) setCargandoHist(false);
       }
     };
 
@@ -793,7 +882,7 @@ export function RiskSuperAdmin({ token }) {
 
   const esGlobal = selLoc?.isGlobal;
 
-  const histFiltrado = useMemo(() => historial.filter(h => {
+  const histFiltrado = useMemo(() => historial.filter((h) => {
     if (!esGlobal && selLoc?.location_id && h.location_id !== selLoc.location_id) return false;
     if (filtros.nivel && h.nivel !== filtros.nivel) return false;
     if (filtros.fecha && !h.timestamp?.includes(filtros.fecha)) return false;
@@ -802,14 +891,13 @@ export function RiskSuperAdmin({ token }) {
 
   const totalHistPages = Math.ceil(histFiltrado.length / histPageSize) || 1;
   const paginatedHist = histFiltrado.slice((histPage - 1) * histPageSize, histPage * histPageSize);
-  const criticos = liveData.filter(d => d.nivel === "CRITICAL").length;
+  const criticos = liveData.filter((d) => d.nivel === "CRITICAL").length;
 
   useEffect(() => { setHistPage(1); }, [selLoc?.location_id]);
 
   return (
     <div className="ra-page">
-      <div
-        className="ra-banner-clean" style={{ "--banner-image": `url(${RiskIcon})` }}>
+      <div className="ra-banner-clean" style={{ "--banner-image": `url(${RiskIcon})` }}>
         <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
           <div className="ra-banner-icon-bg">
             <img src={RiskIcon} alt="Riesgo" style={{ width: "83px", height: "83px", objectFit: "contain" }} />
@@ -824,12 +912,7 @@ export function RiskSuperAdmin({ token }) {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "32px" }}>
-          <BannerKPI
-            icon={Building2}
-            valor={liveData.length}
-            label="Edificios"
-            color="#d8b4fe"
-          />
+          <BannerKPI icon={Building2} valor={liveData.length} label="Edificios" color="#d8b4fe" />
           <div style={{ width: "1px", height: "40px", background: "#3f4452" }} />
           <BannerKPI
             icon={AlertTriangle}
@@ -866,23 +949,29 @@ export function RiskSuperAdmin({ token }) {
 
           <div className="ra-wow-col-right">
             {tab === "scanner" && (
-              esGlobal
-                ? <HUDScannerGlobalPlaceholder />
-                : <HUDVectorialScanner selLoc={selLoc} />
+              cargandoLive && !selLoc
+                ? <LoadingBlock mensaje="Cargando escáner espacial..." />
+                : esGlobal
+                  ? <HUDScannerGlobalPlaceholder />
+                  : <HUDVectorialScanner selLoc={selLoc} />
             )}
 
             {tab === "charts" && (
-              <div className="ra-charts-sections">
-                <div className="ra-charts-section">
-                  <div className="ra-section-heading">
-                    <span>Estado de la unidad</span>
-                    <small>{esGlobal ? "Vista global" : (selLoc?.location_id || "Sin selección")}</small>
+              cargandoLive && liveData.length === 0 ? (
+                <LoadingBlock mensaje="Cargando analítica..." alto={300} />
+              ) : (
+                <div className="ra-charts-sections">
+                  <div className="ra-charts-section">
+                    <div className="ra-section-heading">
+                      <span>Estado de la unidad</span>
+                      <small>{esGlobal ? "Vista global" : (selLoc?.location_id || "Sin selección")}</small>
+                    </div>
+                    {esGlobal
+                      ? <ResumenGlobal liveData={liveData} historial={historial} />
+                      : <KPIStrip selLoc={selLoc} historial={historial} liveData={liveData} />}
                   </div>
-                  {esGlobal
-                    ? <ResumenGlobal liveData={liveData} historial={historial} />
-                    : <KPIStrip selLoc={selLoc} historial={historial} liveData={liveData} />}
                 </div>
-              </div>
+              )
             )}
           </div>
         </div>
@@ -901,7 +990,7 @@ export function RiskSuperAdmin({ token }) {
             <select
               className="ra-select-custom"
               value={filtros.nivel}
-              onChange={e => { setFiltros(f => ({ ...f, nivel: e.target.value })); setHistPage(1); }}
+              onChange={(e) => { setFiltros((f) => ({ ...f, nivel: e.target.value })); setHistPage(1); }}
             >
               <option value="">Todos los niveles</option>
               <option value="CRITICAL">Crítico</option>
@@ -914,7 +1003,7 @@ export function RiskSuperAdmin({ token }) {
               type="date"
               className="ra-filtro-input1"
               value={filtros.fecha}
-              onChange={e => { setFiltros(f => ({ ...f, fecha: e.target.value })); setHistPage(1); }}
+              onChange={(e) => { setFiltros((f) => ({ ...f, fecha: e.target.value })); setHistPage(1); }}
             />
 
             <button
@@ -924,7 +1013,9 @@ export function RiskSuperAdmin({ token }) {
               Limpiar
             </button>
 
-            <span className="ra-count-tag">{histFiltrado.length} registros</span>
+            <span className="ra-count-tag">
+              {cargandoHist ? "Cargando..." : `${histFiltrado.length} registros`}
+            </span>
           </div>
 
           <div className="ra-tabla-card">
@@ -932,7 +1023,7 @@ export function RiskSuperAdmin({ token }) {
               <table className="ra-tabla">
                 <thead>
                   <tr>
-                    <th>Timestamp</th>
+                    <th>Fecha / hora</th>
                     <th>Residencia</th>
                     <th>Residente</th>
                     <th>Nivel</th>
@@ -944,7 +1035,9 @@ export function RiskSuperAdmin({ token }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedHist.length === 0 ? (
+                  {cargandoHist ? (
+                    <LoadingTableRow colSpan={9} mensaje="Cargando registros..." />
+                  ) : paginatedHist.length === 0 ? (
                     <EmptyTableRow
                       colSpan={9}
                       mensaje={esGlobal
@@ -953,7 +1046,7 @@ export function RiskSuperAdmin({ token }) {
                     />
                   ) : paginatedHist.map((h, i) => (
                     <tr key={i}>
-                      <td>{formatearHoraPeru(h.timestamp)}</td>
+                      <td><FechaHora ts={h.timestamp} /></td>
                       <td style={{ fontWeight: 500, color: "var(--text)" }}>{h.location_id}</td>
                       <td>{h.residente || "—"}</td>
                       <td><NivelBadge nivel={h.nivel} /></td>
@@ -977,10 +1070,10 @@ export function RiskSuperAdmin({ token }) {
             <div className="ra-table-footer">
               <span>Página {histPage} de {totalHistPages}</span>
               <div className="ra-pagination-buttons">
-                <button disabled={histPage === 1} onClick={() => setHistPage(p => p - 1)}>
+                <button disabled={histPage === 1} onClick={() => setHistPage((p) => p - 1)}>
                   <FiChevronLeft /> Anterior
                 </button>
-                <button disabled={histPage === totalHistPages} onClick={() => setHistPage(p => p + 1)}>
+                <button disabled={histPage === totalHistPages} onClick={() => setHistPage((p) => p + 1)}>
                   Siguiente <FiChevronRight />
                 </button>
               </div>
@@ -998,6 +1091,7 @@ export function RiskAdminLocal({ token }) {
   const [liveData, setLiveData] = useState([]);
   const [historial, setHistorial] = useState([]);
   const [errorHist, setErrorHist] = useState(false);
+  const [cargando, setCargando] = useState(true);
   const [tab, setTab] = useState("monitoreo");
 
   const [deptoSel, setDeptoSel] = useState("");
@@ -1010,10 +1104,9 @@ export function RiskAdminLocal({ token }) {
     const ctrl = new AbortController();
     const cleanLocId = locationId.trim().toLowerCase();
 
-    // Si hay location_id del admin filtra por él; si no coincide nada, muestra todo.
     const filtrar = (arr) => {
       if (!cleanLocId) return arr;
-      const f = arr.filter(x => x.location_id?.toLowerCase().includes(cleanLocId));
+      const f = arr.filter((x) => x.location_id?.toLowerCase().includes(cleanLocId));
       return f.length > 0 ? f : arr;
     };
 
@@ -1034,6 +1127,7 @@ export function RiskAdminLocal({ token }) {
         console.error("Error cargando historial:", hist.reason);
         setErrorHist(true);
       }
+      setCargando(false);
     };
 
     cargar();
@@ -1041,12 +1135,22 @@ export function RiskAdminLocal({ token }) {
     return () => { cancelado = true; ctrl.abort(); clearInterval(iv); };
   }, [token, locationId]);
 
-  // Departamentos para el selector (de los datos en vivo y del historial)
-  const departamentos = useMemo(() => {
+  const nombrePorDepto = useMemo(() => {
     const mapa = new Map();
-    liveData.forEach(d => mapa.set(d.location_id, d.residente));
-    historial.forEach(h => { if (!mapa.has(h.location_id)) mapa.set(h.location_id, h.residente); });
-    return [...mapa.entries()].map(([id, residente]) => ({ id, residente }));
+    liveData.forEach((d) => { if (d.residente) mapa.set(d.location_id, d.residente); });
+    historial.forEach((h) => {
+      if (h.residente && !mapa.has(h.location_id)) mapa.set(h.location_id, h.residente);
+    });
+    return mapa;
+  }, [liveData, historial]);
+
+  const departamentos = useMemo(() => {
+    const ids = new Set();
+    liveData.forEach((d) => ids.add(d.location_id));
+    historial.forEach((h) => ids.add(h.location_id));
+    return [...ids]
+      .filter(Boolean)
+      .sort((a, b) => numeroDepto(a).localeCompare(numeroDepto(b), undefined, { numeric: true }));
   }, [liveData, historial]);
 
   const coincideFecha = (ts, fecha) => {
@@ -1055,7 +1159,8 @@ export function RiskAdminLocal({ token }) {
     return !!ts && (ts.includes(fecha) || ts.includes(dmy));
   };
 
-  const histFiltrado = useMemo(() => historial.filter(h => {
+
+  const histFiltrado = useMemo(() => historial.filter((h) => {
     if (deptoSel && h.location_id !== deptoSel) return false;
     if (filtros.nivel && h.nivel !== filtros.nivel) return false;
     if (!coincideFecha(h.timestamp, filtros.fecha)) return false;
@@ -1064,9 +1169,10 @@ export function RiskAdminLocal({ token }) {
 
   useEffect(() => { setPage(1); }, [deptoSel, filtros]);
 
-  const criticos = liveData.filter(d => d.nivel === "CRITICAL").length;
+  const criticos = liveData.filter((d) => d.nivel === "CRITICAL").length;
   const totalPages = Math.ceil(histFiltrado.length / pageSize) || 1;
   const paginatedHist = histFiltrado.slice((page - 1) * pageSize, page * pageSize);
+
   return (
     <div className="ra-page ra-local">
       <div className="ra-banner-clean" style={{ "--banner-image": `url(${homeIcon})` }}>
@@ -1084,12 +1190,7 @@ export function RiskAdminLocal({ token }) {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "32px" }}>
-          <BannerKPI
-            icon={Home}
-            valor={liveData.length}
-            label="Departamentos"
-            color="#d8b4fe"
-          />
+          <BannerKPI icon={Home} valor={liveData.length} label="Departamentos" color="#d8b4fe" />
           <div style={{ width: "1px", height: "40px", background: "#3f4452" }} />
           <BannerKPI
             icon={AlertTriangle}
@@ -1121,7 +1222,7 @@ export function RiskAdminLocal({ token }) {
             <table className="ra-tabla">
               <thead>
                 <tr>
-                  <th>Departamento</th>
+                  <th>Nº Departamento</th>
                   <th>Residente</th>
                   <th>Nivel de riesgo</th>
                   <th>Score</th>
@@ -1130,18 +1231,20 @@ export function RiskAdminLocal({ token }) {
                 </tr>
               </thead>
               <tbody>
-                {liveData.length === 0 ? (
+                {cargando ? (
+                  <LoadingTableRow colSpan={6} />
+                ) : liveData.length === 0 ? (
                   <EmptyTableRow colSpan={6} mensaje="Aún no hay unidades registradas para este edificio." />
                 ) : liveData.map((d, i) => {
-                  const online = d.ultima_conexion != null;
+                  const online = d.esp32_activo === true;
                   return (
-                    <tr key={i}>
-                      <td style={{ fontWeight: 500, color: "var(--text)" }}>{d.location_id}</td>
-                      <td>{d.residente || "—"}</td>
+                    <tr key={d.location_id || i}>
+                      <td style={{ fontWeight: 500, color: "var(--text)" }}>{numeroDepto(d.location_id)}</td>
+                      <td>{d.residente || nombrePorDepto.get(d.location_id) || "—"}</td>
                       <td><NivelBadge nivel={d.nivel} /></td>
                       <td style={{ color: NIVEL_COLOR[d.nivel], fontWeight: 600 }}>{(d.score || 0).toFixed(1)}</td>
-                      <td>{formatearHoraPeru(d.ultima_conexion) || "Sin registros"}</td>
-                      <td className={online ? "ra-text-success" : ""}>
+                      <td><FechaHora ts={d.ultima_conexion_esp32 || d.ultima_conexion} /></td>
+                      <td className={online ? "ra-text-success" : "ra-text-danger"}>
                         {online ? "En línea" : "Offline"}
                       </td>
                     </tr>
@@ -1158,27 +1261,27 @@ export function RiskAdminLocal({ token }) {
           <div className="ra-scope-bar">
             <span>Mostrando:</span>
             <span className="ra-scope-badge">
-              {deptoSel || "Todos los departamentos"}
+              {deptoSel ? `Departamento ${numeroDepto(deptoSel)}` : "Todos los departamentos"}
             </span>
           </div>
 
           <div className="ra-filter-bar-v2">
             <FiSliders color="#ae04fd" />
 
-            <label style={{ fontSize: 12, color: "#9aa3b5", fontWeight: 600 }}>Departamento</label>
-            <select className="ra-select-custom" value={deptoSel} onChange={e => setDeptoSel(e.target.value)}>
-              <option value="">Todos los departamentos</option>
-              {departamentos.map(d => (
-                <option key={d.id} value={d.id}>
-                  {d.id}{d.residente ? ` — ${d.residente}` : ""}
-                </option>
-              ))}
-            </select>
+            <div className="ra-field">
+              <label className="ra-field-label">Nº Departamento</label>
+              <select className="ra-select-custom" value={deptoSel} onChange={(e) => setDeptoSel(e.target.value)}>
+                <option value="">Todos los departamentos</option>
+                {departamentos.map((id) => (
+                  <option key={id} value={id}>{numeroDepto(id)}</option>
+                ))}
+              </select>
+            </div>
 
             <select
               className="ra-select-custom"
               value={filtros.nivel}
-              onChange={e => setFiltros(f => ({ ...f, nivel: e.target.value }))}
+              onChange={(e) => setFiltros((f) => ({ ...f, nivel: e.target.value }))}
             >
               <option value="">Todos los niveles</option>
               <option value="CRITICAL">Crítico</option>
@@ -1191,7 +1294,7 @@ export function RiskAdminLocal({ token }) {
               type="date"
               className="ra-filtro-input1"
               value={filtros.fecha}
-              onChange={e => setFiltros(f => ({ ...f, fecha: e.target.value }))}
+              onChange={(e) => setFiltros((f) => ({ ...f, fecha: e.target.value }))}
             />
 
             <button
@@ -1201,7 +1304,9 @@ export function RiskAdminLocal({ token }) {
               Limpiar
             </button>
 
-            <span className="ra-count-tag">{histFiltrado.length} registros</span>
+            <span className="ra-count-tag">
+              {cargando ? "Cargando..." : `${histFiltrado.length} registros`}
+            </span>
           </div>
 
           <div className="ra-tabla-card">
@@ -1210,7 +1315,7 @@ export function RiskAdminLocal({ token }) {
                 <thead>
                   <tr>
                     <th>Fecha / hora</th>
-                    <th>Departamento</th>
+                    <th>Nº Departamento</th>
                     <th>Residente</th>
                     <th>Nivel</th>
                     <th>Detección</th>
@@ -1218,7 +1323,9 @@ export function RiskAdminLocal({ token }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedHist.length === 0 ? (
+                  {cargando ? (
+                    <LoadingTableRow colSpan={6} mensaje="Cargando registros..." />
+                  ) : paginatedHist.length === 0 ? (
                     <EmptyTableRow
                       colSpan={6}
                       mensaje={
@@ -1229,9 +1336,9 @@ export function RiskAdminLocal({ token }) {
                     />
                   ) : paginatedHist.map((h, i) => (
                     <tr key={i}>
-                      <td>{formatearHoraPeru(h.timestamp)}</td>
-                      <td style={{ fontWeight: 500, color: "var(--text)" }}>{h.location_id}</td>
-                      <td>{h.residente || "—"}</td>
+                      <td><FechaHora ts={h.timestamp} /></td>
+                      <td style={{ fontWeight: 500, color: "var(--text)" }}>{numeroDepto(h.location_id)}</td>
+                      <td>{h.residente || nombrePorDepto.get(h.location_id) || "—"}</td>
                       <td><NivelBadge nivel={h.nivel} /></td>
                       <td className={h.nivel === "CRITICAL" ? "ra-badge-danger-text" : ""}>
                         {h.fuego > 0 ? "Llama activa" : h.humo > 0 ? "Humo detectado" : "Variación de sensores"}
@@ -1250,10 +1357,10 @@ export function RiskAdminLocal({ token }) {
             <div className="ra-table-footer">
               <span>Página {page} de {totalPages}</span>
               <div className="ra-pagination-buttons">
-                <button disabled={page === 1} onClick={() => setPage(p => p - 1)}>
+                <button disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
                   <FiChevronLeft /> Anterior
                 </button>
-                <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)}>
+                <button disabled={page === totalPages} onClick={() => setPage((p) => p + 1)}>
                   Siguiente <FiChevronRight />
                 </button>
               </div>

@@ -99,6 +99,8 @@ class HistorialItem(BaseModel):
     humo: float
     gas: float
     temperatura: float
+    co: Optional[float] = None
+    humedad: Optional[float] = None
 
 
 class DashboardStats(BaseModel):
@@ -107,6 +109,24 @@ class DashboardStats(BaseModel):
     probabilidad_ia: float
     estado_sistema: str
     telefono_notificacion: Optional[str] = None
+
+    total_residencias: Optional[int] = None
+    total_camaras: Optional[int] = None
+    total_sensores: Optional[int] = None
+    alertas_activas: Optional[int] = None
+
+    fuente_estado: Optional[str] = None
+    fase: Optional[str] = None
+    tendencia: Optional[float | str] = None
+    t_flashover_min: Optional[float] = None
+    recomendacion: Optional[str] = None
+
+    racha_semanas: Optional[int] = None
+    mejor_racha: Optional[int] = None
+
+    esp32_activo: Optional[bool] = None
+    camaras_activas: Optional[int] = None
+    segundos_desde_ultimo_envio: Optional[float] = None
 
 
 class CameraTypeEnum(str, Enum):
@@ -158,17 +178,6 @@ class DispositivoIoT(BaseModel):   # ← va después de los dos Enums
     lng:              Optional[float] = None
     mac_address:      Optional[str] = None
     sensores:         Optional[List[SensorTipo]] = []
-
-
-class DashboardStats(BaseModel):
-    sensores:              Sensores
-    historial:             List[HistorialItem]
-    probabilidad_ia:       float
-    estado_sistema:        str
-    telefono_notificacion: Optional[str] = None
-    total_residencias:     Optional[int] = None
-    total_camaras:         Optional[int] = None
-    alertas_activas:       Optional[int] = None
 
 class SensorRegistro(BaseModel):
     nombre: str | None = None

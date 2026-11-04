@@ -8,7 +8,7 @@ import { RiFireFill } from "react-icons/ri";
 import { TbAlarmSmoke, TbWind } from "react-icons/tb";
 import {
     MdShield, MdPeople, MdVideocam, MdNotificationsActive, MdCheckCircle,
-    MdWarning, MdApartment, MdHome, MdWifiOff, MdSpeed, MdSensors,
+    MdWarning, MdApartment, MdHome, MdWifiOff, MdSpeed,
 } from "react-icons/md";
 import { FaFire } from "react-icons/fa";
 import { WiThermometer } from "react-icons/wi";
@@ -27,14 +27,11 @@ import escVerde from "../assets/images/esc_verd.png";
 import escAmarillo from "../assets/images/esc_amar.png";
 import escNaranja from "../assets/images/esc_naranj.png";
 import escRojo from "../assets/images/esc_red.png";
+import banner2 from "../assets/images/baner_2.png";
 import { useToastGlobal } from "../components/ui/ToastContext";
 import WelcomeBanner from "../components/ui/WelcomeBanner";
-import banner2 from "../assets/images/baner_2.png";
 import { obtenerHistorial } from "../services/monitoreoService";
 
-/* =========================================================
-   CONSTANTES
-   ========================================================= */
 const NIVEL_COLOR = {
     CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#fbbf24",
     LOW: "#16c706", NORMAL: "#08dd08",
@@ -49,24 +46,15 @@ const ESCUDO_NIVEL = {
     LOW: escVerde, NORMAL: escVerde,
 };
 const PESO_NIVEL = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, NORMAL: 0 };
-const UMBRAL_AGRUPAR_PISOS = 15;
-
 const FASE_LABEL = {
     SIN_FUEGO: "Sin fuego", IGNICION: "Ignición", CRECIMIENTO: "Crecimiento",
     ESTABLE: "Desarrollo", DECAY: "Decayendo", FLASHOVER: "Crítico",
 };
-
+const UMBRAL_AGRUPAR_PISOS = 15;
+const UMBRAL_OFFLINE_SEG = 45;
+const INTERVALO_REFRESCO_MS = 10000;
+const COLOR_SIN_DATO = "#64748b";
 const TOOLTIP_STYLE = { background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 11 };
-
-// El token se lee en cada llamada (no al cargar el archivo),
-// así funciona justo después de iniciar sesión sin recargar.
-const apiFetch = (url) =>
-    fetch(`${import.meta.env.VITE_API_URL}${url}`, {
-        headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            "ngrok-skip-browser-warning": "true"
-        }
-    }).then(r => r.json());
 
 const ZONAS_CERCADO_LIMA = [
     {
@@ -101,30 +89,39 @@ const ZONAS_CERCADO_LIMA = [
     },
 ];
 
-/* =========================================================
-   HELPERS
-   ========================================================= */
-function formatTiempoAlerta(ts) {
-    if (!ts) return "—";
-    const [fecha, hora] = ts.split(" ");
-    const [dia, mes, anio] = fecha.split("/");
-    const date = new Date(`${anio}-${mes}-${dia}T${hora}`);
-    const ahora = new Date();
-    const diffSeg = Math.floor((ahora - date) / 1000);
-    const esHoy = date.toDateString() === ahora.toDateString();
+const apiFetch = (url) =>
+    fetch(`${import.meta.env.VITE_API_URL}${url}`, {
+        headers: {
+            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+            "ngrok-skip-browser-warning": "true"
+        }
+    }).then(r => r.json());
 
-    if (esHoy) {
-        if (diffSeg < 60) return `hace ${diffSeg}s`;
-        if (diffSeg < 3600) return `hace ${Math.floor(diffSeg / 60)} min`;
-        return `hace ${Math.floor(diffSeg / 3600)} h`;
-    }
+function sensorOffline(obj) {
+    if (!obj) return false;
+    if (obj.esp32_activo === false) return true;
+    const seg = obj.segundos_desde_ultimo_envio;
+    return typeof seg === "number" && seg > UMBRAL_OFFLINE_SEG;
+}
 
-    const ayer = new Date(ahora);
-    ayer.setDate(ahora.getDate() - 1);
-    if (date.toDateString() === ayer.toDateString()) {
-        return `Ayer, ${hora.slice(0, 5)}`;
-    }
-    return `${dia}/${mes}/${anio}`;
+function residenciaSinDatos(r) {
+    const camaras = r.camaras || [];
+    const camarasOff = camaras.length === 0 || camaras.every(c => !c.activa);
+    return sensorOffline(r) && camarasOff;
+}
+
+function contarOffline(residencias) {
+    let count = 0;
+    (residencias || []).forEach(r => {
+        (r.camaras || []).forEach(c => { if (!c.activa) count++; });
+        if (sensorOffline(r)) count++;
+    });
+    return count;
+}
+
+function extraerEdificio(location_id) {
+    if (!location_id) return "—";
+    return location_id.split("-")[0] || location_id;
 }
 
 function extraerPiso(location_id) {
@@ -135,24 +132,10 @@ function extraerPiso(location_id) {
     return String(parseInt(numero.slice(0, -2), 10));
 }
 
-function extraerEdificio(location_id) {
-    if (!location_id) return "—";
-    return location_id.split("-")[0] || location_id;
-}
-
 function etiquetaConEdificio(r) {
     const depto = r.location_id?.split("-").at(-1) || r.residente || "—";
     const edificio = extraerEdificio(r.location_id);
     return edificio && edificio !== depto ? `${edificio} · ${depto}` : depto;
-}
-
-function contarOffline(residencias) {
-    let count = 0;
-    (residencias || []).forEach(r => {
-        (r.camaras || []).forEach(c => { if (!c.activa) count++; });
-        if (r.esp32_activo === false) count++;
-    });
-    return count;
 }
 
 function zonaDeResidencia(location_id) {
@@ -162,11 +145,80 @@ function zonaDeResidencia(location_id) {
     return (hash % ZONAS_CERCADO_LIMA.length) + 1;
 }
 
-/* =========================================================
-   COMPONENTES BASE
-   ========================================================= */
+function fechaDeteccion(d) {
+    const raw = d.timestamp || (d.fecha && d.hora ? `${d.fecha} ${d.hora}` : null);
+    if (!raw) return null;
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}:\d{2}(?::\d{2})?)/.exec(raw);
+    const date = m ? new Date(`${m[3]}-${m[2]}-${m[1]}T${m[4]}`) : new Date(String(raw).replace(" ", "T"));
+    return isNaN(date) ? null : date;
+}
 
-// Panel reutilizable: cabecera / cuerpo / pie. Estilos en dashboard.css
+function formatTiempoAlerta(ts) {
+    if (!ts) return "—";
+    const [fecha, hora] = ts.split(" ");
+    const [dia, mes, anio] = fecha.split("/");
+    const date = new Date(`${anio}-${mes}-${dia}T${hora}`);
+    const ahora = new Date();
+    const diffSeg = Math.floor((ahora - date) / 1000);
+
+    if (date.toDateString() === ahora.toDateString()) {
+        if (diffSeg < 60) return `hace ${diffSeg}s`;
+        if (diffSeg < 3600) return `hace ${Math.floor(diffSeg / 60)} min`;
+        return `hace ${Math.floor(diffSeg / 3600)} h`;
+    }
+
+    const ayer = new Date(ahora);
+    ayer.setDate(ahora.getDate() - 1);
+    if (date.toDateString() === ayer.toDateString()) return `Ayer, ${hora.slice(0, 5)}`;
+    return `${dia}/${mes}/${anio}`;
+}
+
+function alertasPorDia(detecciones) {
+    const nombres = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+    const fechas = (detecciones || []).map(fechaDeteccion).filter(Boolean);
+
+    const hoy = new Date();
+    const limite = new Date(hoy);
+    limite.setDate(hoy.getDate() - 6);
+    limite.setHours(0, 0, 0, 0);
+
+    const hayReciente = fechas.some(f => f >= limite);
+    const fin = hayReciente || fechas.length === 0
+        ? hoy
+        : new Date(Math.max(...fechas.map(f => f.getTime())));
+
+    const dias = [];
+    for (let i = 6; i >= 0; i--) {
+        const f = new Date(fin);
+        f.setDate(fin.getDate() - i);
+        dias.push({ clave: f.toDateString(), dia: `${nombres[f.getDay()]} ${f.getDate()}`, fuego: 0, humo: 0 });
+    }
+
+    (detecciones || []).forEach(d => {
+        const f = fechaDeteccion(d);
+        const dia = f && dias.find(x => x.clave === f.toDateString());
+        if (!dia) return;
+        if (d.fuego > 0) dia.fuego++;
+        else dia.humo++;
+    });
+    return dias;
+}
+
+function alertasPorHora(detecciones) {
+    const horas = Array.from({ length: 24 }, (_, h) => ({
+        hora: `${String(h).padStart(2, "0")}h`,
+        alertas: 0,
+    }));
+    const hoy = new Date().toDateString();
+
+    (detecciones || []).forEach(d => {
+        const f = fechaDeteccion(d);
+        if (!f || f.toDateString() !== hoy) return;
+        horas[f.getHours()].alertas++;
+    });
+    return horas;
+}
+
 function Panel({ title, right, children, footer, bodyStyle, style }) {
     return (
         <div className="db-panel" style={style}>
@@ -178,6 +230,20 @@ function Panel({ title, right, children, footer, bodyStyle, style }) {
             )}
             <div className="db-panel-body" style={bodyStyle}>{children}</div>
             {footer && <div className="db-panel-foot">{footer}</div>}
+        </div>
+    );
+}
+
+function DatoCard({ label, valor, color, icono }) {
+    return (
+        <div style={{
+            background: "var(--bg-panel-head)", borderRadius: "var(--radius-sm)",
+            padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4,
+        }}>
+            <span style={{ fontSize: 11, color: "#8f96a3", display: "flex", alignItems: "center", gap: 6 }}>
+                {icono}{label}
+            </span>
+            <span style={{ fontSize: 13, fontWeight: 700, color }}>{valor}</span>
         </div>
     );
 }
@@ -212,12 +278,10 @@ function NivelChip({ nivel, size = 9 }) {
 }
 
 function HeroBanner({ fondo, icon, nombre, subtitulo, badge, accion, metricas = [] }) {
-    // Morado fijo para todos los roles (pastilla, subtítulo y brillo)
     const acento = "#2be606";
     return (
         <>
             <div className="db-hero">
-                {/* fondo que se desvanece hasta el color de la página */}
                 <div className="db-hero-bg" style={{ backgroundImage: `url(${fondo})` }} />
                 <div className="db-hero-glow" style={{ background: `radial-gradient(ellipse at 50% 35%, ${acento}26 0%, transparent 60%)` }} />
 
@@ -266,17 +330,21 @@ function HeroBanner({ fondo, icon, nombre, subtitulo, badge, accion, metricas = 
     );
 }
 
-// Tarjeta de estado (escudo + etiqueta + título), borde de 3px según el nivel de riesgo
-function EstadoCard({ nivel, etiqueta, titulo, descripcion, tituloSize = 24 }) {
-    const color = NIVEL_COLOR[nivel] || NIVEL_COLOR.NORMAL;
-    const escudo = ESCUDO_NIVEL[nivel] || ESCUDO_NIVEL.NORMAL;
+function EstadoCard({ nivel, etiqueta, titulo, descripcion, tituloSize = 24, sinDatos = false }) {
+    const escudo = sinDatos ? ESCUDO_NIVEL.MEDIUM : (ESCUDO_NIVEL[nivel] || ESCUDO_NIVEL.NORMAL);
     return (
         <div style={{
             display: "flex", alignItems: "center", gap: 18, padding: "18px 22px",
-            background: "var(--bg-panel-head)", border: `none`,
-            borderRadius: "var(--radius)",
+            background: "var(--bg-panel-head)", border: "none", borderRadius: "var(--radius)",
         }}>
-            <img src={escudo} alt="" style={{ width: 64, height: 64, objectFit: "contain", flexShrink: 0 }} />
+            <img
+                src={escudo}
+                alt=""
+                style={{
+                    width: 64, height: 64, objectFit: "contain", flexShrink: 0,
+                    filter: sinDatos ? "grayscale(1) opacity(0.7)" : "none",
+                }}
+            />
             <div style={{ minWidth: 0 }}>
                 <span style={{ fontSize: 12, fontWeight: 600, color: "#e2e8f0" }}>{etiqueta}</span>
                 <p style={{ margin: "2px 0 0", fontSize: tituloSize, fontWeight: 700, color: "#fff", lineHeight: 1.15 }}>{titulo}</p>
@@ -286,14 +354,16 @@ function EstadoCard({ nivel, etiqueta, titulo, descripcion, tituloSize = 24 }) {
     );
 }
 
-function GaugeRiesgo({ score, color, label = <>Nivel de<br />riesgo</> }) {
-    const data = [{ value: score }, { value: 100 - score }];
+function GaugeRiesgo({ score, color, label = <>Nivel de<br />riesgo</>, sinDatos = false }) {
+    const valor = sinDatos ? 0 : score;
+    const colorFinal = sinDatos ? COLOR_SIN_DATO : color;
+    const data = [{ value: valor }, { value: 100 - valor }];
     return (
         <div style={{ position: "relative", width: 118, height: 118, flexShrink: 0 }}>
             <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                     <Pie data={data} startAngle={90} endAngle={-270} innerRadius={42} outerRadius={56} dataKey="value" stroke="none">
-                        <Cell fill={color} />
+                        <Cell fill={colorFinal} />
                         <Cell fill="rgba(255,255,255,0.08)" />
                     </Pie>
                 </PieChart>
@@ -302,7 +372,7 @@ function GaugeRiesgo({ score, color, label = <>Nivel de<br />riesgo</> }) {
                 position: "absolute", inset: 0, display: "flex", flexDirection: "column",
                 alignItems: "center", justifyContent: "center",
             }}>
-                <span style={{ fontSize: 24, fontWeight: 800, color }}>{score}%</span>
+                <span style={{ fontSize: 24, fontWeight: 800, color: colorFinal }}>{sinDatos ? "—" : `${score}%`}</span>
                 <span style={{ fontSize: 10, color: "#8f96a3", textAlign: "center" }}>{label}</span>
             </div>
         </div>
@@ -325,19 +395,11 @@ function HistogramaRiesgo({ residencias }) {
     const tendencia = scoreRiesgo > 40 ? "En aumento" : scoreRiesgo > 10 ? "Moderada" : "Estable";
     const colorTendencia = scoreRiesgo > 40 ? "#ef4444" : scoreRiesgo > 10 ? "#fbbf24" : "#22c55e";
 
-    const dato = (label, valor, colorValor) => (
-        <div style={{
-            background: "var(--bg-panel-head)", borderRadius: "var(--radius-sm)",
-            padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4,
-        }}>
-            <span style={{ fontSize: 11, color: "#8f96a3" }}>{label}</span>
-            <span style={{ fontSize: 13, fontWeight: 700, color: colorValor }}>{valor}</span>
-        </div>
-    );
+    const monitoreoActivo = lista.filter(r => !residenciaSinDatos(r)).length;
+    const colorMonitoreo = monitoreoActivo === lista.length ? "#22c55e" : monitoreoActivo === 0 ? "#ef4444" : "#fbbf24";
 
     return (
         <div style={{ width: "100%" }}>
-            {/* Banner con círculo central */}
             <div style={{
                 position: "relative", height: 150, borderRadius: 10, overflow: "hidden",
                 display: "flex", alignItems: "center", justifyContent: "center",
@@ -383,16 +445,14 @@ function HistogramaRiesgo({ residencias }) {
                 </div>
             </div>
 
-            {/* Datos */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, marginTop: 14 }}>
-                {dato("Estado crítico", `${countCritico} residencias`, countCritico > 0 ? "#ef4444" : "#e2e8f0")}
-                {dato("Tendencia", tendencia, colorTendencia)}
-                {dato("Monitoreo activo", `${total} / ${total}`, "#22c55e")}
+                <DatoCard label="Estado crítico" valor={`${countCritico} residencias`} color={countCritico > 0 ? "#ef4444" : "#e2e8f0"} />
+                <DatoCard label="Tendencia" valor={tendencia} color={colorTendencia} />
+                <DatoCard label="Monitoreo activo" valor={`${monitoreoActivo} / ${lista.length}`} color={colorMonitoreo} />
             </div>
         </div>
     );
 }
-
 
 function RankingEdificios({ data }) {
     if (!data || data.length === 0) {
@@ -421,51 +481,52 @@ function RankingEdificios({ data }) {
     );
 }
 
+const GRUPOS_SENSORES = [
+    { chip: "MQ-2", span: 2, sub: [{ key: "humo", label: "Humo", max: 900 }, { key: "gas", label: "Gas", max: 800 }] },
+    { chip: "MQ-135", span: 1, sub: [{ key: "aire", label: "Aire", max: 1000 }] },
+    { chip: "DHT22", span: 2, sub: [{ key: "temperatura_dht", label: "Temp", max: 50 }, { key: "humedad", label: "Humedad", max: 100 }] },
+    { chip: "MQ-7", span: 1, sub: [{ key: "co", label: "CO", max: 200 }] },
+];
+const SENSORES_FLAT = GRUPOS_SENSORES.flatMap(g => g.sub.map(s => ({ ...s, chip: g.chip })));
+
+function valorSensor(r, key) {
+    return r.sensores?.[key] ?? (key === "temperatura_dht" ? r.sensores?.temperatura : 0) ?? 0;
+}
+
+function estiloSensor(val, max) {
+    const pct = Math.min(val / max, 1);
+    if (pct > 0.65) return { color: "#fff", bg: "#dc2626", border: "#ef4444" };
+    if (pct > 0.3) return { color: "#fff", bg: "#d97706", border: "#f59e0b" };
+    return { color: "#dfedf3", bg: "rgba(74,85,90,0.15)", border: "transparent" };
+}
+
 function SensorHeatGrid({ residencias, limite = 12, mostrarEdificio = false }) {
-    const chipGroups = [
-        { chip: "MQ-2", span: 2, sub: [{ key: "humo", label: "Humo", max: 900 }, { key: "gas", label: "Gas", max: 800 }] },
-        { chip: "MQ-135", span: 1, sub: [{ key: "aire", label: "Aire", max: 1000 }] },
-        { chip: "DHT22", span: 2, sub: [{ key: "temperatura_dht", label: "Temp", max: 50 }, { key: "humedad", label: "Humedad", max: 100 }] },
-        { chip: "MQ-7", span: 1, sub: [{ key: "co", label: "CO", max: 200 }] },
-    ];
-
-    const sensoresFlat = chipGroups.flatMap(g => g.sub.map(s => ({ ...s, chip: g.chip })));
-
-    const valorSensor = (r, key) =>
-        r.sensores?.[key] ?? (key === "temperatura_dht" ? r.sensores?.temperatura : 0) ?? 0;
-
     const filas = useMemo(() => {
         return [...(residencias || [])]
             .map(r => {
-                const calor = Math.max(...sensoresFlat.map(s => (valorSensor(r, s.key) || 0) / s.max), 0);
-                return { ...r, calor };
+                const offline = sensorOffline(r);
+                const calor = offline
+                    ? -1
+                    : Math.max(...SENSORES_FLAT.map(s => (valorSensor(r, s.key) || 0) / s.max), 0);
+                return { ...r, calor, offline };
             })
             .sort((a, b) => b.calor - a.calor)
             .slice(0, limite);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [residencias, limite]);
-
-    const getSensorStyle = (val, max) => {
-        const pct = Math.min(val / max, 1);
-        if (pct > 0.65) return { color: "#fff", bg: "#dc2626", border: "#ef4444" };
-        if (pct > 0.3) return { color: "#fff", bg: "#d97706", border: "#f59e0b" };
-        return { color: "#dfedf3", bg: "rgba(74,85,90,0.15)", border: "transparent" };
-    };
 
     if (filas.length === 0) {
         return <p className="db-empty" style={{ fontFamily: "monospace" }}>[ NO_DATA_AVAILABLE ]</p>;
     }
 
     const anchoLabel = mostrarEdificio ? 140 : 110;
-    const columnasGrid = `${anchoLabel}px repeat(${sensoresFlat.length}, 1fr) 70px`;
+    const columnasGrid = `${anchoLabel}px repeat(${SENSORES_FLAT.length}, 1fr) 70px`;
     const filaBase = { display: "grid", gridTemplateColumns: columnasGrid, gap: 4, minWidth: 720 };
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%", overflowX: "auto" }}>
-            {/* Chips de hardware */}
             <div style={{ ...filaBase, paddingBottom: 4, borderBottom: "1px solid var(--line-strong)" }}>
                 <span />
-                {chipGroups.map((g, idx) => (
+                {GRUPOS_SENSORES.map((g, idx) => (
                     <span key={idx} style={{
                         gridColumn: `span ${g.span}`, fontSize: 9, color: "#c4d3e7", textAlign: "center",
                         fontWeight: 700, letterSpacing: "0.08em", fontFamily: "monospace",
@@ -477,43 +538,49 @@ function SensorHeatGrid({ residencias, limite = 12, mostrarEdificio = false }) {
                 <span />
             </div>
 
-            {/* Sub-etiquetas */}
             <div style={{ ...filaBase, alignItems: "center", marginBottom: 4, paddingBottom: 4, borderBottom: "1px solid var(--line)" }}>
                 <span style={{ fontSize: 9.5, color: "#94a3b8", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", paddingLeft: 4 }}>
                     Residencia
                 </span>
-                {sensoresFlat.map((s, idx) => (
+                {SENSORES_FLAT.map((s, idx) => (
                     <span key={idx} style={{ fontSize: 9, color: "#cbd5e1", textAlign: "center", fontWeight: 700 }}>{s.label}</span>
                 ))}
                 <span style={{ fontSize: 9, color: "#94a3b8", textAlign: "center", fontWeight: 600, letterSpacing: "0.06em" }}>STATUS</span>
             </div>
 
-            {/* Datos */}
             {filas.map(r => {
-                const nivelEsp32 = r.sensores?.nivel_esp32 || r.nivel || "NORMAL";
+                const nivelEsp32 = r.offline ? "OFFLINE" : (r.sensores?.nivel_esp32 || r.nivel || "NORMAL");
                 return (
                     <div key={r.user_id || r.location_id} style={{ ...filaBase, alignItems: "center", padding: "3px 0" }}>
                         <span style={{ fontSize: 11, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: 600, paddingLeft: 4 }} title={r.residente}>
                             {mostrarEdificio ? etiquetaConEdificio(r) : (r.location_id?.split("-").at(-1) || r.residente || "—")}
                         </span>
 
-                        {sensoresFlat.map((s, idx) => {
-                            const val = valorSensor(r, s.key);
-                            const st = getSensorStyle(val, s.max);
+                        {SENSORES_FLAT.map((s, idx) => {
+                            const val = r.offline ? null : valorSensor(r, s.key);
+                            const st = val === null
+                                ? { color: COLOR_SIN_DATO, bg: "rgba(74,85,90,0.08)", border: "transparent" }
+                                : estiloSensor(val, s.max);
                             return (
-                                <div key={idx} title={`${s.chip} — ${s.label}: ${val}`} style={{
-                                    height: 25, background: st.bg, border: `1px solid ${st.border}`, borderRadius: 3,
-                                    display: "flex", alignItems: "center", justifyContent: "center",
-                                    fontSize: 11, fontWeight: 700, color: st.color, fontFamily: "monospace",
-                                }}>
-                                    {val}
+                                <div
+                                    key={idx}
+                                    title={val === null ? "Sensor sin conexión" : `${s.chip} — ${s.label}: ${val}`}
+                                    style={{
+                                        height: 25, background: st.bg, border: `1px solid ${st.border}`, borderRadius: 3,
+                                        display: "flex", alignItems: "center", justifyContent: "center",
+                                        fontSize: 11, fontWeight: 700, color: st.color, fontFamily: "monospace",
+                                    }}
+                                >
+                                    {val === null ? "—" : val}
                                 </div>
                             );
                         })}
 
-                        <span title="Estado ESP32" style={{
+                        <span title={r.offline ? "ESP32 sin conexión" : "Estado ESP32"} style={{
                             fontSize: 8.5, fontWeight: 700, padding: "8px 6px", borderRadius: 3, color: "#fff",
-                            background: `${NIVEL_COLOR[nivelEsp32] || "#64748b"}99`,
+                            background: r.offline
+                                ? "rgba(100,116,139,0.35)"
+                                : `${NIVEL_COLOR[nivelEsp32] || COLOR_SIN_DATO}99`,
                             fontFamily: "monospace", letterSpacing: "0.06em", textAlign: "center",
                         }}>
                             {nivelEsp32}
@@ -532,7 +599,7 @@ function DispositivosOffline({ residencias }) {
             (r.camaras || []).forEach(c => {
                 if (!c.activa) lista.push({ tipo: "camara", nombre: c.nombre || "Cámara", depto: r.location_id });
             });
-            if (r.esp32_activo === false) lista.push({ tipo: "sensor", nombre: "Sensor ESP32", depto: r.location_id });
+            if (sensorOffline(r)) lista.push({ tipo: "sensor", nombre: "Sensor ESP32", depto: r.location_id });
         });
         return lista;
     }, [residencias]);
@@ -592,7 +659,7 @@ function DispositivosOffline({ residencias }) {
     );
 }
 
-function ResidenciaCardStatus({ nivel, score }) {
+function ResidenciaCardStatus({ nivel, score, sinDatos = false }) {
     const labels = {
         CRITICAL: { text: "Crítico", color: "#f87171" },
         HIGH: { text: "Riesgo alto", color: "#fb923c" },
@@ -600,7 +667,9 @@ function ResidenciaCardStatus({ nivel, score }) {
         LOW: { text: "Estable", color: "#4ade80" },
         NORMAL: { text: "Estable", color: "#4ade80" },
     };
-    const current = labels[nivel] || labels.NORMAL;
+    const current = sinDatos
+        ? { text: "Sin datos", color: COLOR_SIN_DATO }
+        : (labels[nivel] || labels.NORMAL);
 
     return (
         <div style={{
@@ -609,19 +678,19 @@ function ResidenciaCardStatus({ nivel, score }) {
         }}>
             <span style={{ color: current.color, fontWeight: 500 }}>{current.text}</span>
             <span style={{ color: "var(--text-dim)", fontFamily: "monospace" }}>
-                {score != null ? `${score.toFixed(0)} pts` : "—"}
+                {sinDatos || score == null ? "—" : `${score.toFixed(0)} pts`}
             </span>
         </div>
     );
 }
 
-// Tarjeta de departamento (usada en ambos modos: grid minimalista y grid normal)
 function ResidenciaCard({ r, compacto = false }) {
+    const sinDatos = residenciaSinDatos(r);
     return (
         <div
             style={{
                 background: "var(--bg-panel-head)", border: "1px solid var(--line)",
-                borderRadius: "var(--radius-sm)", padding: compacto ? "12px 14px" : "12px 14px",
+                borderRadius: "var(--radius-sm)", padding: "12px 14px",
                 display: "flex", flexDirection: "column", justifyContent: "space-between",
                 transition: "border-color 0.2s ease",
             }}
@@ -634,14 +703,16 @@ function ResidenciaCard({ r, compacto = false }) {
                         Dpto. {r.location_id?.split("-").at(-1)}
                     </span>
                     {!compacto && (
-                        <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{r.ultima_conexion || "Activo"}</span>
+                        <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                            {sinDatos ? "Sin conexión" : (r.ultima_conexion || "Activo")}
+                        </span>
                     )}
                 </div>
                 <p style={{ margin: 0, fontSize: compacto ? 11 : 12, color: compacto ? "var(--text-dim)" : "#94a3b8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {r.residente || (compacto ? "Sin residente" : "Sin residente asignado")}
                 </p>
             </div>
-            <ResidenciaCardStatus nivel={r.nivel || "NORMAL"} score={r.score} />
+            <ResidenciaCardStatus nivel={r.nivel || "NORMAL"} score={r.score} sinDatos={sinDatos} />
         </div>
     );
 }
@@ -651,14 +722,16 @@ function GridResidencias({ residencias }) {
     const compacto = lista.length > UMBRAL_AGRUPAR_PISOS;
     const total = lista.length;
 
-    const seguras = lista.filter(r => !r.nivel || ["NORMAL", "LOW"].includes(r.nivel)).length;
-    const atencion = lista.filter(r => r.nivel === "MEDIUM").length;
-    const criticas = lista.filter(r => ["HIGH", "CRITICAL"].includes(r.nivel)).length;
+    const conDatos = lista.filter(r => !residenciaSinDatos(r));
+    const sinDatosCount = total - conDatos.length;
 
-    // Histograma: 10 rangos de score (0-9, 10-19, ... 90-100)
+    const seguras = conDatos.filter(r => !r.nivel || ["NORMAL", "LOW"].includes(r.nivel)).length;
+    const atencion = conDatos.filter(r => r.nivel === "MEDIUM").length;
+    const criticas = conDatos.filter(r => ["HIGH", "CRITICAL"].includes(r.nivel)).length;
+
     const RANGOS = 10;
     const buckets = Array.from({ length: RANGOS }, () => 0);
-    lista.forEach(r => {
+    conDatos.forEach(r => {
         const s = Math.max(0, Math.min(100, Number(r.score) || 0));
         buckets[Math.min(Math.floor(s / RANGOS), RANGOS - 1)]++;
     });
@@ -666,19 +739,8 @@ function GridResidencias({ residencias }) {
     const colorBarra = (i) => `hsl(${95 - i * (95 / (RANGOS - 1))}, 85%, 55%)`;
     const ALTO_MAX = 78;
 
-    const dato = (label, valor, colorValor) => (
-        <div style={{
-            background: "var(--bg-panel-head)", borderRadius: "var(--radius-sm)",
-            padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4,
-        }}>
-            <span style={{ fontSize: 11, color: "#8f96a3" }}>{label}</span>
-            <span style={{ fontSize: 13, fontWeight: 700, color: colorValor }}>{valor}</span>
-        </div>
-    );
-
     return (
         <div style={{ width: "100%" }}>
-            {/* Banner con histograma */}
             <div style={{
                 position: "relative", height: 150, borderRadius: 10, overflow: "hidden",
                 display: "flex", alignItems: "center", justifyContent: "center",
@@ -721,14 +783,13 @@ function GridResidencias({ residencias }) {
                 </div>
             </div>
 
-            {/* Resumen */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, marginTop: 14 }}>
-                {dato("Seguras", `${seguras} de ${total}`, "#22c55e")}
-                {dato("En atención", atencion, atencion > 0 ? "#fbbf24" : "#e2e8f0")}
-                {dato("Críticas", criticas, criticas > 0 ? "#ef4444" : "#e2e8f0")}
+                <DatoCard label="Seguras" valor={`${seguras} de ${total}`} color="#22c55e" />
+                <DatoCard label="En atención" valor={atencion} color={atencion > 0 ? "#fbbf24" : "#e2e8f0"} />
+                <DatoCard label="Críticas" valor={criticas} color={criticas > 0 ? "#ef4444" : "#e2e8f0"} />
+                {sinDatosCount > 0 && <DatoCard label="Sin datos" valor={sinDatosCount} color={COLOR_SIN_DATO} />}
             </div>
 
-            {/* Grid de departamentos */}
             <div style={{
                 display: "grid",
                 gridTemplateColumns: `repeat(auto-fill, minmax(${compacto ? 200 : 220}px, 1fr))`,
@@ -743,34 +804,31 @@ function GridResidencias({ residencias }) {
     );
 }
 
-// Lista de alertas activas (reutilizada por superadmin y adminlocal)
-function ListaAlertasActivas({ residencias, niveles, onClick }) {
-    const filtradas = residencias.filter(r => niveles.includes(r.nivel));
-    if (filtradas.length === 0) return <p className="db-empty">Sin alertas activas</p>;
-    return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {filtradas.slice(0, 5).map((r, i) => (
-                <div
-                    key={r.user_id || r.location_id || i}
-                    onClick={onClick}
-                    style={{
-                        display: "flex", alignItems: "center", justifyContent: "space-between",
-                        padding: "8px 10px", borderRadius: 6, cursor: "pointer",
-                        background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)",
-                        transition: "background 0.15s",
-                    }}
-                    onMouseEnter={e => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
-                    onMouseLeave={e => { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; }}
-                >
-                    <div>
-                        <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "#e2e8f0" }}>{r.residente || r.location_id}</p>
-                        <p style={{ margin: "2px 0 0", fontSize: 10, color: "var(--text-dim)" }}>{r.ultima_conexion || "—"} · Score {r.score}</p>
-                    </div>
-                    <NivelChip nivel={r.nivel} />
-                </div>
-            ))}
-        </div>
-    );
+function tiempoRelativo(date, horaFallback) {
+    if (!date) return horaFallback || "";
+    const ahora = new Date();
+    const seg = Math.floor((ahora - date) / 1000);
+    const hh = date.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", hour12: false });
+    if (date.toDateString() === ahora.toDateString()) {
+        if (seg < 60) return "Ahora";
+        if (seg < 3600) return `Hace ${Math.floor(seg / 60)} min`;
+        return `Hace ${Math.floor(seg / 3600)} h`;
+    }
+    const ayer = new Date(ahora);
+    ayer.setDate(ahora.getDate() - 1);
+    if (date.toDateString() === ayer.toDateString()) return `Ayer ${hh}`;
+    return `${date.toLocaleDateString("es-PE", { day: "numeric", month: "short" }).replace(".", "")} ${hh}`;
+}
+
+function separarUbicacion(loc) {
+    const partes = (loc || "").split("-");
+    let idx = -1;
+    partes.forEach((p, i) => { if (/^\d+$/.test(p)) idx = i; });
+    if (idx <= 0) return { edificio: "", depto: partes.at(-1) || "—" };
+    const edificio = partes.slice(0, idx)
+        .map(p => (/^\d+$/.test(p) ? p : p.charAt(0) + p.slice(1).toLowerCase()))
+        .join(" ");
+    return { edificio, depto: partes[idx] };
 }
 
 function ListaDeteccionesRecientes({ detecciones, onClick, mostrarEdificio = false }) {
@@ -778,50 +836,13 @@ function ListaDeteccionesRecientes({ detecciones, onClick, mostrarEdificio = fal
         return <p className="db-empty">Sin alertas recientes</p>;
     }
 
-    const aFecha = (d) => {
-        const raw = d.timestamp || (d.fecha && d.hora ? `${d.fecha} ${d.hora}` : null);
-        if (!raw) return null;
-        const m = /^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}:\d{2}(?::\d{2})?)/.exec(raw);
-        const date = m ? new Date(`${m[3]}-${m[2]}-${m[1]}T${m[4]}`) : new Date(String(raw).replace(" ", "T"));
-        return isNaN(date) ? null : date;
-    };
-
-    const tiempoRelativo = (date, horaFallback) => {
-        if (!date) return horaFallback || "";
-        const ahora = new Date();
-        const seg = Math.floor((ahora - date) / 1000);
-        const hh = date.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", hour12: false });
-        if (date.toDateString() === ahora.toDateString()) {
-            if (seg < 60) return "Ahora";
-            if (seg < 3600) return `Hace ${Math.floor(seg / 60)} min`;
-            return `Hace ${Math.floor(seg / 3600)} h`;
-        }
-        const ayer = new Date(ahora);
-        ayer.setDate(ahora.getDate() - 1);
-        if (date.toDateString() === ayer.toDateString()) return `Ayer ${hh}`;
-        return `${date.toLocaleDateString("es-PE", { day: "numeric", month: "short" }).replace(".", "")} ${hh}`;
-    };
-
-    // "TORRES-LIMA-01-402-incendio_10" -> { edificio: "Torres Lima 01", depto: "402" }
-    const separar = (loc) => {
-        const partes = (loc || "").split("-");
-        let idx = -1;
-        partes.forEach((p, i) => { if (/^\d+$/.test(p)) idx = i; });
-        if (idx <= 0) return { edificio: "", depto: partes.at(-1) || "—" };
-        const edificio = partes.slice(0, idx)
-            .map(p => (/^\d+$/.test(p) ? p : p.charAt(0) + p.slice(1).toLowerCase()))
-            .join(" ");
-        return { edificio, depto: partes[idx] };
-    };
-
-    // Una fila por departamento y tipo, con la detección más reciente
     const grupos = [];
     const indice = {};
     detecciones.forEach(d => {
         const tipo = d.fuego > 0 ? "fuego" : "humo";
-        const { edificio, depto } = separar(d.location_id);
+        const { edificio, depto } = separarUbicacion(d.location_id);
         const key = `${edificio}|${depto}|${tipo}`;
-        const fecha = aFecha(d);
+        const fecha = fechaDeteccion(d);
         if (!indice[key]) {
             indice[key] = { ...d, tipo, edificio, depto, fecha, total: 1, confMax: Number(d.confianza) || 0 };
             grupos.push(indice[key]);
@@ -896,48 +917,41 @@ function ListaDeteccionesRecientes({ detecciones, onClick, mostrarEdificio = fal
     );
 }
 
-function ResumenRiesgoCard({ stats, nivelGeneral }) {
+function ResumenRiesgoCard({ stats, nivelGeneral, sinDatos = false, sensoresOffline = false }) {
     const score = Math.round(stats?.probabilidad_ia ?? 0);
-    const color = NIVEL_COLOR[nivelGeneral] || "#22c55e";
-    const esSeguro = nivelGeneral === "LOW" || nivelGeneral === "NORMAL";
+    const color = sinDatos ? COLOR_SIN_DATO : (NIVEL_COLOR[nivelGeneral] || "#22c55e");
+    const esSeguro = !sinDatos && (nivelGeneral === "LOW" || nivelGeneral === "NORMAL");
 
-    const fase = stats?.fase || (esSeguro ? "SIN_FUEGO" : null);
+    const fase = sinDatos ? null : (stats?.fase || (esSeguro ? "SIN_FUEGO" : null));
     const faseLabel = fase ? (FASE_LABEL[fase] || fase) : "Sin datos";
 
-    const tendenciaRaw = stats?.tendencia;
+    const tendenciaRaw = sinDatos ? null : stats?.tendencia;
     const haySubida = typeof tendenciaRaw === "number" ? tendenciaRaw > 0 : tendenciaRaw === "up";
     const hayTendencia = tendenciaRaw != null;
-    const tiempoFlashover = stats?.t_flashover_min;
+    const tiempoFlashover = sinDatos ? null : stats?.t_flashover_min;
 
-    const recomendacion = stats?.recomendacion
+    const recomendacion = sinDatos
+        ? "Revisar tus dispositivos"
+        : stats?.recomendacion
         || (nivelGeneral === "CRITICAL" ? "Evacuar ahora"
             : nivelGeneral === "HIGH" ? "Preparar evacuación"
                 : nivelGeneral === "MEDIUM" ? "Monitorear de cerca"
                     : "Ninguna, todo en orden");
 
-    const mensaje = nivelGeneral === "CRITICAL"
-        ? "El incendio está en fase crítica. Evacúa de inmediato siguiendo el protocolo de tu edificio."
-        : nivelGeneral === "HIGH"
-            ? `El incendio se encuentra en fase de ${faseLabel.toLowerCase()}. La propagación es acelerada, se recomienda monitoreo constante y preparación de evacuación.`
-            : nivelGeneral === "MEDIUM"
-                ? "Se detectó actividad inusual en los sensores. Mantente atento a nuevas alertas."
-                : "No hay señales de fuego activo. Tu hogar está en condiciones normales.";
-
-    const dato = (label, valor, colorValor, icono) => (
-        <div style={{
-            background: "var(--bg-panel-head)", borderRadius: "var(--radius-sm)",
-            padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4,
-        }}>
-            <span style={{ fontSize: 11, color: "#8f96a3", display: "flex", alignItems: "center", gap: 6 }}>
-                {icono}{label}
-            </span>
-            <span style={{ fontSize: 13, fontWeight: 700, color: colorValor }}>{valor}</span>
-        </div>
-    );
+    const mensaje = sinDatos
+        ? "Tus sensores y cámaras están sin conexión, por lo que no podemos confirmar el estado de tu hogar. Verifica que tus dispositivos estén encendidos."
+        : nivelGeneral === "CRITICAL"
+            ? "El incendio está en fase crítica. Evacúa de inmediato siguiendo el protocolo de tu edificio."
+            : nivelGeneral === "HIGH"
+                ? `El incendio se encuentra en fase de ${faseLabel.toLowerCase()}. La propagación es acelerada, se recomienda monitoreo constante y preparación de evacuación.`
+                : nivelGeneral === "MEDIUM"
+                    ? "Se detectó actividad inusual en los sensores. Mantente atento a nuevas alertas."
+                    : sensoresOffline
+                        ? "Tus sensores están sin conexión. El estado se calcula solo con las cámaras."
+                        : "No hay señales de fuego activo. Tu hogar está en condiciones normales.";
 
     return (
         <Panel title="Resumen del riesgo">
-            {/* Banner con círculo central */}
             <div style={{
                 position: "relative", height: 150, borderRadius: 10, overflow: "hidden",
                 display: "flex", alignItems: "center", justifyContent: "center",
@@ -947,12 +961,10 @@ function ResumenRiesgoCard({ stats, nivelGeneral }) {
                     position: "absolute", inset: 0,
                     backgroundImage: `url(${banner2})`, backgroundSize: "cover", backgroundPosition: "center",
                 }} />
-                {/* viñeta oscura en los bordes */}
                 <div style={{
                     position: "absolute", inset: 0,
                     background: "radial-gradient(ellipse at center, transparent 40%, rgba(10,14,28,0.7) 100%)",
                 }} />
-                {/* brillo del color del nivel */}
                 <div style={{
                     position: "absolute", inset: 0,
                     background: `radial-gradient(circle at 50% 50%, ${color}22 0%, transparent 55%)`,
@@ -966,25 +978,25 @@ function ResumenRiesgoCard({ stats, nivelGeneral }) {
                     display: "flex", alignItems: "center", justifyContent: "center",
                     backdropFilter: "blur(4px)",
                 }}>
-                    <GaugeRiesgo score={score} color={color} />
+                    <GaugeRiesgo score={score} color={color} sinDatos={sinDatos} />
                 </div>
             </div>
 
-            {/* Datos */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginTop: 14 }}>
-                {dato("Fase del incendio", faseLabel, color, <RiFireFill size={13} color="#8f96a3" />)}
-                {dato(
-                    "Tendencia",
-                    !hayTendencia ? "Sin datos" : haySubida ? "↑ En aumento" : "↓ Estable / bajando",
-                    !hayTendencia ? "#6b7786" : haySubida ? "#ef4444" : "#22c55e"
-                )}
-                {dato("Tiempo a flashover", tiempoFlashover != null ? `~ ${tiempoFlashover} min` : "—", "#e2e8f0")}
-                {dato("Recomendación", recomendacion, esSeguro ? "#22c55e" : "#fbbf24")}
+                <DatoCard label="Fase del incendio" valor={faseLabel} color={color} icono={<RiFireFill size={13} color="#8f96a3" />} />
+                <DatoCard
+                    label="Tendencia"
+                    valor={!hayTendencia ? "Sin datos" : haySubida ? "↑ En aumento" : "↓ Estable / bajando"}
+                    color={!hayTendencia ? "#6b7786" : haySubida ? "#ef4444" : "#22c55e"}
+                />
+                <DatoCard label="Tiempo a flashover" valor={tiempoFlashover != null ? `~ ${tiempoFlashover} min` : "—"} color="#e2e8f0" />
+                <DatoCard label="Recomendación" valor={recomendacion} color={sinDatos ? COLOR_SIN_DATO : esSeguro ? "#22c55e" : "#fbbf24"} />
             </div>
 
             <div style={{
                 marginTop: 12, padding: "10px 14px", borderRadius: 8,
-                background: "rgba(124,58,237,0.15)", border: "1px solid rgba(124,58,237,0.3)",
+                background: sinDatos ? "rgba(100,116,139,0.15)" : "rgba(124,58,237,0.15)",
+                border: `1px solid ${sinDatos ? "rgba(100,116,139,0.3)" : "rgba(124,58,237,0.3)"}`,
             }}>
                 <span style={{ fontSize: 12, color: "#d8d3f0", lineHeight: 1.5 }}>{mensaje}</span>
             </div>
@@ -1078,7 +1090,6 @@ function MapaZonasCercadoLima({ residencias }) {
     );
 }
 
-/* ---------- Gráficos de edificio (admin local) ---------- */
 function BarraSimple({ title, right, data, dataKey = "val" }) {
     return (
         <Panel title={title} right={right}>
@@ -1099,9 +1110,10 @@ function BarraSimple({ title, right, data, dataKey = "val" }) {
 
 function EdificioAIMonitorChart({ residencias }) {
     const datosIA = useMemo(() => {
-        let fuego = 0, humo = 0, seguros = 0;
+        let fuego = 0, humo = 0, seguros = 0, sinDatos = 0;
         (residencias || []).forEach(r => {
-            if (r.fuego > 0) fuego += r.fuego;
+            if (residenciaSinDatos(r)) sinDatos++;
+            else if (r.fuego > 0) fuego += r.fuego;
             else if (r.humo > 0) humo += r.humo;
             else seguros++;
         });
@@ -1109,6 +1121,7 @@ function EdificioAIMonitorChart({ residencias }) {
             { name: "Fuego (IA)", val: fuego, color: "#ef4444" },
             { name: "Humo (Sensores)", val: humo, color: "#f59e0b" },
             { name: "Operación Normal", val: seguros, color: "#22c55e" },
+            { name: "Sin datos", val: sinDatos, color: COLOR_SIN_DATO },
         ];
     }, [residencias]);
 
@@ -1123,9 +1136,10 @@ function EdificioAIMonitorChart({ residencias }) {
 
 function EdificioAlertsSeverityChart({ residencias }) {
     const data = useMemo(() => {
-        let criticas = 0, altas = 0, medias = 0, normales = 0;
+        let criticas = 0, altas = 0, medias = 0, normales = 0, sinDatos = 0;
         (residencias || []).forEach(r => {
-            if (r.nivel === "CRITICAL") criticas++;
+            if (residenciaSinDatos(r)) sinDatos++;
+            else if (r.nivel === "CRITICAL") criticas++;
             else if (r.nivel === "HIGH") altas++;
             else if (r.nivel === "MEDIUM") medias++;
             else normales++;
@@ -1135,110 +1149,46 @@ function EdificioAlertsSeverityChart({ residencias }) {
             { name: "Altas", val: altas, color: "#f97316" },
             { name: "Medias", val: medias, color: "#fbbf24" },
             { name: "Normales", val: normales, color: "#22c55e" },
+            { name: "Sin datos", val: sinDatos, color: COLOR_SIN_DATO },
         ];
     }, [residencias]);
 
     return <BarraSimple title="Distribución de severidad de alertas" data={data} />;
 }
 
-function fechaDeteccion(d) {
-    const raw = d.timestamp || (d.fecha && d.hora ? `${d.fecha} ${d.hora}` : null);
-    if (!raw) return null;
-    const m = /^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}:\d{2}(?::\d{2})?)/.exec(raw);
-    const date = m ? new Date(`${m[3]}-${m[2]}-${m[1]}T${m[4]}`) : new Date(String(raw).replace(" ", "T"));
-    return isNaN(date) ? null : date;
-}
-
-function alertasPorDia(detecciones) {
-    const nombres = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-    const fechas = (detecciones || []).map(fechaDeteccion).filter(Boolean);
-
-    const hoy = new Date();
-    const limite = new Date(hoy);
-    limite.setDate(hoy.getDate() - 6);
-    limite.setHours(0, 0, 0, 0);
-
-    // Si no hay nada en los últimos 7 días, termina en la última detección
-    const hayReciente = fechas.some(f => f >= limite);
-    const fin = hayReciente || fechas.length === 0
-        ? hoy
-        : new Date(Math.max(...fechas.map(f => f.getTime())));
-
-    const dias = [];
-    for (let i = 6; i >= 0; i--) {
-        const f = new Date(fin);
-        f.setDate(fin.getDate() - i);
-        dias.push({ clave: f.toDateString(), dia: `${nombres[f.getDay()]} ${f.getDate()}`, fuego: 0, humo: 0 });
-    }
-
-    (detecciones || []).forEach(d => {
-        const f = fechaDeteccion(d);
-        const dia = f && dias.find(x => x.clave === f.toDateString());
-        if (!dia) return;
-        if (d.fuego > 0) dia.fuego++;
-        else dia.humo++;
-    });
-    return dias;
-}
-
-function alertasPorHora(detecciones) {
-    const horas = Array.from({ length: 24 }, (_, h) => ({
-        hora: `${String(h).padStart(2, "0")}h`,
-        alertas: 0,
-    }));
-    const hoy = new Date().toDateString();
-
-    (detecciones || []).forEach(d => {
-        const f = fechaDeteccion(d);
-        if (!f || f.toDateString() !== hoy) return;
-        horas[f.getHours()].alertas++;
-    });
-    return horas;
-}
-
-/* =========================================================
-   DASHBOARD
-   ========================================================= */
 export default function Dashboard() {
     const role = localStorage.getItem("role") || "user";
-    const [stats, setStats] = useState(null);
-    const [residencias, setResidencias] = useState([]);
-    const [alertas, setAlertas] = useState([]);
-    const [graficas, setGraficas] = useState(null);
-    const [porHora, setPorHora] = useState([]);
-    const [rankingEdificios, setRankingEdificios] = useState([]);
-    const [cargando, setCargando] = useState(true);
     const navigate = useNavigate();
     const { showToast } = useToastGlobal();
     const welcomeShown = useRef(false);
-    const [welcome, setWelcome] = useState(null);
-    const [deteccionesRecientes, setDeteccionesRecientes] = useState([]);
 
-    // Banner de bienvenida: Login / Register dejan la marca en sessionStorage
+    const [stats, setStats] = useState(null);
+    const [residencias, setResidencias] = useState([]);
+    const [alertas, setAlertas] = useState([]);
+    const [rankingEdificios, setRankingEdificios] = useState([]);
+    const [deteccionesRecientes, setDeteccionesRecientes] = useState([]);
+    const [cargando, setCargando] = useState(true);
+    const [welcome, setWelcome] = useState(null);
+
     useEffect(() => {
         if (welcomeShown.current) return;
         welcomeShown.current = true;
         const raw = sessionStorage.getItem("firesy_welcome");
         if (raw) {
             sessionStorage.removeItem("firesy_welcome");
-            try { setWelcome(JSON.parse(raw)); } catch { /* ignorar */ }
+            try { setWelcome(JSON.parse(raw)); } catch { setWelcome(null); }
         }
     }, []);
 
-    const handleCloseBanner = () => {
-        const w = welcome;
-        setWelcome(null);
-        if (w) showToast(w.titulo, w.descripcion, "success");
-    };
-
     useEffect(() => {
-        const fetchData = async () => {
+        let vivo = true;
+
+        const cargarDatos = async (primera) => {
             try {
                 const tasks = { stats: apiFetch("/auth/dashboard/stats") };
 
                 if (role === "superadmin" || role === "adminlocal") {
                     tasks.residencias = apiFetch("/monitoreo/monitor/live");
-                    tasks.graficas = apiFetch("/auth/dashboard/graficas");
                     tasks.detecciones = obtenerHistorial()
                         .then(res => {
                             const arr = Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
@@ -1247,7 +1197,6 @@ export default function Dashboard() {
                         .catch(() => []);
                 }
                 if (role === "superadmin") {
-                    tasks.porHora = apiFetch("/monitoreo/alertas/por-hora");
                     tasks.ranking = apiFetch("/monitoreo/edificios/ranking");
                 }
                 if (role === "user") {
@@ -1256,21 +1205,16 @@ export default function Dashboard() {
 
                 const keys = Object.keys(tasks);
                 const values = await Promise.all(Object.values(tasks));
+                if (!vivo) return;
                 const results = Object.fromEntries(keys.map((k, i) => [k, values[i]]));
-                console.log("porHora:", results.porHora, "| graficas:", results.graficas);
-                console.log("detecciones:", results.detecciones?.length, results.detecciones?.[0]);
-                const fechas = (results.detecciones || []).map(fechaDeteccion).filter(Boolean);
-                console.log("última detección:", new Date(Math.max(...fechas)).toString(), "| total:", fechas.length);
-                
+
                 setStats(results.stats);
                 if (role === "superadmin" || role === "adminlocal") {
-                    setResidencias(results.residencias || []);
-                    setGraficas(results.graficas || null);
+                    setResidencias(Array.isArray(results.residencias) ? results.residencias : []);
                     setDeteccionesRecientes(results.detecciones || []);
                 }
                 if (role === "superadmin") {
-                    setPorHora(results.porHora || []);
-                    setRankingEdificios(results.ranking || []);
+                    setRankingEdificios(Array.isArray(results.ranking) ? results.ranking : []);
                 }
                 if (role === "user") {
                     setAlertas(results.alertas?.data || []);
@@ -1278,12 +1222,23 @@ export default function Dashboard() {
             } catch (e) {
                 console.error("Error dashboard:", e);
             } finally {
-                setCargando(false);
+                if (primera && vivo) setCargando(false);
             }
         };
-        fetchData();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+
+        cargarDatos(true);
+        const id = setInterval(() => cargarDatos(false), INTERVALO_REFRESCO_MS);
+        return () => {
+            vivo = false;
+            clearInterval(id);
+        };
+    }, [role]);
+
+    const handleCloseBanner = () => {
+        const w = welcome;
+        setWelcome(null);
+        if (w) showToast(w.titulo, w.descripcion, "success");
+    };
 
     const nombre = localStorage.getItem("userName") || "Usuario";
     const userData = JSON.parse(localStorage.getItem("userData") || "{}");
@@ -1296,20 +1251,18 @@ export default function Dashboard() {
         </div>
     );
 
-    /* ---------- Derivados ---------- */
+    const sensores = stats?.sensores || {};
+    const nivelGeneral = stats?.estado_sistema || "NORMAL";
+    const fuenteEstado = stats?.fuente_estado || null;
+    const colorNivel = NIVEL_COLOR[nivelGeneral] || "#22c55e";
+
     const alertasActivas = residencias.filter(r => ["CRITICAL", "HIGH"].includes(r.nivel)).length;
     const totalResidencias = residencias.length || stats?.total_residencias || 0;
     const totalCamaras = residencias.reduce((a, r) => a + (r.camaras?.length || 0), 0) || stats?.total_camaras || 0;
     const camarasOnline = residencias.filter(r => r.camaras?.some(c => c.activa)).length;
-    const sensores = stats?.sensores || {};
-    const nivelGeneral = stats?.estado_sistema || "NORMAL";
-    const fuenteEstado = stats?.fuente_estado || null;
     const criticasTotal = residencias.filter(r => r.nivel === "CRITICAL").length;
     const totalFuego = residencias.reduce((a, r) => a + (r.fuego || 0), 0);
     const totalHumo = residencias.reduce((a, r) => a + (r.humo || 0), 0);
-    const totalEventosUser = alertas.length;
-    const fuegoUser = alertas.filter(a => a.tipo === "FIRE").length;
-    const humoUser = alertas.filter(a => a.tipo === "SMOKE").length;
     const totalEdificios = rankingEdificios.length || new Set(residencias.map(r => extraerEdificio(r.location_id))).size;
     const offlineCountGlobal = contarOffline(residencias);
     const segurasCount = residencias.filter(r => ["NORMAL", "LOW"].includes(r.nivel)).length;
@@ -1318,21 +1271,72 @@ export default function Dashboard() {
     const scorePromedioEdificio = residencias.length > 0
         ? Math.round(residencias.reduce((a, r) => a + (r.score || 0), 0) / residencias.length)
         : 0;
-    const colorNivel = NIVEL_COLOR[nivelGeneral] || "#22c55e";
+
+    const totalEventosUser = alertas.length;
+    const fuegoUser = alertas.filter(a => a.tipo === "FIRE").length;
+    const humoUser = alertas.filter(a => a.tipo === "SMOKE").length;
+
+    const sinDatosGlobal = residencias.length > 0 && residencias.every(residenciaSinDatos);
+    const sensoresOffline = sensorOffline(stats);
+    const camarasOffline = stats?.camaras_activas === 0;
+    const sinDatosUser = sensoresOffline && camarasOffline;
+    const lectura = (v) => (sensoresOffline || v == null ? null : v);
+
+    const datosSemana = alertasPorDia(deteccionesRecientes);
+    const datosHoy = alertasPorHora(deteccionesRecientes);
+
+    const tituloEstadoUser = sinDatosUser
+        ? "Sin datos de tus dispositivos"
+        : nivelGeneral === "CRITICAL" ? "¡Alerta crítica activa!"
+            : nivelGeneral === "HIGH" ? "Alerta de alto riesgo"
+                : nivelGeneral === "MEDIUM" ? "Riesgo moderado"
+                    : sensoresOffline ? "Sin lecturas de sensores"
+                        : "Tu hogar está seguro";
+
+    const descripcionEstadoUser = sinDatosUser
+        ? "Tus sensores y cámaras están sin conexión. No podemos confirmar el estado de tu hogar."
+        : nivelGeneral === "CRITICAL" || nivelGeneral === "HIGH"
+            ? "Se detectó actividad peligrosa. Revisa tus cámaras."
+            : sensoresOffline
+                ? "Tus sensores están sin conexión. El estado se basa solo en las cámaras."
+                : "No se detectaron amenazas en este momento.";
+
+    const badgeUser = sinDatosUser
+        ? "Sin datos"
+        : nivelGeneral === "NORMAL" || nivelGeneral === "LOW" ? "Sin riesgo" : nivelGeneral;
+
     const layoutDosColumnas = (ancho) => ({
         display: "grid", gridTemplateColumns: `1fr ${ancho}px`, gap: 16, alignItems: "start",
     });
     const columna = { display: "flex", flexDirection: "column", gap: 16 };
 
-    const semanaBackend = Array.isArray(graficas?.alertas_semanales) ? graficas.alertas_semanales : [];
-    const datosSemana = alertasPorDia(deteccionesRecientes);
-    const datosHoy = alertasPorHora(deteccionesRecientes);
+    const colorFuente = sinDatosGlobal ? COLOR_SIN_DATO : fuenteEstado === "fusion_camara_sensor" ? "#4ade80" : "#fbbf24";
+    const textoFuente = sinDatosGlobal
+        ? "Clasificación: Sin datos (cámaras y sensores sin conexión)"
+        : fuenteEstado === "fusion_camara_sensor"
+            ? "Clasificación: Fusión cámara + sensores"
+            : "Clasificación: Solo sensores (modo respaldo — cámara sin datos recientes)";
+
+    const tarjetasSensores = [
+        { label: "Humo", val: lectura(sensores.humo), max: 900, color: "#c1c2c1", icon: <TbWind size={26} color="#c1c2c1" />, iconBg: "rgba(193,194,193,0.1)" },
+        { label: "Gas", val: lectura(sensores.gas), max: 800, color: "#05a3ec", icon: <FaFire size={24} color="#05a3ec" />, iconBg: "rgba(5,163,236,0.1)" },
+        { label: "Temp.", val: lectura(sensores.temperatura), max: 100, color: "#ff0195", icon: <WiThermometer size={32} color="#ff0195" />, iconBg: "rgba(255,1,149,0.1)", unidad: "°C" },
+        { label: "CO", val: lectura(sensores.co), max: 200, color: "#ab61ff", icon: <BsCloudFog2 size={24} color="#ab61ff" />, iconBg: "rgba(171,97,255,0.1)" },
+        { label: "Humedad", val: lectura(sensores.humedad), max: 100, color: "#aef838", icon: <IoWaterOutline size={26} color="#aef838" />, iconBg: "rgba(174,248,56,0.15)", unidad: "%" },
+    ];
+
+    const leyendaHistorial = [
+        { label: "Humo", color: "#c1c2c1", key: "humo" },
+        { label: "Gas", color: "#05a3ec", key: "gas" },
+        { label: "Temperatura", color: "#ff0195", key: "temperatura" },
+        { label: "CO", color: "#ab61ff", key: "co" },
+        { label: "Humedad", color: "#aef838", key: "humedad" },
+    ].filter(s => stats?.historial?.[0]?.[s.key] !== undefined);
 
     return (
         <div className="db-page">
             {welcome && <WelcomeBanner onClose={handleCloseBanner} />}
 
-            {/* ======================= SUPERADMIN ======================= */}
             {role === "superadmin" && (
                 <>
                     <HeroBanner
@@ -1342,30 +1346,23 @@ export default function Dashboard() {
                         subtitulo="Panel de administración global"
                         badge="Super Admin"
                         accion={{ label: "Ver monitoreo", onClick: () => navigate("/monitoreo_ai") }}
-                        nivelGeneral={nivelGeneral}
                         metricas={[
-                            { label: "Cámaras online", val: `${camarasOnline}/${totalCamaras}`, color: "#38bdf8", Icon: MdVideocam },
-                            { label: "Nivel global", val: nivelGeneral, color: colorNivel, Icon: MdShield },
-                            { label: "Edificios", val: totalEdificios, color: "#c084fc", Icon: MdApartment },
-                            { label: "Residencias", val: totalResidencias, color: "#38bdf8", Icon: MdHome },
-                            { label: "Alertas críticas", val: criticasTotal, color: criticasTotal > 0 ? "#ef4444" : "#22c55e", Icon: RiFireFill },
-                            { label: "Dispositivos offline", val: offlineCountGlobal, color: offlineCountGlobal > 0 ? "#f97316" : "#22c55e", Icon: MdWifiOff },
+                            { label: "Cámaras online", val: `${camarasOnline}/${totalCamaras}`, Icon: MdVideocam },
+                            { label: "Nivel global", val: sinDatosGlobal ? "—" : nivelGeneral, Icon: MdShield },
+                            { label: "Edificios", val: totalEdificios, Icon: MdApartment },
+                            { label: "Residencias", val: totalResidencias, Icon: MdHome },
+                            { label: "Alertas críticas", val: criticasTotal, Icon: RiFireFill },
+                            { label: "Dispositivos offline", val: offlineCountGlobal, Icon: MdWifiOff },
                         ]}
                     />
 
-                    {fuenteEstado && (
+                    {(fuenteEstado || sinDatosGlobal) && (
                         <div style={{
                             display: "flex", alignItems: "center", gap: 6, fontSize: 11,
-                            color: fuenteEstado === "fusion_camara_sensor" ? "#4ade80" : "#fbbf24",
-                            marginBottom: 16, paddingLeft: 4,
+                            color: colorFuente, marginBottom: 16, paddingLeft: 4,
                         }}>
-                            <span style={{
-                                width: 6, height: 6, borderRadius: "50%",
-                                background: fuenteEstado === "fusion_camara_sensor" ? "#4ade80" : "#fbbf24",
-                            }} />
-                            {fuenteEstado === "fusion_camara_sensor"
-                                ? "Clasificación: Fusión cámara + sensores"
-                                : "Clasificación: Solo sensores (modo respaldo — cámara sin datos recientes)"}
+                            <span style={{ width: 6, height: 6, borderRadius: "50%", background: colorFuente }} />
+                            {textoFuente}
                         </div>
                     )}
 
@@ -1449,7 +1446,6 @@ export default function Dashboard() {
                 </>
             )}
 
-            {/* ======================= ADMIN LOCAL ======================= */}
             {role === "adminlocal" && (
                 <>
                     <HeroBanner
@@ -1459,15 +1455,14 @@ export default function Dashboard() {
                         subtitulo={`Edificio · ${vivienda.location_id || "—"}`}
                         badge="Admin Local"
                         accion={{ label: "Ver monitoreo", onClick: () => navigate("/monitoreo_ai") }}
-                        nivelGeneral={nivelGeneral}
                         metricas={[
-                            { label: "Residentes", val: stats?.total_residencias ?? totalResidencias, color: "#c084fc", Icon: MdPeople },
-                            { label: "Cámaras", val: `${camarasOnline}/${totalCamaras}`, color: "#38bdf8", Icon: MdVideocam },
-                            { label: "Alertas activas", val: alertasActivas, color: alertasActivas > 0 ? "#ef4444" : "#22c55e", Icon: MdNotificationsActive },
-                            { label: "Nivel zona", val: nivelGeneral, color: colorNivel, Icon: MdShield },
-                            { label: "Seguras", val: segurasCount, color: "#22c55e", Icon: MdCheckCircle },
-                            { label: "En atención", val: atencionCount, color: "#fbbf24", Icon: MdWarning },
-                            { label: "Críticas", val: criticasCount, color: "#ef4444", Icon: RiFireFill },
+                            { label: "Residentes", val: stats?.total_residencias ?? totalResidencias, Icon: MdPeople },
+                            { label: "Cámaras", val: `${camarasOnline}/${totalCamaras}`, Icon: MdVideocam },
+                            { label: "Alertas activas", val: alertasActivas, Icon: MdNotificationsActive },
+                            { label: "Nivel zona", val: sinDatosGlobal ? "—" : nivelGeneral, Icon: MdShield },
+                            { label: "Seguras", val: segurasCount, Icon: MdCheckCircle },
+                            { label: "En atención", val: atencionCount, Icon: MdWarning },
+                            { label: "Críticas", val: criticasCount, Icon: RiFireFill },
                         ]}
                     />
 
@@ -1521,17 +1516,30 @@ export default function Dashboard() {
                         </div>
 
                         <div style={columna}>
-                            {/* Estado del edificio */}
                             <EstadoCard
                                 nivel={nivelGeneral}
+                                sinDatos={sinDatosGlobal}
                                 etiqueta=""
-                                titulo={alertasActivas > 0 ? `${alertasActivas} alerta${alertasActivas > 1 ? "s" : ""} activa${alertasActivas > 1 ? "s" : ""}` : "Edificio seguro"}
-                                descripcion={alertasActivas > 0 ? "Revisa las residencias en alerta." : "No se detectaron amenazas."}
+                                titulo={
+                                    sinDatosGlobal ? "Sin datos del edificio"
+                                        : alertasActivas > 0 ? `${alertasActivas} alerta${alertasActivas > 1 ? "s" : ""} activa${alertasActivas > 1 ? "s" : ""}`
+                                            : "Edificio seguro"
+                                }
+                                descripcion={
+                                    sinDatosGlobal ? "Todos los dispositivos están sin conexión. No se puede confirmar el estado."
+                                        : alertasActivas > 0 ? "Revisa las residencias en alerta."
+                                            : "No se detectaron amenazas."
+                                }
                                 tituloSize={20}
                             />
 
                             <Panel title="Riesgo promedio del edificio" bodyStyle={{ display: "flex", justifyContent: "center" }}>
-                                <GaugeRiesgo score={scorePromedioEdificio} color={colorNivel} label={<>Riesgo<br />promedio</>} />
+                                <GaugeRiesgo
+                                    score={scorePromedioEdificio}
+                                    color={colorNivel}
+                                    sinDatos={sinDatosGlobal}
+                                    label={<>Riesgo<br />promedio</>}
+                                />
                             </Panel>
 
                             <Panel title="Dispositivos offline">
@@ -1549,7 +1557,6 @@ export default function Dashboard() {
                 </>
             )}
 
-            {/* ======================= USUARIO ======================= */}
             {role === "user" && (
                 <>
                     <HeroBanner
@@ -1557,107 +1564,139 @@ export default function Dashboard() {
                         icon={iconResidente}
                         nombre={nombre}
                         subtitulo={`${vivienda.direccion || "—"}${vivienda.numero_residencia ? ` · ${vivienda.numero_residencia}` : ""}`}
-                        badge={nivelGeneral === "NORMAL" || nivelGeneral === "LOW" ? "Sin riesgo" : nivelGeneral}
-                        nivelGeneral={nivelGeneral}
+                        badge={badgeUser}
                         metricas={[
-                            { label: "Score riesgo", val: stats?.probabilidad_ia?.toFixed(0) || 0, sub: "/100", color: colorNivel, Icon: MdSpeed },
-                            { label: "Fuego", val: fuegoUser, color: "#ef4444", Icon: RiFireFill },
-                            { label: "Humo", val: humoUser, color: "#94a3b8", Icon: TbAlarmSmoke },
-                            { label: "Total alertas", val: totalEventosUser, color: "#c084fc", Icon: MdNotificationsActive },
+                            {
+                                label: "Score riesgo",
+                                val: sinDatosUser ? "—" : (stats?.probabilidad_ia?.toFixed(0) || 0),
+                                sub: sinDatosUser ? undefined : "/100",
+                                Icon: MdSpeed,
+                            },
+                            { label: "Fuego", val: fuegoUser, Icon: RiFireFill },
+                            { label: "Humo", val: humoUser, Icon: TbAlarmSmoke },
+                            { label: "Total alertas", val: totalEventosUser, Icon: MdNotificationsActive },
                         ]}
                     />
 
                     <div style={layoutDosColumnas(280)}>
                         <div style={columna}>
-                            {/* Estado del hogar */}
                             <EstadoCard
                                 nivel={nivelGeneral}
+                                sinDatos={sinDatosUser || (sensoresOffline && ["NORMAL", "LOW"].includes(nivelGeneral))}
                                 etiqueta=""
-                                titulo={nivelGeneral === "CRITICAL" ? "¡Alerta crítica activa!" : nivelGeneral === "HIGH" ? "Alerta de alto riesgo" : nivelGeneral === "MEDIUM" ? "Riesgo moderado" : "Tu hogar está seguro"}
-                                descripcion={nivelGeneral === "CRITICAL" || nivelGeneral === "HIGH" ? "Se detectó actividad peligrosa. Revisa tus cámaras." : "No se detectaron amenazas en este momento."}
+                                titulo={tituloEstadoUser}
+                                descripcion={descripcionEstadoUser}
                             />
 
-                            {/* Sensores */}
-                            <Panel title="Mis sensores">
+                            <Panel
+                                title="Mis sensores"
+                                right={sensoresOffline && (
+                                    <span style={{ fontSize: 11, color: COLOR_SIN_DATO, display: "flex", alignItems: "center", gap: 5 }}>
+                                        <MdWifiOff size={14} /> Sin conexión
+                                    </span>
+                                )}
+                            >
                                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                                    {[
-                                        { label: "Humo", val: sensores.humo || 0, max: 900, color: "#c1c2c1", icon: <TbWind size={26} color="#c1c2c1" />, iconBg: "rgba(193,194,193,0.1)" },
-                                        { label: "Gas", val: sensores.gas || 0, max: 800, color: "#05a3ec", icon: <FaFire size={24} color="#05a3ec" />, iconBg: "rgba(5,163,236,0.1)" },
-                                        { label: "Temp.", val: sensores.temperatura || 0, max: 100, color: "#ff0195", icon: <WiThermometer size={32} color="#ff0195" />, iconBg: "rgba(255,1,149,0.1)", unidad: "°C" },
-                                        { label: "CO", val: sensores.co || 0, max: 200, color: "#ab61ff", icon: <BsCloudFog2 size={24} color="#ab61ff" />, iconBg: "rgba(171,97,255,0.1)" },
-                                        { label: "Humedad", val: sensores.humedad || 0, max: 100, color: "#aef838", icon: <IoWaterOutline size={26} color="#aef838" />, iconBg: "rgba(174,248,56,0.15)", unidad: "%" },
-                                    ].map(s => (
-                                        <div key={s.label} style={{
-                                            flex: "1 1 100px", minWidth: 90, background: "var(--bg-panel-head)",
-                                            borderRadius: "var(--radius-sm)", padding: "16px 12px",
-                                            display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
+                                    {tarjetasSensores.map(s => {
+                                        const sinLectura = s.val == null;
+                                        const colorS = sinLectura ? COLOR_SIN_DATO : s.color;
+                                        return (
+                                            <div key={s.label} style={{
+                                                flex: "1 1 100px", minWidth: 90, background: "var(--bg-panel-head)",
+                                                borderRadius: "var(--radius-sm)", padding: "16px 12px",
+                                                display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
+                                                opacity: sinLectura ? 0.7 : 1,
+                                            }}>
+                                                <div style={{
+                                                    width: 52, height: 52, borderRadius: "50%",
+                                                    background: sinLectura ? "rgba(100,116,139,0.12)" : s.iconBg,
+                                                    display: "flex", alignItems: "center", justifyContent: "center",
+                                                    filter: sinLectura ? "grayscale(1)" : "none",
+                                                }}>
+                                                    {s.icon}
+                                                </div>
+                                                <span style={{ fontSize: 11, fontWeight: 600, color: "#6b7786", textTransform: "uppercase", letterSpacing: "0.08em" }}>{s.label}</span>
+                                                <div style={{ width: "100%", height: 3, background: "rgba(255,255,255,0.1)", borderRadius: 2, overflow: "hidden" }}>
+                                                    <div style={{ height: "100%", width: `${sinLectura ? 0 : Math.min((s.val / s.max) * 100, 100)}%`, background: colorS, borderRadius: 2, transition: "width 0.4s" }} />
+                                                </div>
+                                                <span
+                                                    title={sinLectura ? "Sensor sin conexión" : undefined}
+                                                    style={{ fontSize: 20, fontWeight: 700, color: colorS, letterSpacing: "-0.02em" }}
+                                                >
+                                                    {sinLectura ? "—" : `${s.val}${s.unidad || ""}`}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </Panel>
+
+                            <Panel title="Historial de sensores">
+                                {sensoresOffline && (
+                                    <p style={{ margin: "0 0 10px", fontSize: 11, color: "#fbbf24" }}>
+                                        Tus sensores están sin conexión. Se muestra el historial hasta su última conexión.
+                                    </p>
+                                )}
+                                <div style={{
+                                    position: "relative",
+                                    opacity: sensoresOffline ? 0.35 : 1,
+                                    filter: sensoresOffline ? "grayscale(1)" : "none",
+                                    transition: "opacity 0.3s",
+                                }}>
+                                    <ResponsiveContainer width="100%" height={210}>
+                                        <AreaChart data={stats?.historial || []} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                                            <CartesianGrid strokeDasharray="3 3" stroke="#283242" />
+                                            <XAxis
+                                                dataKey="fecha"
+                                                tickFormatter={(val) => {
+                                                    if (!val) return "";
+                                                    const partes = val.split(":");
+                                                    return `${partes[0]}:${partes[1]}`;
+                                                }}
+                                                interval={Math.floor((stats?.historial?.length || 1) / 6)}
+                                                tick={{ fontSize: 10, fill: "#505968" }}
+                                                axisLine={{ stroke: "#929292" }}
+                                                tickLine={false}
+                                            />
+                                            <YAxis
+                                                tick={{ fontSize: 10, fill: "#5f7088" }}
+                                                axisLine={false}
+                                                tickLine={false}
+                                                label={{ value: "ppm / °C", angle: -90, position: "insideLeft", offset: 10, style: { fontSize: 10, fill: "#596272" } }}
+                                            />
+                                            <Tooltip contentStyle={TOOLTIP_STYLE} />
+                                            <Area type="monotone" dataKey="humo" stroke="#929191" fill="rgba(143,137,132,0.15)" strokeWidth={2} />
+                                            <Area type="monotone" dataKey="gas" stroke="#3587ca" fill="rgba(36,172,251,0.1)" strokeWidth={2} />
+                                            <Area type="monotone" dataKey="temperatura" stroke="#a61ab3" fill="rgba(225,68,239,0.1)" strokeWidth={2} />
+                                        </AreaChart>
+                                    </ResponsiveContainer>
+                                    {sensoresOffline && (
+                                        <span style={{
+                                            position: "absolute", inset: 0, display: "flex", alignItems: "center",
+                                            justifyContent: "center", fontSize: 12, fontWeight: 700, color: "#cbd5e1",
                                         }}>
-                                            <div style={{ width: 52, height: 52, borderRadius: "50%", background: s.iconBg, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                                                {s.icon}
-                                            </div>
-                                            <span style={{ fontSize: 11, fontWeight: 600, color: "#6b7786", textTransform: "uppercase", letterSpacing: "0.08em" }}>{s.label}</span>
-                                            <div style={{ width: "100%", height: 3, background: "rgba(255,255,255,0.1)", borderRadius: 2, overflow: "hidden" }}>
-                                                <div style={{ height: "100%", width: `${Math.min((s.val / s.max) * 100, 100)}%`, background: s.color, borderRadius: 2, transition: "width 0.4s" }} />
-                                            </div>
-                                            <span style={{ fontSize: 20, fontWeight: 700, color: s.color, letterSpacing: "-0.02em" }}>
-                                                {s.val}{s.unidad || ""}
-                                            </span>
-                                        </div>
+                                            Sin transmisión de sensores
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="db-grafica-leyenda">
+                                    {leyendaHistorial.map(({ label, color }) => (
+                                        <span key={label}>
+                                            <span style={{ width: 20, height: 2, background: color, borderRadius: 1, display: "inline-block", marginRight: 5 }} />
+                                            {label}
+                                        </span>
                                     ))}
                                 </div>
                             </Panel>
 
-                            {/* Historial */}
-                            <Panel title="Historial de sensores">
-                                <ResponsiveContainer width="100%" height={210}>
-                                    <AreaChart data={stats?.historial || []} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                                        <CartesianGrid strokeDasharray="3 3" stroke="#283242" />
-                                        <XAxis
-                                            dataKey="fecha"
-                                            tickFormatter={(val) => {
-                                                if (!val) return "";
-                                                const partes = val.split(":");
-                                                return `${partes[0]}:${partes[1]}`;
-                                            }}
-                                            interval={Math.floor((stats?.historial?.length || 1) / 6)}
-                                            tick={{ fontSize: 10, fill: "#505968" }}
-                                            axisLine={{ stroke: "#929292" }}
-                                            tickLine={false}
-                                        />
-                                        <YAxis
-                                            tick={{ fontSize: 10, fill: "#5f7088" }}
-                                            axisLine={false}
-                                            tickLine={false}
-                                            label={{ value: "ppm / °C", angle: -90, position: "insideLeft", offset: 10, style: { fontSize: 10, fill: "#596272" } }}
-                                        />
-                                        <Tooltip contentStyle={TOOLTIP_STYLE} />
-                                        <Area type="monotone" dataKey="humo" stroke="#929191" fill="rgba(143,137,132,0.15)" strokeWidth={2} />
-                                        <Area type="monotone" dataKey="gas" stroke="#3587ca" fill="rgba(36,172,251,0.1)" strokeWidth={2} />
-                                        <Area type="monotone" dataKey="temperatura" stroke="#a61ab3" fill="rgba(225,68,239,0.1)" strokeWidth={2} />
-                                    </AreaChart>
-                                </ResponsiveContainer>
-                                <div className="db-grafica-leyenda">
-                                    {[
-                                        { label: "Humo", color: "#c1c2c1", key: "humo" },
-                                        { label: "Gas", color: "#05a3ec", key: "gas" },
-                                        { label: "Temperatura", color: "#ff0195", key: "temperatura" },
-                                        { label: "CO", color: "#ab61ff", key: "co" },
-                                        { label: "Humedad", color: "#aef838", key: "humedad" },
-                                    ]
-                                        .filter(s => stats?.historial?.[0]?.[s.key] !== undefined)
-                                        .map(({ label, color }) => (
-                                            <span key={label}>
-                                                <span style={{ width: 20, height: 2, background: color, borderRadius: 1, display: "inline-block", marginRight: 5 }} />
-                                                {label}
-                                            </span>
-                                        ))}
-                                </div>
-                            </Panel>
-
-                            <ResumenRiesgoCard stats={stats} nivelGeneral={nivelGeneral} />
+                            <ResumenRiesgoCard
+                                stats={stats}
+                                nivelGeneral={nivelGeneral}
+                                sinDatos={sinDatosUser}
+                                sensoresOffline={sensoresOffline}
+                            />
                         </div>
 
-                        {/* Sidebar */}
                         <div style={columna}>
                             <Panel title="Racha sin alertas">
                                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>

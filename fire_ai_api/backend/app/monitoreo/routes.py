@@ -58,7 +58,6 @@ def _hora_lima(ts) -> str:
         ts = ts.replace(tzinfo=timezone.utc)
     return ts.astimezone(TZ_LIMA).strftime("%H:%M:%S")
 
-
 def _ref(c, ts):
     """Cámara IP: manda el ping del servidor (camera_watcher). Cámara local: la última detección."""
     if c.get("url_stream"):
@@ -67,6 +66,12 @@ def _ref(c, ts):
             ping = ping.replace(tzinfo=timezone.utc)
         return ping
     return ts
+
+def _contar_clase(dets, clase: int) -> int:
+    """Cuenta detecciones de una clase (0 = fuego, 1 = humo) si vienen como lista de dicts."""
+    if not isinstance(dets, list):
+        return 0
+    return sum(1 for x in dets if isinstance(x, dict) and x.get("class_id") == clase)
 
 
 @router.post("/cameras")
@@ -1067,31 +1072,42 @@ async def historial_analisis(
         .limit(limit)\
         .to_list(limit)
 
+    # Una sola consulta de usuarios (antes era una por registro) y dos índices:
+    # por _id y por location_id, para cuando el registro no trae user_id.
+    usuarios = await db.users.find(
+        {"role": "user"},
+        {"nombre": 1, "apellido": 1, "vivienda.location_id": 1},
+    ).to_list(None)
+
+    nombre_por_id, nombre_por_loc = {}, {}
+    for u in usuarios:
+        nombre = f"{u.get('nombre', '')} {u.get('apellido', '')}".strip()
+        if not nombre:
+            continue
+        nombre_por_id[str(u["_id"])] = nombre
+        loc = (u.get("vivienda") or {}).get("location_id")
+        if loc:
+            nombre_por_loc[loc] = nombre
+
     resultado = []
     for d in docs:
-        # buscar nombre del residente
-        user = None
-        if d.get("user_id"):
-            try:
-                user = await db.users.find_one({"_id": ObjectId(d["user_id"])})
-            except Exception:
-                pass
-
         ts = d.get("timestamp")
+        dets = d.get("detecciones")
+        residente = (
+            nombre_por_id.get(str(d.get("user_id") or ""))
+            or nombre_por_loc.get(d.get("location_id"))
+            or "—"
+        )
         resultado.append({
-            # FIX: antes se formateaba con strftime("%d/%m/%Y %H:%M:%S"), un string
-            # que `new Date(...)` en el frontend no puede parsear de forma confiable
-            # (día > 12 rompe el parser). Eso dejaba TendenciaHistorica y
-            # PatronHorario en el jsx recibiendo NaN silenciosamente. Se envía ISO
-            # 8601, que sí es parseable por Date() y que la tabla del frontend ya
-            # esperaba (hace `.replace("T", " ")` sobre este campo).
             "timestamp":    ts.isoformat() if ts else None,
             "location_id":  d.get("location_id", "—"),
-            "residente":    f"{user.get('nombre', '')} {user.get('apellido', '')}".strip() if user else "—",
+            "residente":    residente,
             "score":        round(d.get("score", 0), 1),
             "score_base":   round(d.get("score_base", 0), 1),
             "nivel":        d.get("nivel", "LOW"),
             "fase":         d.get("fase", "SIN_FUEGO"),
+            "fuego":        _contar_clase(dets, 0),
+            "humo":         _contar_clase(dets, 1),
             "pct_flashover": d.get("modelo_fisico", {}).get("pct_flashover", 0),
             "t_flashover_min": d.get("modelo_fisico", {}).get("t_flashover_min", 0),
             "Q_kW":         d.get("modelo_fisico", {}).get("Q_kW", 0),
@@ -1104,7 +1120,6 @@ async def historial_analisis(
 
     total = await db.detecciones_fusion.count_documents(match)
     return {"data": resultado, "total": total}
-
 
 @router.get("/historial/analisis/stats")
 async def analisis_stats(current_user: dict = Depends(get_current_user)):

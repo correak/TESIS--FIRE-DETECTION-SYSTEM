@@ -106,7 +106,21 @@ const residenciaCorta = (locationId) => {
   return /^\d+$/.test(ultimo) ? `Depto ${ultimo}` : ultimo;
 };
 
-const getDireccionResidencia = (a) => a.direccion || a.nombre_lugar || residenciaCorta(a.location_id);
+const normId = (id) => String(id || "").trim().toLowerCase();
+const numeroDepto = (id) => (id ? String(id).split("-").pop() : "—");
+
+const nombreCompleto = (o) =>
+  o?.residente ||
+  o?.nombre_completo ||
+  o?.full_name ||
+  o?.nombre ||
+  [o?.nombres, o?.apellidos].filter(Boolean).join(" ") ||
+  "";
+
+const getDireccionResidencia = (a) =>
+  /^\d+$/.test(numeroDepto(a.location_id))
+    ? `Depto ${numeroDepto(a.location_id)}`
+    : a.direccion || a.nombre_lugar || residenciaCorta(a.location_id);
 const getNumeroResidencia = (a) => a.numero_residencia || null;
 const getTimestampNotificacion = (a) => a.timestamp_notificacion || a.timestamp_enviado || a.timestamp || null;
 
@@ -658,7 +672,7 @@ function ModalNota({ rolKey, notaInicial, loading, onConfirm, onClose }) {
   );
 }
 
-function PanelFiltros({ filtros, setFiltros, mostrarEstado }) {
+function PanelFiltros({ filtros, setFiltros, mostrarEstado, departamentos = [], mostrarDepto = false }) {
   const set = (k) => (e) => setFiltros((f) => ({ ...f, [k]: e.target.value }));
   const campo = (label, children) => (
     <div className="al-campo">
@@ -670,10 +684,12 @@ function PanelFiltros({ filtros, setFiltros, mostrarEstado }) {
   return (
     <div className="al-filtros">
       <div className="al-filtros-grid">
-        {campo("Nivel", (
-          <select className="al-input" value={filtros.nivel} onChange={set("nivel")}>
-            <option value="">Todos los niveles</option>
-            <option value="CRITICAL">Crítico</option><option value="HIGH">Alto</option><option value="MEDIUM">Medio</option><option value="LOW">Bajo</option>
+        {mostrarDepto && campo("Nº Departamento", (
+          <select className="al-input" value={filtros.depto} onChange={set("depto")}>
+            <option value="">Todos los departamentos</option>
+            {departamentos.map((id) => (
+              <option key={id} value={id}>{numeroDepto(id)}</option>
+            ))}
           </select>
         ))}
         {campo("Canal", (
@@ -696,7 +712,7 @@ function PanelFiltros({ filtros, setFiltros, mostrarEstado }) {
         <div>
           <button
             className="al-btn-morado al-btn-limpiar"
-            onClick={() => setFiltros({ nivel: "", canal: "", fecha: "", estado: "" })}
+            onClick={() => setFiltros({ nivel: "", canal: "", fecha: "", estado: "", depto: "" })}
           >
             Limpiar filtros
           </button>
@@ -793,25 +809,21 @@ function useAlertasPanel(token, notaDefault) {
 
   const [tab, setTab] = useState("activas");
   const [detalle, setDetalle] = useState(null);
-  const [filtros, setFiltros] = useState({ nivel: "", canal: "", fecha: "", estado: "" });
+  const [filtros, setFiltros] = useState({ nivel: "", canal: "", fecha: "", estado: "", depto: "" });
   const [liveOn, setLiveOn] = useState(true);
-
   const [activas, setActivas] = useState([]);
   const [cargandoActivas, setCargandoActivas] = useState(true);
   const [pageActivas, setPageActivas] = useState(1);
   const [rowsActivas, setRowsActivas] = useState(10);
   const [pagesActivas, setPagesActivas] = useState(1);
   const [totalActivas, setTotalActivas] = useState(0);
-
   const [historial, setHistorial] = useState([]);
   const [cargandoHistorial, setCargandoHistorial] = useState(true);
   const [pageHist, setPageHist] = useState(1);
   const [rowsHist, setRowsHist] = useState(10);
   const [pagesHist, setPagesHist] = useState(1);
   const [totalHist, setTotalHist] = useState(0);
-
   const [conteo, setConteo] = useState({ total: 0, criticas: 0 });
-
   const [notaAbierta, setNotaAbierta] = useState(false);
   const [resolviendo, setResolviendo] = useState(false);
   const [resueltaOk, setResueltaOk] = useState(false);
@@ -873,11 +885,35 @@ function useAlertasPanel(token, notaDefault) {
     if (filtros.canal && !(a.canal || []).includes(filtros.canal)) return false;
     if (filtros.fecha && !a.timestamp?.includes(filtros.fecha.split("-").reverse().join("/"))) return false;
     if (filtros.estado && getEstadoDespacho(a) !== filtros.estado) return false;
+    if (filtros.depto && a.location_id !== filtros.depto) return false;
     return true;
   }), [filtros]);
 
-  const activasFiltradas = useMemo(() => aplicarFiltros(activas), [activas, aplicarFiltros]);
-  const historialFiltrado = useMemo(() => aplicarFiltros(historial), [historial, aplicarFiltros]);
+  const nombrePorDepto = useMemo(() => {
+    const m = new Map();
+    [...activas, ...historial].forEach((a) => {
+      const n = nombreCompleto(a);
+      if (n && a.location_id) m.set(normId(a.location_id), n);
+    });
+    return m;
+  }, [activas, historial]);
+
+  const conNombre = useCallback(
+    (lista) => lista.map((a) => ({
+      ...a,
+      residente: nombreCompleto(a) || nombrePorDepto.get(normId(a.location_id)) || "",
+    })),
+    [nombrePorDepto]
+  );
+
+  const departamentos = useMemo(
+    () => [...new Set([...activas, ...historial].map((a) => a.location_id).filter(Boolean))]
+      .sort((a, b) => numeroDepto(a).localeCompare(numeroDepto(b), undefined, { numeric: true })),
+    [activas, historial]
+  );
+
+  const activasFiltradas = useMemo(() => aplicarFiltros(conNombre(activas)), [activas, aplicarFiltros, conNombre]);
+  const historialFiltrado = useMemo(() => aplicarFiltros(conNombre(historial)), [historial, aplicarFiltros, conNombre]);
   const listaActual = tab === "activas" ? activasFiltradas : historialFiltrado;
 
   const stats = useMemo(() => ({
@@ -958,7 +994,13 @@ function AlertasAdmin({ token, rolKey }) {
       <BannerAlertas rol={rol} conteo={p.conteo} />
       <StatsRow stats={p.stats} />
       <Tabs tab={p.tab} setTab={p.setTab} conteoTotal={p.conteo.total} rol={rol} acciones={acciones} />
-      <PanelFiltros filtros={p.filtros} setFiltros={p.setFiltros} mostrarEstado={p.tab === "historial"} />
+      <PanelFiltros
+        filtros={p.filtros}
+        setFiltros={p.setFiltros}
+        mostrarEstado={p.tab === "historial"}
+        departamentos={p.departamentos}
+        mostrarDepto
+      />
 
       {p.tab === "activas" ? (
         p.cargandoActivas ? <div className="al-spinner-wrap"><div className="al-spinner" /></div>
