@@ -6,6 +6,7 @@ from app.database.mongo import users_collection
 from app.auth.service import login_user, create_user, update_user_profile
 from app.sensor.sensor_service import get_dashboard_summary  # Importante para el Dash
 from app.alert.alerts_service import disparar_alerta_hibrida
+from app.monitoreo.helper import referencia_conexion, esta_online
 from app.database.mongo import db
 from datetime import datetime, timezone, timedelta
 import httpx
@@ -377,11 +378,25 @@ async def get_camaras_report(current_user: dict = Depends(get_current_user)):
             return []
         query = build_location_query(loc_id)
 
-    cursor = db.cameras.find(query)  # OJO: la colección real es "cameras" (inglés), no "camaras"
+    cursor = db.cameras.find(query)  # la colección real es "cameras" (inglés)
     camaras = await cursor.to_list(length=500)
 
+    # Última detección por cámara, en una sola consulta agrupada
+    ids = [str(c["_id"]) for c in camaras]
+    ult = await db.detecciones_camara.aggregate([
+        {"$match": {"camera_id": {"$in": ids}}},
+        {"$group": {"_id": "$camera_id", "ts": {"$max": "$timestamp"}}},
+    ]).to_list(None)
+    ultimas = {u["_id"]: u["ts"] for u in ult}
+
+    ahora = datetime.now(timezone.utc)
     for c in camaras:
-        c["_id"] = str(c["_id"])
+        cid = str(c["_id"])
+        c["_id"] = cid
+        ref = referencia_conexion(c, ultimas.get(cid))
+        c["online"] = esta_online(ref, ahora)
+        c["ultima_conexion"] = ref.isoformat() if ref else None
+        c.pop("ultimo_ping", None)  # datetime no serializable / dato interno
 
     return camaras
 

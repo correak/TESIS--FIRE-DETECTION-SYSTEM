@@ -1,6 +1,6 @@
 import os
 from urllib.parse import urlparse
-
+from datetime import datetime, timezone
 from dotenv import load_dotenv
 from fastapi import Request
 
@@ -46,3 +46,21 @@ def url_frame_interna(cam: dict) -> str | None:
     host, port = _host_port(cam.get("url_stream"))
     base = os.getenv("PUBLIC_BASE_URL", "").rstrip("/") or "http://127.0.0.1:8000"
     return f"{base}/cam/{host}/shot.jpg?port={port}" if host else None
+
+# ── Estado de conexión de cámaras (lo usan Monitor y Reportes) ──
+UMBRAL_ONLINE_SEG = 30
+
+def _aware(ts):
+    if ts and ts.tzinfo is None:
+        return ts.replace(tzinfo=timezone.utc)
+    return ts
+
+def referencia_conexion(c: dict, ultima_deteccion):
+    """Cámara IP: ping del servidor. Cámara local: última detección."""
+    if c.get("url_stream"):
+        return _aware(c.get("ultimo_ping"))
+    return _aware(ultima_deteccion)
+
+def esta_online(ref, ahora=None) -> bool:
+    ahora = ahora or datetime.now(timezone.utc)
+    return ref is not None and (ahora - ref).total_seconds() < UMBRAL_ONLINE_SEG

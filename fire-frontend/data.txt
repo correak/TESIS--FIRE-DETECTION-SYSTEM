@@ -254,7 +254,11 @@ def expert_tof_3d(matriz_8x8_mm: np.ndarray, baseline_8x8_mm: np.ndarray) -> Exp
         reason=reason
     )
 
-
+Etapa	Tiempo
+Burn-in inicial	24-48 h (puede hacerse en segundo plano)
+Línea base	1 a 24 h (ideal 2-3 días)
+Pruebas controladas	1 a 2 h en total
+Cálculo de umbrales	menos de 1 h
 
 PYTHONPATH=. python app/sensor/simulator_sensor.py
 
@@ -278,6 +282,8 @@ python validation_system.py
 
  cloudflared tunnel --url http://localhost:8000
 
+ python calibracion_excel.py
+
 Sistema propuesto:
 ┌─────────────────────────────────────────┐
 │  Módulo 1: Detección (YOLO + WBF)       │
@@ -297,3 +303,5 @@ VITE_WS_URL=wss://police-kite-trouble.ngrok-free.
 
 
 -----------------------------------------------
+
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload

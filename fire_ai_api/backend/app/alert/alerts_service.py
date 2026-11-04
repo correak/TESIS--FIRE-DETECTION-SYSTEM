@@ -8,8 +8,16 @@ import asyncio
 
 load_dotenv()
 
-_ultimo_telegram: dict = {}  # location_id -> datetime
-SILENCIO_TELEGRAM_SEGUNDOS = 100  # 5 minutos 300
+# ← AQUÍ
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+
+
+def _btn_llamar(texto: str, numero: str):
+    return [{"text": texto, "url": f"{PUBLIC_BASE_URL}/llamar/{numero}"}]
+
+
+SILENCIO_TELEGRAM_SEGUNDOS = 100
+TIEMPO_ESPERA_RESPUESTA_SEG = 90   # 1.5 min, igual que el frontend
 
 
 async def hay_internet() -> bool:
@@ -58,7 +66,8 @@ async def disparar_alerta_hibrida(phone: str, sensor: str, valor: float,
     alerta_id = str(result.inserted_id)
 
     canales_exitosos = []
-    telefono_normalizado = f"51{phone}" if not phone.startswith("51") else phone
+    telefono_normalizado = f"51{phone}" if not phone.startswith(
+        "51") else phone
 
     conectado = await hay_internet()
 
@@ -80,7 +89,8 @@ async def disparar_alerta_hibrida(phone: str, sensor: str, valor: float,
             try:
                 await enviar_telegram(nivel, location_id, residente, score, sensores, frame_b64, alerta_id=alerta_id)
                 canales_exitosos.append("Telegram")
-                print(f"[TELEGRAM] ✅ Mensaje enviado exitosamente (fallback nivel 2)")
+                print(
+                    f"[TELEGRAM] ✅ Mensaje enviado exitosamente (fallback nivel 2)")
             except Exception as e:
                 print(f"[TELEGRAM] ❌ Error: {e}")
                 import traceback
@@ -107,10 +117,12 @@ async def disparar_alerta_hibrida(phone: str, sensor: str, valor: float,
     # Actualizar estado enviado y canales reales usados
     await db.alerts_send.update_one(
         {"_id": result.inserted_id},
-        {"$set": {"enviado": enviado, "canal": canales_exitosos or ["Ninguno"]}}
+        {"$set": {"enviado": enviado,
+                  "canal": canales_exitosos or ["Ninguno"]}}
     )
 
-    print(f"[ALERTA] Guardada en MongoDB — {location_id} — Canales: {canales_exitosos}")
+    print(
+        f"[ALERTA] Guardada en MongoDB — {location_id} — Canales: {canales_exitosos}")
     return True
 
 
@@ -164,7 +176,8 @@ async def enviar_whatsapp(telefono_destino: str, nivel: str, location_id: str,
     }
     payload = {
         "messaging_product": "whatsapp",
-        "to": telefono_destino,  # formato: código país + número, sin '+' ni espacios. Ej: "51926358624"
+        # formato: código país + número, sin '+' ni espacios. Ej: "51926358624"
+        "to": telefono_destino,
         "type": "text",
         "text": {"body": mensaje},
     }
@@ -256,18 +269,9 @@ async def enviar_telegram(nivel: str, location_id: str, residente: str,
                 {"text": "✅ Estoy a salvo", "callback_data": f"salvo:{location_id}"},
                 {"text": "🔴 Necesito ayuda", "callback_data": f"ayuda:{location_id}"},
             ],
-            [
-                {"text": "🚒 Llamar a Bomberos (116)",
-                 "url": "https://t.me/share/url?url=tel%3A%2B51926358624"},
-            ],
-            [
-                {"text": "🚑 Llamar a SAMU (117)",
-                 "url": "https://t.me/share/url?url=tel%3A%2B51926358624"},
-            ],
-            [
-                {"text": "👮 Llamar a Policía (105)",
-                 "url": "https://t.me/share/url?url=tel%3A%2B51926358624"},
-            ]
+            _btn_llamar("🚒 Llamar a Bomberos (116)", "116"),
+            _btn_llamar("🚑 Llamar a SAMU (117)", "117"),
+            _btn_llamar("👮 Llamar a Policía (105)", "105"),
         ]
     }
 
@@ -302,7 +306,7 @@ async def enviar_telegram(nivel: str, location_id: str, residente: str,
 
 
 async def verificar_respuesta_residente(alerta_id: str, chat_id: str, token: str, location_id: str, residente: str):
-    await asyncio.sleep(300)
+    await asyncio.sleep(TIEMPO_ESPERA_RESPUESTA_SEG)
 
     from bson import ObjectId
     alerta = await db.alerts_send.find_one({"_id": ObjectId(alerta_id)})
@@ -311,8 +315,8 @@ async def verificar_respuesta_residente(alerta_id: str, chat_id: str, token: str
         await db.alerts_send.update_one(
             {"_id": ObjectId(alerta_id)},
             {"$set": {
-                "respuesta_residente": "sin_respuesta",
-                "timestamp_respuesta": datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+                "estado": "vencida",
+                "timestamp_vencimiento": datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
             }}
         )
 
@@ -339,7 +343,7 @@ async def verificar_respuesta_residente(alerta_id: str, chat_id: str, token: str
                         "chat_id": superadmin_chat_id,
                         "text": (
                             f"🔴 *SIN RESPUESTA — POSIBLE EMERGENCIA*\n\n"
-                            f"El residente *{residente}* no respondió la alerta en 5 minutos.\n"
+                            f"El residente *{residente}* no respondió la alerta en 1.5 minutos.\n"
                             f"📍 Ubicación: {location_id}\n\n"
                             f"⚠️ Se recomienda verificar inmediatamente."
                         ),

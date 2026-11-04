@@ -997,48 +997,76 @@ export function RiskAdminLocal({ token }) {
   const locationId = userData?.vivienda?.location_id || userData?.location_id || "";
   const [liveData, setLiveData] = useState([]);
   const [historial, setHistorial] = useState([]);
+  const [errorHist, setErrorHist] = useState(false);
   const [tab, setTab] = useState("monitoreo");
 
+  const [deptoSel, setDeptoSel] = useState("");
+  const [filtros, setFiltros] = useState({ nivel: "", fecha: "" });
   const [page, setPage] = useState(1);
   const pageSize = 10;
 
   useEffect(() => {
-    const fetchAll = async () => {
-      try {
-        const [liveRes, histRes] = await Promise.all([
-          fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, { headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" } }),
-          fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial/analisis?limit=100`, { headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" } }),
-        ]);
-        const live = await liveRes.json();
-        const hist = await histRes.json();
+    let cancelado = false;
+    const ctrl = new AbortController();
+    const cleanLocId = locationId.trim().toLowerCase();
 
-        const liveArray = Array.isArray(live) ? live : [];
-        const histArray = hist.data || [];
-
-        // Filtro robusto: si locationId existe, intenta filtrar. Si el resultado es vacío, muestra todo para evitar que la tabla quede en blanco.
-        const cleanLocId = locationId.trim().toLowerCase();
-
-        const filteredLive = cleanLocId
-          ? liveArray.filter(d => d.location_id?.toLowerCase().includes(cleanLocId))
-          : liveArray;
-
-        const filteredHist = cleanLocId
-          ? histArray.filter(h => h.location_id?.toLowerCase().includes(cleanLocId))
-          : histArray;
-
-        setLiveData(filteredLive.length > 0 ? filteredLive : liveArray);
-        setHistorial(filteredHist.length > 0 ? filteredHist : histArray);
-      } catch (e) { console.error(e); }
+    // Si hay location_id del admin filtra por él; si no coincide nada, muestra todo.
+    const filtrar = (arr) => {
+      if (!cleanLocId) return arr;
+      const f = arr.filter(x => x.location_id?.toLowerCase().includes(cleanLocId));
+      return f.length > 0 ? f : arr;
     };
-    fetchAll();
-    const iv = setInterval(fetchAll, 5000);
-    return () => clearInterval(iv);
+
+    const cargar = async () => {
+      const [live, hist] = await Promise.allSettled([
+        getJSON("/monitoreo/monitor/live", token, ctrl.signal),
+        getJSON("/monitoreo/historial/analisis?limit=100", token, ctrl.signal),
+      ]);
+      if (cancelado) return;
+
+      if (live.status === "fulfilled") {
+        setLiveData(filtrar(Array.isArray(live.value) ? live.value : []));
+      }
+      if (hist.status === "fulfilled") {
+        setHistorial(filtrar(hist.value.data || []));
+        setErrorHist(false);
+      } else if (hist.reason?.name !== "AbortError") {
+        console.error("Error cargando historial:", hist.reason);
+        setErrorHist(true);
+      }
+    };
+
+    cargar();
+    const iv = setInterval(cargar, 5000);
+    return () => { cancelado = true; ctrl.abort(); clearInterval(iv); };
   }, [token, locationId]);
 
-  const criticos = liveData.filter(d => d.nivel === "CRITICAL").length;
-  const totalPages = Math.ceil(historial.length / pageSize) || 1;
-  const paginatedHist = historial.slice((page - 1) * pageSize, page * pageSize);
+  // Departamentos para el selector (de los datos en vivo y del historial)
+  const departamentos = useMemo(() => {
+    const mapa = new Map();
+    liveData.forEach(d => mapa.set(d.location_id, d.residente));
+    historial.forEach(h => { if (!mapa.has(h.location_id)) mapa.set(h.location_id, h.residente); });
+    return [...mapa.entries()].map(([id, residente]) => ({ id, residente }));
+  }, [liveData, historial]);
 
+  const coincideFecha = (ts, fecha) => {
+    if (!fecha) return true;
+    const dmy = fecha.split("-").reverse().join("/");
+    return !!ts && (ts.includes(fecha) || ts.includes(dmy));
+  };
+
+  const histFiltrado = useMemo(() => historial.filter(h => {
+    if (deptoSel && h.location_id !== deptoSel) return false;
+    if (filtros.nivel && h.nivel !== filtros.nivel) return false;
+    if (!coincideFecha(h.timestamp, filtros.fecha)) return false;
+    return true;
+  }), [historial, deptoSel, filtros]);
+
+  useEffect(() => { setPage(1); }, [deptoSel, filtros]);
+
+  const criticos = liveData.filter(d => d.nivel === "CRITICAL").length;
+  const totalPages = Math.ceil(histFiltrado.length / pageSize) || 1;
+  const paginatedHist = histFiltrado.slice((page - 1) * pageSize, page * pageSize);
   return (
     <div className="ra-page ra-local">
       <div className="ra-banner-clean" style={{ "--banner-image": `url(${homeIcon})` }}>
@@ -1126,53 +1154,109 @@ export function RiskAdminLocal({ token }) {
       )}
 
       {tab === "historial" && (
-        <div className="ra-tabla-card">
-          <div className="ra-tabla-wrap">
-            <table className="ra-tabla">
-              <thead>
-                <tr>
-                  <th>Fecha / hora</th>
-                  <th>Departamento</th>
-                  <th>Residente</th>
-                  <th>Nivel</th>
-                  <th>Detección</th>
-                  <th>Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paginatedHist.length === 0 ? (
-                  <EmptyTableRow colSpan={6} mensaje="Aún no hay registro para este edificio." />
-                ) : paginatedHist.map((h, i) => (
-                  <tr key={i}>
-                    <td>{formatearHoraPeru(h.timestamp)}</td>
-                    <td style={{ fontWeight: 500, color: "var(--text)" }}>
-                      {h.location_id?.split("-").pop() || h.location_id}
-                    </td>
-                    <td>{h.residente || "—"}</td>
-                    <td><NivelBadge nivel={h.nivel} /></td>
-                    <td className={h.nivel === "CRITICAL" ? "ra-badge-danger-text" : ""}>
-                      {h.fuego > 0 ? "Llama activa" : h.humo > 0 ? "Humo detectado" : "Variación de sensores"}
-                    </td>
-                    <td>
-                      <span className={h.evacuacion_segura ? "ra-badge-purple" : "ra-badge-danger-text"}>
-                        {h.evacuacion_segura ? "Normalizado" : "Requiere atención"}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="ra-historial-container">
+          <div className="ra-scope-bar">
+            <span>Mostrando:</span>
+            <span className="ra-scope-badge">
+              {deptoSel || "Todos los departamentos"}
+            </span>
           </div>
 
-          <div className="ra-table-footer">
-            <span>Página {page} de {totalPages}</span>
-            <div className="ra-pagination-buttons">
-              <button disabled={page === 1} onClick={() => setPage(p => p - 1)}>
-                <FiChevronLeft /> Anterior
-              </button>
-              <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)}>
-                Siguiente <FiChevronRight />
-              </button>
+          <div className="ra-filter-bar-v2">
+            <FiSliders color="#ae04fd" />
+
+            <label style={{ fontSize: 12, color: "#9aa3b5", fontWeight: 600 }}>Departamento</label>
+            <select className="ra-select-custom" value={deptoSel} onChange={e => setDeptoSel(e.target.value)}>
+              <option value="">Todos los departamentos</option>
+              {departamentos.map(d => (
+                <option key={d.id} value={d.id}>
+                  {d.id}{d.residente ? ` — ${d.residente}` : ""}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="ra-select-custom"
+              value={filtros.nivel}
+              onChange={e => setFiltros(f => ({ ...f, nivel: e.target.value }))}
+            >
+              <option value="">Todos los niveles</option>
+              <option value="CRITICAL">Crítico</option>
+              <option value="HIGH">Alto</option>
+              <option value="MEDIUM">Medio</option>
+              <option value="LOW">Normal</option>
+            </select>
+
+            <input
+              type="date"
+              className="ra-filtro-input1"
+              value={filtros.fecha}
+              onChange={e => setFiltros(f => ({ ...f, fecha: e.target.value }))}
+            />
+
+            <button
+              className="ra-filtro-clear-btn"
+              onClick={() => { setDeptoSel(""); setFiltros({ nivel: "", fecha: "" }); }}
+            >
+              Limpiar
+            </button>
+
+            <span className="ra-count-tag">{histFiltrado.length} registros</span>
+          </div>
+
+          <div className="ra-tabla-card">
+            <div className="ra-tabla-wrap">
+              <table className="ra-tabla">
+                <thead>
+                  <tr>
+                    <th>Fecha / hora</th>
+                    <th>Departamento</th>
+                    <th>Residente</th>
+                    <th>Nivel</th>
+                    <th>Detección</th>
+                    <th>Estado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginatedHist.length === 0 ? (
+                    <EmptyTableRow
+                      colSpan={6}
+                      mensaje={
+                        errorHist ? "No se pudo cargar el historial. Inténtalo nuevamente."
+                          : deptoSel ? "Aún no hay registro para este departamento."
+                            : "Aún no hay registro para este edificio."
+                      }
+                    />
+                  ) : paginatedHist.map((h, i) => (
+                    <tr key={i}>
+                      <td>{formatearHoraPeru(h.timestamp)}</td>
+                      <td style={{ fontWeight: 500, color: "var(--text)" }}>{h.location_id}</td>
+                      <td>{h.residente || "—"}</td>
+                      <td><NivelBadge nivel={h.nivel} /></td>
+                      <td className={h.nivel === "CRITICAL" ? "ra-badge-danger-text" : ""}>
+                        {h.fuego > 0 ? "Llama activa" : h.humo > 0 ? "Humo detectado" : "Variación de sensores"}
+                      </td>
+                      <td>
+                        <span className={h.evacuacion_segura ? "ra-badge-purple" : "ra-badge-danger-text"}>
+                          {h.evacuacion_segura ? "Normalizado" : "Requiere atención"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="ra-table-footer">
+              <span>Página {page} de {totalPages}</span>
+              <div className="ra-pagination-buttons">
+                <button disabled={page === 1} onClick={() => setPage(p => p - 1)}>
+                  <FiChevronLeft /> Anterior
+                </button>
+                <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)}>
+                  Siguiente <FiChevronRight />
+                </button>
+              </div>
             </div>
           </div>
         </div>

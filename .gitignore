@@ -21,3 +21,5 @@ videos_validacion/
 validation/firesy-landing/
 mongo_export_*.xlsx
 validation/
+
+.vercel

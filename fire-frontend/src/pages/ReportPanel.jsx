@@ -23,12 +23,9 @@ const SECTION_COLORS = {
 const ROL_LABELS = {
     user: "User",
     adminlocal: "Admin Local",
-    analista: "Analista",
     superadmin: "SuperAdmin",
 };
 
-// Extrae el número/identificador de departamento de un location_id compuesto
-// ("LIMA-01-402" -> "402"). Si no es compuesto (vivienda independiente), devuelve null.
 function extraerDepto(locId) {
     if (!locId) return null;
     const dashIndex = locId.lastIndexOf("-");
@@ -36,22 +33,59 @@ function extraerDepto(locId) {
     return locId.slice(dashIndex + 1);
 }
 
-// Extrae el "edificio" base de un location_id compuesto ("LIMA-01-402" -> "LIMA-01").
-// Si no es compuesto, se considera vivienda independiente.
-function extraerEdificio(locId) {
-    if (!locId) return "Independiente";
-    const dashIndex = locId.lastIndexOf("-");
-    return dashIndex > 0 ? locId.slice(0, dashIndex) : "Independiente";
-}
-
-// Valor de departamento usado tanto en la tabla como en el filtro:
-// el número si el location_id es compuesto; si no, el location_id completo.
 function valorDepto(locId) {
     return extraerDepto(locId) || locId || "";
 }
 
-// Filtra una lista de usuarios para que un adminlocal solo vea los de su propio
-// edificio (match exacto o compuesto "BASE-NUMERO"). Superadmin ve todo sin filtrar.
+function valorEdificio(locId) {
+    if (!locId) return "";
+    const dashIndex = locId.lastIndexOf("-");
+    return dashIndex > 0 ? locId.slice(0, dashIndex) : locId;
+}
+
+function normalizar(texto) {
+    return String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function ordenar(valores) {
+    return [...new Set(valores.filter(Boolean))]
+        .sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
+}
+
+function departamentosUnicos(lista, getLocId) {
+    return ordenar(lista.map(x => valorDepto(getLocId(x))));
+}
+
+function codigoEdificio(locId, codigosEdificio) {
+    if (!locId) return "";
+    let mejor = "";
+    for (const codigo of codigosEdificio) {
+        const coincide = locId === codigo || locId.startsWith(`${codigo}-`);
+        if (coincide && codigo.length > mejor.length) mejor = codigo;
+    }
+    return mejor || valorEdificio(locId);
+}
+
+function detalleVivienda(usuario) {
+    const v = usuario?.vivienda;
+    if (!v) return "";
+    const numero = String(v.numero_residencia || (usuario.role === "adminlocal" ? "Oficina Adm" : "")).trim();
+    const etiquetaNumero = /^\d+$/.test(numero) ? `N° ${numero}` : numero;
+    return [etiquetaNumero, v.direccion]
+        .filter(x => x && String(x).trim())
+        .join(" · ");
+}
+
+function comoOpciones(valores) {
+    return valores.map(v => ({ value: v, label: v }));
+}
+
+function opcionesResidencia(lista, getLocId, edificioDe, nombreDeCodigo) {
+    return ordenar(lista.map(x => edificioDe(getLocId(x))))
+        .map(codigo => ({ value: codigo, label: nombreDeCodigo(codigo) }))
+        .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+}
+
 function filtrarPorUbicacionAdmin(lista, role, currentUser) {
     if (role === "superadmin") return lista;
     const adminLocId = String(currentUser.vivienda?.location_id || "");
@@ -62,7 +96,6 @@ function filtrarPorUbicacionAdmin(lista, role, currentUser) {
     });
 }
 
-/* ── KPI del banner: número + icono, etiqueta debajo ── */
 function BannerKPI({ icon: Icon, valor, label, color }) {
     return (
         <div className="rp-banner-stat">
@@ -75,7 +108,6 @@ function BannerKPI({ icon: Icon, valor, label, color }) {
     );
 }
 
-/* ── Footer de la tabla con selector de filas y paginación ── */
 function Paginador({ page, pages, total, rowsPerPage, onPageChange, onRowsPerPageChange, opciones = [10, 20, 30, 40] }) {
     return (
         <div className="rp-table-footer">
@@ -108,44 +140,46 @@ function EmptyRow({ colSpan }) {
     );
 }
 
+function paginar(lista, page, rowsPerPage) {
+    const total = lista.length;
+    const pages = Math.ceil(total / rowsPerPage) || 1;
+    const items = lista.slice((page - 1) * rowsPerPage, page * rowsPerPage);
+    return { total, pages, items };
+}
+
 export default function ReportPanel() {
     const role = getRole();
     const currentUser = getUser();
+    const esSuper = role === "superadmin";
+    const { showToast } = useToastGlobal();
+
     const [users, setUsers] = useState([]);
     const [camaras, setCamaras] = useState([]);
     const [dispositivos, setDispositivos] = useState([]);
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [pendingChanges, setPendingChanges] = useState({});
-    const [tab, setTab] = useState("usuarios"); // usuarios | camaras | sensores
-    const { showToast } = useToastGlobal();
+    const [tab, setTab] = useState("usuarios");
 
-    // Eliminación de usuario (modal de confirmación + modal de éxito)
-    const [userToDelete, setUserToDelete] = useState(null); // { id, nombre }
+    const [userToDelete, setUserToDelete] = useState(null);
     const [deleting, setDeleting] = useState(false);
     const [deleteSuccess, setDeleteSuccess] = useState({ open: false, description: "" });
-
-    // Cambio de rol: pide confirmación antes de habilitar el botón Guardar
-    const [roleChange, setRoleChange] = useState(null); // { userId, nombre, oldRole, newRole }
-
-    // Edición de usuario (el formulario y el mensaje de éxito viven en ModalEditUser)
+    const [roleChange, setRoleChange] = useState(null);
     const [editingUser, setEditingUser] = useState(null);
 
-    // Filtros y paginación — Usuarios
     const [filtroRol, setFiltroRol] = useState("");
     const [filtroDepto, setFiltroDepto] = useState("");
+    const [filtroEdificioUsuario, setFiltroEdificioUsuario] = useState("");
     const [filtroBusquedaUsuario, setFiltroBusquedaUsuario] = useState("");
     const [pageUsuarios, setPageUsuarios] = useState(1);
     const [rowsPerPageUsuarios, setRowsPerPageUsuarios] = useState(10);
 
-    // Filtros y paginación — Cámaras
     const [filtroTipoCamara, setFiltroTipoCamara] = useState("");
     const [filtroEstadoCamara, setFiltroEstadoCamara] = useState("");
     const [filtroEdificioCamara, setFiltroEdificioCamara] = useState("");
     const [pageCamaras, setPageCamaras] = useState(1);
     const [rowsPerPageCamaras, setRowsPerPageCamaras] = useState(10);
 
-    // Filtros y paginación — Dispositivos
     const [filtroTipoDispositivo, setFiltroTipoDispositivo] = useState("");
     const [filtroEdificioDispositivo, setFiltroEdificioDispositivo] = useState("");
     const [pageDispositivos, setPageDispositivos] = useState(1);
@@ -154,7 +188,7 @@ export default function ReportPanel() {
     useEffect(() => {
         fetchReportData();
     }, []);
-    useEffect(() => { setPageUsuarios(1); }, [filtroRol, filtroDepto, filtroBusquedaUsuario]);
+    useEffect(() => { setPageUsuarios(1); }, [filtroRol, filtroDepto, filtroEdificioUsuario, filtroBusquedaUsuario]);
     useEffect(() => { setPageCamaras(1); }, [filtroTipoCamara, filtroEstadoCamara, filtroEdificioCamara]);
     useEffect(() => { setPageDispositivos(1); }, [filtroTipoDispositivo, filtroEdificioDispositivo]);
 
@@ -166,7 +200,8 @@ export default function ReportPanel() {
                 API.get("/auth/dispositivos/reportes").catch(() => ({ data: [] })),
             ]);
             const filteredUsers = usersRes.data.filter(u => u._id !== currentUser._id);
-            setUsers(filteredUsers);
+            const unicos = Array.from(new Map(filteredUsers.map(u => [u._id, u])).values());
+            setUsers(unicos);
             setCamaras(camarasRes.data);
             setDispositivos(dispositivosRes.data);
             setLoading(false);
@@ -177,8 +212,7 @@ export default function ReportPanel() {
         }
     };
 
-    const analistas = role === "superadmin" ? users.filter(u => u.role === "analista") : [];
-    const adminLocales = role === "superadmin" ? users.filter(u => u.role === "adminlocal") : [];
+    const adminLocales = esSuper ? users.filter(u => u.role === "adminlocal") : [];
 
     const residentesComplejo = filtrarPorUbicacionAdmin(
         users.filter(u => u.role === "user" && u.vivienda?.tipo === "complejo"),
@@ -186,92 +220,107 @@ export default function ReportPanel() {
         currentUser
     );
 
-    // Antes esto solo se mostraba para superadmin; el adminlocal nunca veía sus propias
-    // viviendas independientes, lo que hacía que residentes tipo "casa" desaparecieran
-    // de la vista (aunque sí estaban en el total del badge).
     const viviendasIndependientes = filtrarPorUbicacionAdmin(
         users.filter(u => u.role === "user" && u.vivienda?.tipo === "casa"),
         role,
         currentUser
     );
 
-    // ── USUARIOS: lista plana con su grupo, filtrada y paginada ──
     const usuariosConGrupo = [
-        ...analistas.map(u => ({ ...u, __grupo: "Analista", __grupoColor: SECTION_COLORS.blue })),
         ...adminLocales.map(u => ({ ...u, __grupo: "Admin Local", __grupoColor: SECTION_COLORS.orange })),
         ...residentesComplejo.map(u => ({ ...u, __grupo: "Residente Complejo", __grupoColor: SECTION_COLORS.purple })),
         ...viviendasIndependientes.map(u => ({ ...u, __grupo: "Vivienda Independiente", __grupoColor: SECTION_COLORS.green })),
     ];
 
-    // Departamentos únicos que ve este admin (para llenar el select del filtro)
-    const departamentosUsuarios = [
-        ...new Set(
-            usuariosConGrupo
-                .map(u => valorDepto(u.vivienda?.location_id))
-                .filter(Boolean)
-        ),
-    ].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
+    const admins = [
+        ...users.filter(u => u.role === "adminlocal"),
+        ...(role === "adminlocal" ? [currentUser] : []),
+    ];
+    const codigosEdificio = [...new Set(
+        admins.map(a => String(a.vivienda?.location_id || "")).filter(Boolean)
+    )];
+    const edificioDe = (locId) => codigoEdificio(String(locId || ""), codigosEdificio);
+
+    const nombresResidencia = {};
+    const registrarNombre = (codigo, nombre) => {
+        const limpio = String(nombre || "").trim();
+        if (codigo && limpio && !nombresResidencia[codigo]) nombresResidencia[codigo] = limpio;
+    };
+    admins.forEach(a => registrarNombre(String(a.vivienda?.location_id || ""), a.vivienda?.nombre_lugar));
+    users.forEach(u => registrarNombre(edificioDe(u.vivienda?.location_id), u.vivienda?.nombre_lugar));
+    const nombreDeCodigo = (codigo) => nombresResidencia[codigo] || codigo || "—";
+
+    const departamentosUsuarios = departamentosUnicos(usuariosConGrupo, u => u.vivienda?.location_id);
+    const edificiosUsuarios = opcionesResidencia(usuariosConGrupo, u => u.vivienda?.location_id, edificioDe, nombreDeCodigo);
 
     const usuariosFiltrados = usuariosConGrupo.filter(u => {
+        const locId = u.vivienda?.location_id;
         if (filtroRol && u.role !== filtroRol) return false;
-        if (filtroDepto && valorDepto(u.vivienda?.location_id) !== filtroDepto) return false;
+        if (filtroDepto && valorDepto(locId) !== filtroDepto) return false;
+        if (filtroEdificioUsuario && edificioDe(locId) !== filtroEdificioUsuario) return false;
         if (filtroBusquedaUsuario) {
-            const q = filtroBusquedaUsuario.toLowerCase();
-            const nombre = `${u.nombre || ""} ${u.apellido || ""}`.toLowerCase();
-            const email = (u.email || "").toLowerCase();
+            const q = normalizar(filtroBusquedaUsuario.trim());
+            const nombre = normalizar(`${u.nombre || ""} ${u.apellido || ""}`);
+            const email = normalizar(u.email);
             if (!nombre.includes(q) && !email.includes(q)) return false;
         }
         return true;
     });
 
-    const totalUsuarios = usuariosFiltrados.length;
-    const pagesUsuarios = Math.ceil(totalUsuarios / rowsPerPageUsuarios) || 1;
-    const usuariosPaginados = usuariosFiltrados.slice(
-        (pageUsuarios - 1) * rowsPerPageUsuarios,
-        (pageUsuarios - 1) * rowsPerPageUsuarios + rowsPerPageUsuarios
-    );
+    const { total: totalUsuarios, pages: pagesUsuarios, items: usuariosPaginados } =
+        paginar(usuariosFiltrados, pageUsuarios, rowsPerPageUsuarios);
 
-    // ── CÁMARAS: lista plana con edificio, filtrada y paginada ──
-    const camarasConEdificio = camaras.map(c => ({ ...c, __edificio: extraerEdificio(c.location_id) }));
-    const edificiosCamaras = [...new Set(camarasConEdificio.map(c => c.__edificio))].sort();
+    const camarasConEdificio = camaras.map(c => ({
+        ...c,
+        __edificioCodigo: edificioDe(c.location_id),
+        __edificio: nombreDeCodigo(edificioDe(c.location_id)),
+    }));
+    const departamentosCamaras = departamentosUnicos(camaras, c => c.location_id);
+    const edificiosCamaras = opcionesResidencia(camaras, c => c.location_id, edificioDe, nombreDeCodigo);
 
     const camarasFiltradas = camarasConEdificio.filter(c => {
         if (filtroTipoCamara && c.tipo !== filtroTipoCamara) return false;
-        if (filtroEstadoCamara && String(c.activa) !== filtroEstadoCamara) return false;
-        if (filtroEdificioCamara && c.__edificio !== filtroEdificioCamara) return false;
+        if (filtroEstadoCamara && String(!!c.online) !== filtroEstadoCamara) return false;
+        if (filtroEdificioCamara) {
+            const valor = esSuper ? c.__edificioCodigo : valorDepto(c.location_id);
+            if (valor !== filtroEdificioCamara) return false;
+        }
         return true;
     });
 
-    const totalCamaras = camarasFiltradas.length;
-    const pagesCamaras = Math.ceil(totalCamaras / rowsPerPageCamaras) || 1;
-    const camarasPaginadas = camarasFiltradas.slice(
-        (pageCamaras - 1) * rowsPerPageCamaras,
-        (pageCamaras - 1) * rowsPerPageCamaras + rowsPerPageCamaras
-    );
+    const { total: totalCamaras, pages: pagesCamaras, items: camarasPaginadas } =
+        paginar(camarasFiltradas, pageCamaras, rowsPerPageCamaras);
 
-    // ── DISPOSITIVOS: lista plana con edificio, filtrada y paginada ──
-    const dispositivosConEdificio = dispositivos.map(d => ({ ...d, __edificio: extraerEdificio(d.location_id) }));
-    const edificiosDispositivos = [...new Set(dispositivosConEdificio.map(d => d.__edificio))].sort();
+    const dispositivosConEdificio = dispositivos.map(d => ({
+        ...d,
+        __edificioCodigo: edificioDe(d.location_id),
+        __edificio: nombreDeCodigo(edificioDe(d.location_id)),
+    }));
+    const departamentosDispositivos = departamentosUnicos(dispositivos, d => d.location_id);
+    const edificiosDispositivos = opcionesResidencia(dispositivos, d => d.location_id, edificioDe, nombreDeCodigo);
 
     const dispositivosFiltrados = dispositivosConEdificio.filter(d => {
-        if (filtroTipoDispositivo && d.tipo !== filtroTipoDispositivo) return false;
-        if (filtroEdificioDispositivo && d.__edificio !== filtroEdificioDispositivo) return false;
+        if (filtroTipoDispositivo) {
+            const q = filtroTipoDispositivo.trim().toLowerCase();
+            const enTipo = String(d.tipo || "").toLowerCase().includes(q);
+            const enSensores = Array.isArray(d.sensores) &&
+                d.sensores.some(s => String(s).toLowerCase().includes(q));
+            if (!enTipo && !enSensores) return false;
+        }
+        if (filtroEdificioDispositivo) {
+            const valor = esSuper ? d.__edificioCodigo : valorDepto(d.location_id);
+            if (valor !== filtroEdificioDispositivo) return false;
+        }
         return true;
     });
 
-    const totalDispositivos = dispositivosFiltrados.length;
-    const pagesDispositivos = Math.ceil(totalDispositivos / rowsPerPageDispositivos) || 1;
-    const dispositivosPaginados = dispositivosFiltrados.slice(
-        (pageDispositivos - 1) * rowsPerPageDispositivos,
-        (pageDispositivos - 1) * rowsPerPageDispositivos + rowsPerPageDispositivos
-    );
+    const { total: totalDispositivos, pages: pagesDispositivos, items: dispositivosPaginados } =
+        paginar(dispositivosFiltrados, pageDispositivos, rowsPerPageDispositivos);
 
-    // Al elegir otro rol NO se aplica todavía: primero se pide confirmación.
     const handleLocalRoleChange = (userId, newRole) => {
         const u = users.find(x => x._id === userId);
         if (!u) return;
 
-        // Si vuelve a su rol original, simplemente se descarta el cambio pendiente
         if (newRole === u.role) {
             setPendingChanges(prev => {
                 const next = { ...prev };
@@ -292,14 +341,12 @@ export default function ReportPanel() {
         });
     };
 
-    // "Sí": recién aquí queda pendiente y se habilita el botón Guardar
     const confirmRoleChange = () => {
         if (!roleChange) return;
         setPendingChanges(prev => ({ ...prev, [roleChange.userId]: roleChange.newRole }));
         setRoleChange(null);
     };
 
-    // "No": el select queda como estaba
     const cancelRoleChange = () => setRoleChange(null);
 
     const handleSaveRole = async (userId) => {
@@ -318,7 +365,6 @@ export default function ReportPanel() {
         }
     };
 
-    // Abre el modal de confirmación (ModalDeleteUser)
     const handleDeleteUser = (userId, userName) => {
         if (!userId) {
             showToast("Error", "No se encontró el ID del usuario", "error");
@@ -327,13 +373,11 @@ export default function ReportPanel() {
         setUserToDelete({ id: userId, nombre: userName });
     };
 
-    // Ejecuta el borrado real al confirmar en el modal
     const confirmDeleteUser = async () => {
         if (!userToDelete) return;
         setDeleting(true);
         try {
             await API.delete(`/auth/profile/delete/${userToDelete.id}`);
-            // Quitamos al usuario de la lista al instante y luego recargamos desde el servidor
             setUsers(prev => prev.filter(u => u._id !== userToDelete.id));
             setDeleteSuccess({
                 open: true,
@@ -342,7 +386,6 @@ export default function ReportPanel() {
             setUserToDelete(null);
             fetchReportData();
         } catch (error) {
-            // Mostramos el motivo real que devuelve el backend para poder diagnosticar
             const status = error?.response?.status;
             const detalle = error?.response?.data?.detail
                 || error?.response?.data?.message
@@ -360,17 +403,36 @@ export default function ReportPanel() {
 
     const handleCloseEdit = () => setEditingUser(null);
 
-    // Hace el PUT; si falla, lanza el error para que ModalEditUser lo muestre
     const handleSaveEdit = async (payload) => {
         await API.put(`/auth/profile/update/${editingUser._id}`, payload);
-        // La contraseña nunca se guarda en el estado del front
         const { password, ...visibles } = payload;
-        setUsers(prev => prev.map(u => u._id === editingUser._id ? { ...u, ...visibles } : u));
+        setUsers(prev => prev.map(u => u._id === editingUser._id
+            ? { ...u, ...visibles, vivienda: { ...u.vivienda, ...(visibles.vivienda || {}) } }
+            : u));
+    };
+
+    const limpiarFiltrosUsuarios = () => {
+        setFiltroRol("");
+        setFiltroDepto("");
+        setFiltroEdificioUsuario("");
+        setFiltroBusquedaUsuario("");
+    };
+
+    const limpiarFiltrosCamaras = () => {
+        setFiltroTipoCamara("");
+        setFiltroEstadoCamara("");
+        setFiltroEdificioCamara("");
+    };
+
+    const limpiarFiltrosDispositivos = () => {
+        setFiltroTipoDispositivo("");
+        setFiltroEdificioDispositivo("");
     };
 
     const renderUserTable = (userList) => {
-        const cols = ["Residente", "Grupo", "Email corporativo", "Privilegios", "N° Departamento"];
-        if (role === "superadmin") cols.push("Acciones");
+        const cols = esSuper
+            ? ["Residente", "Grupo", "Email corporativo", "Privilegios", "Código", "Detalle", "Acciones"]
+            : ["Residente", "Grupo", "Email corporativo", "Privilegios", "N° Departamento"];
 
         return (
             <div className="rp-tabla-wrap">
@@ -384,6 +446,7 @@ export default function ReportPanel() {
                         ) : userList.map(u => {
                             const isChanged = pendingChanges[u._id] !== undefined;
                             const currentDisplayRole = isChanged ? pendingChanges[u._id] : u.role;
+                            const locId = u.vivienda?.location_id;
                             return (
                                 <tr key={u._id} className={isChanged ? "rp-row-changed" : ""}>
                                     <td>
@@ -400,7 +463,7 @@ export default function ReportPanel() {
                                     </td>
                                     <td className="rp-cell-muted">{u.email}</td>
                                     <td>
-                                        {role === "superadmin" ? (
+                                        {esSuper ? (
                                             <select
                                                 className={`rp-select-inline ${isChanged ? "changed" : ""}`}
                                                 value={currentDisplayRole}
@@ -408,7 +471,6 @@ export default function ReportPanel() {
                                             >
                                                 <option value="user">User</option>
                                                 <option value="adminlocal">Admin Local</option>
-                                                <option value="analista">Analista</option>
                                                 <option value="superadmin">SuperAdmin</option>
                                             </select>
                                         ) : (
@@ -417,10 +479,18 @@ export default function ReportPanel() {
                                     </td>
                                     <td>
                                         <code className="rp-code">
-                                            {extraerDepto(u.vivienda?.location_id) || u.vivienda?.location_id || "GLOBAL"}
+                                            {esSuper
+                                                ? (locId || "GLOBAL")
+                                                : (extraerDepto(locId) || locId || "GLOBAL")}
                                         </code>
                                     </td>
-                                    {role === "superadmin" && (
+                                    {esSuper && (
+                                        <td className="rp-cell-muted">
+                                            {locId ? nombreDeCodigo(edificioDe(locId)) : "—"}
+                                            {detalleVivienda(u) && <p className="rp-cell-sub">{detalleVivienda(u)}</p>}
+                                        </td>
+                                    )}
+                                    {esSuper && (
                                         <td>
                                             <div className="rp-actions">
                                                 <button
@@ -457,83 +527,109 @@ export default function ReportPanel() {
         );
     };
 
-    const renderCamarasTable = (lista) => (
-        <div className="rp-tabla-wrap">
-            <table className="rp-tabla">
-                <thead>
-                    <tr>
-                        {["Nombre", "Edificio", "Tipo", "Ubicación", "N° Departamento", "Filtro térmico", "Estado"].map(h => (
-                            <th key={h}>{h}</th>
-                        ))}
-                    </tr>
-                </thead>
-                <tbody>
-                    {lista.length === 0 ? (
-                        <EmptyRow colSpan={7} />
-                    ) : lista.map(c => (
-                        <tr key={c._id}>
-                            <td className="rp-cell-name">{c.nombre}</td>
-                            <td className="rp-cell-muted">{c.__edificio}</td>
-                            <td>
-                                <span className={`rp-badge ${c.tipo === "rgb" ? "rgb" : "thermal"}`}>
-                                    {String(c.tipo || "").toUpperCase()}
-                                </span>
-                            </td>
-                            <td className="rp-cell-muted">{c.ubicacion || "—"}</td>
-                            <td>
-                                <code className="rp-code">
-                                    {extraerDepto(c.location_id) || c.location_id || "—"}
-                                </code>
-                            </td>
-                            <td className="rp-cell-muted">{c.filtro_termico ? "Sí" : "No"}</td>
-                            <td>
-                                <span className={`rp-badge ${c.activa ? "ok" : "off"}`}>
-                                    {c.activa ? "Activa" : "Inactiva"}
-                                </span>
-                            </td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-        </div>
-    );
+    const renderCamarasTable = (lista) => {
+        const cols = esSuper
+            ? ["Nombre", "Residencia", "Tipo", "Código", "Detalle", "Filtro térmico", "Estado"]
+            : ["Nombre", "Edificio", "Tipo", "Ubicación", "N° Departamento", "Filtro térmico", "Estado"];
 
-    const renderDispositivosTable = (lista) => (
-        <div className="rp-tabla-wrap">
-            <table className="rp-tabla">
-                <thead>
-                    <tr>
-                        {["Nombre", "Edificio", "Tipo dispositivo", "Ubicación física", "N° Departamento", "Sensores instalados", "MAC"].map(h => (
-                            <th key={h}>{h}</th>
+        return (
+            <div className="rp-tabla-wrap">
+                <table className="rp-tabla">
+                    <thead>
+                        <tr>{cols.map(h => <th key={h}>{h}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                        {lista.length === 0 ? (
+                            <EmptyRow colSpan={cols.length} />
+                        ) : lista.map(c => (
+                            <tr key={c._id}>
+                                <td className="rp-cell-name">{c.nombre}</td>
+                                <td className="rp-cell-muted">{c.__edificio || "—"}</td>
+                                <td>
+                                    <span className={`rp-badge ${c.tipo === "rgb" ? "rgb" : "thermal"}`}>
+                                        {String(c.tipo || "").toUpperCase()}
+                                    </span>
+                                </td>
+                                {esSuper ? (
+                                    <>
+                                        <td>
+                                            <code className="rp-code">{c.location_id || "—"}</code>
+                                        </td>
+                                        <td className="rp-cell-muted">{c.ubicacion || "—"}</td>
+                                    </>
+                                ) : (
+                                    <>
+                                        <td className="rp-cell-muted">{c.ubicacion || "—"}</td>
+                                        <td>
+                                            <code className="rp-code">
+                                                {extraerDepto(c.location_id) || c.location_id || "—"}
+                                            </code>
+                                        </td>
+                                    </>
+                                )}
+                                <td className="rp-cell-muted">{c.filtro_termico ? "Sí" : "No"}</td>
+                                <td>
+                                    <span className={`rp-badge ${c.online ? "ok" : "off"}`}>
+                                        {c.online ? "Activa" : "Inactiva"}
+                                    </span>
+                                </td>
+                            </tr>
                         ))}
-                    </tr>
-                </thead>
-                <tbody>
-                    {lista.length === 0 ? (
-                        <EmptyRow colSpan={7} />
-                    ) : lista.map(d => (
-                        <tr key={d._id}>
-                            <td className="rp-cell-name">{d.nombre}</td>
-                            <td className="rp-cell-muted">{d.__edificio}</td>
-                            <td>
-                                <span className="rp-badge device">{String(d.tipo || "").toUpperCase()}</span>
-                            </td>
-                            <td className="rp-cell-muted">{d.ubicacion_fisica || "—"}</td>
-                            <td>
-                                <code className="rp-code">
-                                    {extraerDepto(d.location_id) || d.location_id || "—"}
-                                </code>
-                            </td>
-                            <td className="rp-cell-muted">
-                                {Array.isArray(d.sensores) && d.sensores.length > 0 ? d.sensores.join(", ") : "—"}
-                            </td>
-                            <td className="rp-mono">{d.mac_address || "—"}</td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-        </div>
-    );
+                    </tbody>
+                </table>
+            </div>
+        );
+    };
+
+    const renderDispositivosTable = (lista) => {
+        const cols = esSuper
+            ? ["Nombre", "Residencia", "Tipo dispositivo", "Código", "Detalle", "Sensores instalados", "MAC"]
+            : ["Nombre", "Edificio", "Tipo dispositivo", "Ubicación física", "N° Departamento", "Sensores instalados", "MAC"];
+
+        return (
+            <div className="rp-tabla-wrap">
+                <table className="rp-tabla">
+                    <thead>
+                        <tr>{cols.map(h => <th key={h}>{h}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                        {lista.length === 0 ? (
+                            <EmptyRow colSpan={cols.length} />
+                        ) : lista.map(d => (
+                            <tr key={d._id}>
+                                <td className="rp-cell-name">{d.nombre}</td>
+                                <td className="rp-cell-muted">{d.__edificio || "—"}</td>
+                                <td>
+                                    <span className="rp-badge device">{String(d.tipo || "").toUpperCase()}</span>
+                                </td>
+                                {esSuper ? (
+                                    <>
+                                        <td>
+                                            <code className="rp-code">{d.location_id || "—"}</code>
+                                        </td>
+                                        <td className="rp-cell-muted">{d.ubicacion_fisica || "—"}</td>
+                                    </>
+                                ) : (
+                                    <>
+                                        <td className="rp-cell-muted">{d.ubicacion_fisica || "—"}</td>
+                                        <td>
+                                            <code className="rp-code">
+                                                {extraerDepto(d.location_id) || d.location_id || "—"}
+                                            </code>
+                                        </td>
+                                    </>
+                                )}
+                                <td className="rp-cell-muted">
+                                    {Array.isArray(d.sensores) && d.sensores.length > 0 ? d.sensores.join(", ") : "—"}
+                                </td>
+                                <td className="rp-mono">{d.mac_address || "—"}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        );
+    };
 
     if (loading) {
         return (
@@ -543,18 +639,18 @@ export default function ReportPanel() {
         );
     }
 
-    // Pestañas sin iconos
     const TABS = [
         { id: "usuarios", label: "Usuarios" },
         { id: "camaras", label: "Cámaras" },
         { id: "sensores", label: "Dispositivos Edge" },
     ];
 
-    const rolLabel = role === "superadmin" ? "Super Admin" : role === "adminlocal" ? "Admin Local" : role;
+    const rolLabel = esSuper ? "Super Admin" : role === "adminlocal" ? "Admin Local" : role;
+    const labelUbicacion = esSuper ? "Residencia / Edificio" : "N° Departamento";
+    const placeholderUbicacion = esSuper ? "Todas las residencias" : "Todos los departamentos";
 
     return (
         <div className="rp-page">
-            {/* ── Banner (mismo estilo que Mapa / Risk / Alertas) ── */}
             <div className="rp-banner">
                 <div className="rp-banner-bg" style={{ backgroundImage: `url(${reportIcon})` }} />
                 <div className="rp-banner-overlay" />
@@ -579,7 +675,7 @@ export default function ReportPanel() {
                     <div className="rp-banner-sep" />
                     <BannerKPI icon={MdSensors} valor={dispositivos.length} label="Dispositivos" color="#f97316" />
 
-                    {role === "superadmin" && tab === "usuarios" && (
+                    {esSuper && tab === "usuarios" && (
                         <div className="rp-banner-action">
                             <button className="rp-btn-primary" onClick={() => setIsModalOpen(true)}>
                                 <FaUserPlus size={13} /> Registrar staff
@@ -589,7 +685,6 @@ export default function ReportPanel() {
                 </div>
             </div>
 
-            {/* ── Pestañas ── */}
             <div className="rp-tabs">
                 {TABS.map(t => (
                     <button
@@ -602,25 +697,33 @@ export default function ReportPanel() {
                 ))}
             </div>
 
-            {/* ── USUARIOS ── */}
             {tab === "usuarios" && (
                 <>
                     <div className="rp-filter-bar">
-                        {role === "superadmin" ? (
-                            <div className="rp-field">
-                                <label>Rol</label>
-                                <select className="rp-input" value={filtroRol} onChange={e => setFiltroRol(e.target.value)}>
-                                    <option value="">Todos los roles</option>
-                                    <option value="user">User</option>
-                                    <option value="adminlocal">Admin Local</option>
-                                    <option value="superadmin">SuperAdmin</option>
-                                </select>
-                            </div>
+                        {esSuper ? (
+                            <>
+                                <div className="rp-field">
+                                    <label>Rol</label>
+                                    <select className="rp-input" value={filtroRol} onChange={e => setFiltroRol(e.target.value)}>
+                                        <option value="">Todos los roles</option>
+                                        <option value="user">User</option>
+                                        <option value="adminlocal">Admin Local</option>
+                                        <option value="superadmin">SuperAdmin</option>
+                                    </select>
+                                </div>
+                                <div className="rp-field">
+                                    <label>{labelUbicacion}</label>
+                                    <select className="rp-input" value={filtroEdificioUsuario} onChange={e => setFiltroEdificioUsuario(e.target.value)}>
+                                        <option value="">{placeholderUbicacion}</option>
+                                        {edificiosUsuarios.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                                    </select>
+                                </div>
+                            </>
                         ) : (
                             <div className="rp-field">
-                                <label>N° Departamento</label>
+                                <label>{labelUbicacion}</label>
                                 <select className="rp-input" value={filtroDepto} onChange={e => setFiltroDepto(e.target.value)}>
-                                    <option value="">Todos los departamentos</option>
+                                    <option value="">{placeholderUbicacion}</option>
                                     {departamentosUsuarios.map(d => <option key={d} value={d}>{d}</option>)}
                                 </select>
                             </div>
@@ -635,10 +738,7 @@ export default function ReportPanel() {
                                 onChange={e => setFiltroBusquedaUsuario(e.target.value)}
                             />
                         </div>
-                        <button
-                            className="rp-btn-primary"
-                            onClick={() => { setFiltroRol(""); setFiltroDepto(""); setFiltroBusquedaUsuario(""); }}
-                        >
+                        <button className="rp-btn-primary" onClick={limpiarFiltrosUsuarios}>
                             Limpiar filtros
                         </button>
                     </div>
@@ -655,15 +755,16 @@ export default function ReportPanel() {
                 </>
             )}
 
-            {/* ── CÁMARAS ── */}
             {tab === "camaras" && (
                 <>
                     <div className="rp-filter-bar">
                         <div className="rp-field">
-                            <label>Edificio</label>
+                            <label>{labelUbicacion}</label>
                             <select className="rp-input" value={filtroEdificioCamara} onChange={e => setFiltroEdificioCamara(e.target.value)}>
-                                <option value="">Todos los edificios</option>
-                                {edificiosCamaras.map(e => <option key={e} value={e}>{e}</option>)}
+                                <option value="">{placeholderUbicacion}</option>
+                                {(esSuper ? edificiosCamaras : comoOpciones(departamentosCamaras)).map(o => (
+                                    <option key={o.value} value={o.value}>{o.label}</option>
+                                ))}
                             </select>
                         </div>
                         <div className="rp-field">
@@ -682,10 +783,7 @@ export default function ReportPanel() {
                                 <option value="false">Inactiva</option>
                             </select>
                         </div>
-                        <button
-                            className="rp-btn-primary"
-                            onClick={() => { setFiltroTipoCamara(""); setFiltroEstadoCamara(""); setFiltroEdificioCamara(""); }}
-                        >
+                        <button className="rp-btn-primary" onClick={limpiarFiltrosCamaras}>
                             Limpiar filtros
                         </button>
                     </div>
@@ -702,15 +800,16 @@ export default function ReportPanel() {
                 </>
             )}
 
-            {/* ── DISPOSITIVOS ── */}
             {tab === "sensores" && (
                 <>
                     <div className="rp-filter-bar">
                         <div className="rp-field">
-                            <label>Edificio</label>
+                            <label>{labelUbicacion}</label>
                             <select className="rp-input" value={filtroEdificioDispositivo} onChange={e => setFiltroEdificioDispositivo(e.target.value)}>
-                                <option value="">Todos los edificios</option>
-                                {edificiosDispositivos.map(e => <option key={e} value={e}>{e}</option>)}
+                                <option value="">{placeholderUbicacion}</option>
+                                {(esSuper ? edificiosDispositivos : comoOpciones(departamentosDispositivos)).map(o => (
+                                    <option key={o.value} value={o.value}>{o.label}</option>
+                                ))}
                             </select>
                         </div>
                         <div className="rp-field">
@@ -718,15 +817,12 @@ export default function ReportPanel() {
                             <input
                                 className="rp-input"
                                 type="text"
-                                placeholder="Tipo de dispositivo..."
+                                placeholder="Tipo de dispositivo o sensor..."
                                 value={filtroTipoDispositivo}
                                 onChange={e => setFiltroTipoDispositivo(e.target.value)}
                             />
                         </div>
-                        <button
-                            className="rp-btn-primary"
-                            onClick={() => { setFiltroTipoDispositivo(""); setFiltroEdificioDispositivo(""); }}
-                        >
+                        <button className="rp-btn-primary" onClick={limpiarFiltrosDispositivos}>
                             Limpiar filtros
                         </button>
                     </div>
@@ -743,7 +839,6 @@ export default function ReportPanel() {
                 </>
             )}
 
-            {/* Modal de edición de usuario */}
             {editingUser && (
                 <ModalEditUser
                     user={editingUser}
@@ -752,7 +847,6 @@ export default function ReportPanel() {
                 />
             )}
 
-            {/* Modal de confirmación para cambiar el rol */}
             <ModalDeleteUser
                 isOpen={!!roleChange}
                 message={roleChange
@@ -766,7 +860,6 @@ export default function ReportPanel() {
                 onDelete={confirmRoleChange}
             />
 
-            {/* Modal de confirmación para eliminar usuario */}
             <ModalDeleteUser
                 isOpen={!!userToDelete}
                 userName={userToDelete?.nombre}
@@ -775,7 +868,6 @@ export default function ReportPanel() {
                 onDelete={confirmDeleteUser}
             />
 
-            {/* Modal de éxito tras eliminar */}
             <ModalMessage
                 isOpen={deleteSuccess.open}
                 title="Usuario eliminado"

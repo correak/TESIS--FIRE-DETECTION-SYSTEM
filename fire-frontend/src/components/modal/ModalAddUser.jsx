@@ -6,7 +6,8 @@ import ModalMessage from './ModalMessage';
 import ReportIcon from '../../assets/images/add_p.png';
 
 const soloLetras = /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]+$/;
-const MIN_PASSWORD = 8; // ajusta a la regla que uses en el backend
+const MIN_PASSWORD = 8;
+const NUMERO_ADMIN = "Oficina Adm";
 
 const FORM_INICIAL = {
     nombre: "",
@@ -17,6 +18,9 @@ const FORM_INICIAL = {
     dni: "",
     telefono: "",
     location_id: "",
+    nombre_lugar: "",
+    direccion: "",
+    referencia: "",
 };
 
 const inputStyle = {
@@ -31,7 +35,6 @@ const labelStyle = {
 
 const ROLES_LABEL = {
     adminlocal: "Administrador Local",
-    analista: "Analista",
 };
 
 export default function ModalAddUser({ isOpen, onClose, onSuccess }) {
@@ -42,7 +45,6 @@ export default function ModalAddUser({ isOpen, onClose, onSuccess }) {
     const [showSaved, setShowSaved] = useState(false);
     const [savedName, setSavedName] = useState("");
 
-    // Hover de botones
     const [hoverCancel, setHoverCancel] = useState(false);
     const [hoverSave, setHoverSave] = useState(false);
 
@@ -72,7 +74,9 @@ export default function ModalAddUser({ isOpen, onClose, onSuccess }) {
         const dni = formData.dni.trim();
         const telefono = formData.telefono.trim();
         const location_id = formData.location_id.trim();
-        const esAdminLocal = formData.role === "adminlocal";
+        const nombre_lugar = formData.nombre_lugar.trim();
+        const direccion = formData.direccion.trim();
+        const referencia = formData.referencia.trim();
 
         if (!nombre) return setError("El nombre es obligatorio");
         if (!soloLetras.test(nombre)) return setError("El nombre solo puede tener letras");
@@ -82,7 +86,9 @@ export default function ModalAddUser({ isOpen, onClose, onSuccess }) {
         if (formData.password.length < MIN_PASSWORD) return setError(`La contraseña debe tener al menos ${MIN_PASSWORD} caracteres`);
         if (!/^\d{8}$/.test(dni)) return setError("El DNI debe tener exactamente 8 dígitos");
         if (!/^\d{9,15}$/.test(telefono)) return setError("El teléfono debe tener entre 9 y 15 dígitos");
-        if (esAdminLocal && !location_id) return setError("El ID de complejo es obligatorio para un Admin Local");
+        if (!location_id) return setError("El ID de complejo es obligatorio");
+        if (!nombre_lugar) return setError("El nombre de la residencia es obligatorio");
+        if (!direccion) return setError("La ubicación base es obligatoria");
 
         const dataToSend = {
             nombre,
@@ -93,12 +99,12 @@ export default function ModalAddUser({ isOpen, onClose, onSuccess }) {
             telefono,
             role: formData.role,
             vivienda: {
-                location_id: esAdminLocal ? location_id : null,
-                tipo: esAdminLocal ? "complejo" : null,
-                direccion: esAdminLocal ? "Sede Administrativa Complejo" : null,
-                nombre_lugar: esAdminLocal ? "Administración" : null,
-                numero_residencia: null,
-                referencia: null,
+                location_id,
+                tipo: "complejo",
+                nombre_lugar,
+                direccion,
+                numero_residencia: NUMERO_ADMIN,
+                referencia: referencia || null,
             },
         };
 
@@ -113,7 +119,6 @@ export default function ModalAddUser({ isOpen, onClose, onSuccess }) {
             console.error("Error detallado:", err.response?.data);
             const detalle = err?.response?.data?.detail || err?.message || "Datos inválidos";
             if (Array.isArray(detalle)) {
-                // Errores de validación de Pydantic: [{ msg: "Value error, ..." }, ...]
                 setError(
                     detalle.map(d => String(d.msg || "").replace(/^Value error, /, "")).filter(Boolean).join(" · ")
                     || "Datos inválidos"
@@ -155,7 +160,6 @@ export default function ModalAddUser({ isOpen, onClose, onSuccess }) {
                         maxHeight: "90vh", overflowY: "auto", overflowX: "hidden",
                     }}
                 >
-                    {/* Banner de cabecera */}
                     <div style={{
                         position: "relative", overflow: "hidden", padding: "20px 28px",
                         display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -205,7 +209,6 @@ export default function ModalAddUser({ isOpen, onClose, onSuccess }) {
                         </button>
                     </div>
 
-                    {/* Cuerpo */}
                     <div style={{ padding: 32 }}>
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
                             <div>
@@ -276,34 +279,54 @@ export default function ModalAddUser({ isOpen, onClose, onSuccess }) {
                             <div style={{ gridColumn: "1 / -1" }}>
                                 <label style={labelStyle}>Asignar privilegios</label>
                                 <select
-                                    style={{ ...inputStyle, cursor: "pointer" }}
+                                    style={{ ...inputStyle, cursor: "default" }}
                                     value={formData.role}
-                                    onChange={e => setField("role", e.target.value)}
+                                    disabled
                                 >
                                     <option value="adminlocal">Administrador Local (Gestión de Edificio)</option>
-                                    <option value="analista">Analista (Gestión Global de Datos)</option>
                                 </select>
                             </div>
 
-                            {formData.role === "adminlocal" && (
-                                <div style={{ gridColumn: "1 / -1" }}>
-                                    <label style={labelStyle}>ID de complejo a administrar</label>
-                                    <input
-                                        style={inputStyle} autoComplete="off" placeholder="Ej. LIMA-01"
-                                        value={formData.location_id} onChange={e => setField("location_id", e.target.value)}
-                                    />
-                                    <small style={{ color: "#a855f7", fontSize: 11, marginTop: 4, display: "block" }}>
-                                        * Obligatorio para vincular al Admin con su sede.
-                                    </small>
-                                </div>
-                            )}
+                            <div style={{ gridColumn: "1 / -1" }}>
+                                <label style={labelStyle}>ID de complejo a administrar</label>
+                                <input
+                                    style={inputStyle} autoComplete="off" placeholder="Ej. LIMA-01"
+                                    value={formData.location_id} onChange={e => setField("location_id", e.target.value)}
+                                />
+                                <small style={{ color: "#a855f7", fontSize: 11, marginTop: 4, display: "block" }}>
+                                    * Obligatorio para vincular al Admin con su sede.
+                                </small>
+                            </div>
+
+                            <div style={{ gridColumn: "1 / -1" }}>
+                                <label style={labelStyle}>Nombre de la residencia</label>
+                                <input
+                                    style={inputStyle} autoComplete="off" placeholder="Ej. Residencial Las Torres"
+                                    value={formData.nombre_lugar} onChange={e => setField("nombre_lugar", e.target.value)}
+                                />
+                            </div>
+
+                            <div style={{ gridColumn: "1 / -1" }}>
+                                <label style={labelStyle}>Ubicación base</label>
+                                <input
+                                    style={inputStyle} autoComplete="off" placeholder="Ej. Av. Larco 123, Miraflores"
+                                    value={formData.direccion} onChange={e => setField("direccion", e.target.value)}
+                                />
+                            </div>
+
+                            <div style={{ gridColumn: "1 / -1" }}>
+                                <label style={labelStyle}>Referencia (opcional)</label>
+                                <input
+                                    style={inputStyle} autoComplete="off" placeholder="Ej. Frente al parque Kennedy"
+                                    value={formData.referencia} onChange={e => setField("referencia", e.target.value)}
+                                />
+                            </div>
                         </div>
 
                         {error && (
                             <p style={{ color: "#ef4444", fontSize: 12, margin: "14px 0 0" }}>{error}</p>
                         )}
 
-                        {/* Acciones */}
                         <div style={{
                             display: "flex", justifyContent: "flex-end", alignItems: "center",
                             gap: 12, marginTop: 28, paddingTop: 16, borderTop: "1px solid #1e293b",
@@ -357,7 +380,6 @@ export default function ModalAddUser({ isOpen, onClose, onSuccess }) {
                 </div>
             </div>
 
-            {/* Modal de éxito al registrar */}
             <ModalMessage
                 isOpen={showSaved}
                 onClose={resetAndClose}

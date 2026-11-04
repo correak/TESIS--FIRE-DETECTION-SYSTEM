@@ -225,13 +225,11 @@ export default function Mapa() {
     const [filtro, setFiltro] = useState("todos");
     const [mostrarFiltros, setMostrarFiltros] = useState(false);
     const [vistaCalor, setVistaCalor] = useState(false);
-    // Controla SOLO el estilo del mapa (oscuro/claro). El resto de la interfaz no cambia.
     const [mapaOscuro, setMapaOscuro] = useState(true);
     const [lastActualizado, setLastActualizado] = useState(null);
     const [refrescando, setRefrescando] = useState(false);
+    const [cargandoInicial, setCargandoInicial] = useState(true);
     const mapRef = useRef(null);
-
-    // Estados para Cómo Llegar (Direcciones / Rutas)
     const [direcciones, setDirecciones] = useState(null);
     const [pasosRuta, setPasosRuta] = useState([]);
     const [resumenRuta, setResumenRuta] = useState(null);
@@ -250,22 +248,27 @@ export default function Mapa() {
 
     const cargar = useCallback(async () => {
         setRefrescando(true);
+        const token = localStorage.getItem("access_token");
+        const headers = { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" };
+        const base = import.meta.env.VITE_API_URL;
+
+        // Historial: en paralelo pero sin bloquear
+        fetch(`${base}/monitoreo/historial/analisis?limit=200`, { headers })
+            .then(r => r.json())
+            .then(h => setHistorial(h.data || []))
+            .catch(e => console.error("Error historial:", e));
+
+        // Live: pinta apenas llegue
         try {
-            const token = localStorage.getItem("access_token");
-            const headers = { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" };
-            const [liveRes, histRes] = await Promise.all([
-                fetch(`${import.meta.env.VITE_API_URL}/monitoreo/monitor/live`, { headers }),
-                fetch(`${import.meta.env.VITE_API_URL}/monitoreo/historial/analisis?limit=200`, { headers }),
-            ]);
+            const liveRes = await fetch(`${base}/monitoreo/monitor/live`, { headers });
             const data = await liveRes.json();
-            const hist = await histRes.json();
             setUbicaciones(Array.isArray(data) ? data.filter(u => u.lat && u.lng) : []);
-            setHistorial(hist.data || []);
             setLastActualizado(new Date());
         } catch (e) {
             console.error("Error cargando mapa:", e);
         } finally {
             setRefrescando(false);
+            setCargandoInicial(false);
         }
     }, []);
 
@@ -413,13 +416,13 @@ export default function Mapa() {
                 </div>
 
                 <div className="mp-banner-stats">
-                    <BannerKPI icon={MdHomeWork} valor={totalResidencias} label="Total" color="#c084fc" />
+                    <BannerKPI icon={MdHomeWork} valor={cargandoInicial ? "—" : totalResidencias} label="Total" color="#c084fc" />
                     <div className="mp-banner-sep" />
-                    <BannerKPI icon={FaFire} valor={enAlerta} label="En alerta" color="#ef4444" />
+                    <BannerKPI icon={FaFire} valor={cargandoInicial ? "—" : enAlerta} label="En alerta" color="#ef4444" />
                     <div className="mp-banner-sep" />
-                    <BannerKPI icon={MdWarningAmber} valor={enAdvertencia} label="Advertencia" color="#fbbf24" />
+                    <BannerKPI icon={MdWarningAmber} valor={cargandoInicial ? "—" : enAdvertencia} label="Advertencia" color="#fbbf24" />
                     <div className="mp-banner-sep" />
-                    <BannerKPI icon={MdCheckCircleOutline} valor={enNormal} label="Normal" color="#22c55e" />
+                    <BannerKPI icon={MdCheckCircleOutline} valor={cargandoInicial ? "—" : enNormal} label="Normal" color="#22c55e" />
                 </div>
             </div>
 
@@ -523,6 +526,16 @@ export default function Mapa() {
                         )}
                     </GoogleMap>
 
+                    {cargandoInicial && (
+                        <div style={{
+                            position: "absolute", inset: 0, zIndex: 5,
+                            display: "flex", alignItems: "center", justifyContent: "center",
+                            background: "rgba(13,13,20,0.55)", pointerEvents: "none",
+                        }}>
+                            <div className="al-spinner" />
+                        </div>
+                    )}
+
                     {/* ── Leyenda ── */}
                     <div className="mp-leyenda">
                         <div className="mp-leyenda-head">
@@ -567,7 +580,7 @@ export default function Mapa() {
                                         )}
                                         <span className="mp-leyenda-label">{label}</span>
                                         <span className="mp-leyenda-count">
-                                            {ubicaciones.filter(u => u.nivel === nivel).length}
+                                            {cargandoInicial ? "—" : ubicaciones.filter(u => u.nivel === nivel).length}
                                         </span>
                                     </div>
                                 ))}

@@ -20,11 +20,11 @@ from app.monitoreo.risk import calcular_risk_score
 from app.auth.dependencies import get_current_user, get_current_user_query
 from app.auth.schemas import CameraCreate, CameraUpdate
 from fastapi import APIRouter, UploadFile, File, WebSocket, WebSocketDisconnect, Query, HTTPException, Depends, Request
-# NUEVO: agrega video_url y snapshot_url con proxy
-from app.monitoreo.helper import con_proxy
+from app.monitoreo.helper import con_proxy, url_frame_interna, referencia_conexion, esta_online
 from app.monitoreo.camera_service import create_camera, get_cameras_by_location, update_camera, delete_camera, get_cameras_by_user, get_historial
 from app.monitoreo.inference import rgb_detector, thermal_detector
 import os
+import re
 
 # IMPORTANTE: esto debe ir ANTES de importar cv2 (directa o indirectamente).
 # Hace que ffmpeg respete un timeout de 3 s desde la apertura del stream
@@ -664,7 +664,7 @@ async def historial_completo(current_user: dict = Depends(get_current_user)):
         loc_id = current_user.get("vivienda", {}).get("location_id")
         if not loc_id:
             return []
-        match = {"location_id": loc_id}
+        match = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
     else:
         raise HTTPException(status_code=403, detail="Sin acceso")
 
@@ -1057,7 +1057,7 @@ async def historial_analisis(
         loc_id = current_user.get("vivienda", {}).get("location_id")
         if not loc_id:
             return {"data": [], "total": 0}
-        match = {"location_id": loc_id}
+        match = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
     else:
         raise HTTPException(status_code=403, detail="Sin acceso")
 
@@ -1109,8 +1109,11 @@ async def historial_analisis(
 @router.get("/historial/analisis/stats")
 async def analisis_stats(current_user: dict = Depends(get_current_user)):
     role = current_user["role"]
-    match = {} if role == "superadmin" else {
-        "location_id": current_user.get("vivienda", {}).get("location_id")}
+    if role == "superadmin":
+        match = {}
+    else:
+        loc_id = current_user.get("vivienda", {}).get("location_id") or ""
+        match = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
 
     docs = await db.detecciones_fusion.find(match).sort("timestamp", -1).limit(200).to_list(200)
 
@@ -1149,7 +1152,7 @@ async def alertas_por_hora(current_user: dict = Depends(get_current_user)):
     match = {}
     if role == "adminlocal":
         loc_id = current_user.get("vivienda", {}).get("location_id")
-        match = {"location_id": loc_id}
+        match = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
 
     ahora = datetime.now(timezone.utc)
     inicio_dia = ahora.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -1207,7 +1210,7 @@ async def actividad_heatmap(current_user: dict = Depends(get_current_user)):
     match = {}
     if role == "adminlocal":
         loc_id = current_user.get("vivienda", {}).get("location_id")
-        match = {"location_id": loc_id}
+        match = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
     elif role == "user":
         loc_id = current_user.get("vivienda", {}).get("location_id")
         match = {"location_id": loc_id}
