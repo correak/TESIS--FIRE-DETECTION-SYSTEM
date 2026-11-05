@@ -1,30 +1,37 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 /* =========================================================
-   TOKENS
+   TOKENS (misma paleta que Alertas / Cámaras / Sensores)
+   página #0a0d14 → panel #141a29 → interior #0f1422
    ========================================================= */
 :root {
   --bg-page: #0a0d14;
-  --bg-panel: #161a26;
-  --bg-panel-head: #1c2030;
+  --bg-panel: #141a29;
+  --bg-panel-head: #131929;
   --bg-panel-foot: #131929;
-  --bg-inset: #10121d;
+  --bg-inner: #0f1422;
+  --bg-card: #141a29;
+  --bg-inset: #0a0d14;
+  --bg-hover: #1b2238;
   --line: rgba(255, 255, 255, 0.05);
   --line-strong: rgba(255, 255, 255, 0.1);
 
   --text: #f1f5f9;
   --text-soft: #cbd5e1;
-  --text-muted: #8f96a3;
+  --text-muted: #94a3b8;
   --text-dim: #64748b;
 
-  --purple: #7c2ae8;
-  --purple-hover: #6d22d0;
-  --purple-soft: rgba(167, 139, 250, 0.1);
+  --purple: #9436f1;
+  --purple-hover: #7c2ae8;
+  --purple-soft: rgba(148, 54, 241, 0.15);
+  --purple-light: #b16bf7;
 
   --ok: #22c55e;
-  --warn: #fbbf24;
-  --high: #f97316;
-  --crit: #ef4444;
+  --warn: #f5b411;
+  --high: #fd6b02;
+  --crit: #f32424;
+
+  --borde-critico: #88183462;
 
   --radius: 8px;
   --radius-sm: 6px;
@@ -48,6 +55,11 @@ textarea {
   color: var(--text);
 }
 
+.db-page * {
+  scrollbar-width: thin;
+  scrollbar-color: #3b3f5c transparent;
+}
+
 .db-spinner-wrap {
   display: flex;
   align-items: center;
@@ -58,8 +70,8 @@ textarea {
 .db-spinner {
   width: 32px;
   height: 32px;
-  border: 3px solid rgba(167, 139, 250, 0.2);
-  border-top-color: #a78bfa;
+  border: 3px solid rgba(148, 54, 241, 0.2);
+  border-top-color: #9436f1;
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
 }
@@ -69,12 +81,22 @@ textarea {
 }
 
 /* =========================================================
+   BORDE RESERVADO PARA LO CRÍTICO (igual que .res-hcard--critica)
+   ========================================================= */
+.db-borde {
+  border: 3px solid transparent;
+  box-sizing: border-box;
+}
+
+.db-borde--critica {
+  border-color: var(--borde-critico);
+}
+
+/* =========================================================
    PANEL (estilo único para todas las tarjetas)
    ========================================================= */
-
-/* Tarjeta simple: título + contenido con padding */
 .db-card {
-  background: var(--bg-panel);
+  background: var(--bg-card);
   border: none;
   border-radius: var(--radius);
   padding: 16px 18px;
@@ -88,7 +110,6 @@ textarea {
   letter-spacing: 0.01em;
 }
 
-/* Panel con cabecera / cuerpo / pie (componente <Panel />) */
 .db-panel {
   background: var(--bg-panel);
   border-radius: var(--radius);
@@ -99,9 +120,9 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  background: var(--bg-panel-head);
-  border-bottom: 1px solid var(--line);
+  padding: 14px 16px 0;
+  background: transparent;
+  border-bottom: none;
   font-size: 12px;
   font-weight: 700;
   color: var(--text);
@@ -113,8 +134,8 @@ textarea {
 
 .db-panel-foot {
   padding: 14px 16px;
-  background: var(--bg-panel-foot);
-  border-top: 1px solid var(--line);
+  background: transparent;
+  border-top: none;
 }
 
 /* =========================================================
@@ -137,13 +158,14 @@ textarea {
 }
 
 .db-btn--ghost {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--line-strong);
+  background: #1e2538;
+  border: none;
   color: var(--text-soft);
 }
 
 .db-btn--ghost:hover {
-  background: rgba(255, 255, 255, 0.09);
+  background: #27304a;
+  color: #fff;
 }
 
 .db-btn:disabled {
@@ -164,25 +186,27 @@ textarea {
   display: inline-flex;
   align-items: center;
   padding: 4px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: 4px;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .db-nivel-chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 4px 10px;
   border-radius: 4px;
   font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .db-badge-info {
   font-size: 10px;
-  color: #a78bfa;
+  color: var(--purple-light);
   background: var(--purple-soft);
   border-radius: 4px;
   padding: 2px 7px;
@@ -236,7 +260,7 @@ textarea {
 }
 
 .db-kpi-card {
-  background: var(--bg-panel);
+  background: var(--bg-card);
   border: none;
   border-radius: var(--radius);
   padding: 14px 16px;
@@ -507,7 +531,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   padding: 8px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
 }
 
 .db-alerta-nombre { font-size: 12px; color: #e2e8f0; margin: 0; }
@@ -546,10 +570,10 @@ textarea {
 }
 
 .db-residencia-card {
-  border: 1px solid var(--line);
+  border: none;
   border-radius: var(--radius-sm);
   padding: 10px 12px;
-  background: var(--bg-panel-head);
+  background: var(--bg-inner);
 }
 
 .db-res-top {
@@ -568,7 +592,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--bg-panel-head);
+  background: var(--bg-inner);
 }
 
 .db-res-info {
@@ -687,9 +711,9 @@ textarea {
 
 .db-heatmap-anio-select {
   background: var(--purple-soft);
-  border: 0.5px solid #2d1f6e;
+  border: none;
   border-radius: var(--radius-sm);
-  color: #c4b5fd;
+  color: var(--purple-light);
   font-size: 11px;
   font-weight: 600;
   padding: 4px 10px;
@@ -697,36 +721,41 @@ textarea {
   outline: none;
 }
 
-.db-heatmap-anio-select:hover { background: rgba(167, 139, 250, 0.18); }
+.db-heatmap-anio-select:hover { background: rgba(148, 54, 241, 0.25); }
 
 .db-heatmap-anio-select option {
-  background: #0d0f1a;
+  background: #0f1422;
   color: #e2e8f0;
 }
 
 /* =========================================================
-   TABS DE USUARIO
+   TABS DE USUARIO (igual que .al-tab.activo)
    ========================================================= */
 .db-user-tabs {
   display: flex;
-  gap: 8px;
+  gap: 4px;
   margin-bottom: 1rem;
 }
 
 .db-user-tab {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-dim);
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
+  padding: 12px 16px;
+  border-bottom: 3px solid transparent;
   cursor: pointer;
-  letter-spacing: 0.05em;
+  transition: color 0.15s, border-color 0.15s;
 }
 
+.db-user-tab:hover { color: var(--text-soft); }
+
 .db-user-tab--active {
-  color: #a78bfa;
-  background: var(--purple-soft);
-  border: 1px solid rgba(167, 139, 250, 0.2);
+  font-weight: 600;
+  color: #fff;
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid var(--purple);
+  border-radius: 0;
 }
 
 /* =========================================================
@@ -831,7 +860,7 @@ textarea {
   padding: 0;
 }
 
-.db-hero-action:hover { color: #a78bfa; }
+.db-hero-action:hover { color: var(--purple-light); }
 
 @media (max-width: 640px) {
   .db-hero { margin: -14px -14px 0; padding: 40px 14px 36px; }

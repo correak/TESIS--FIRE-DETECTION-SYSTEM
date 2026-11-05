@@ -8,7 +8,7 @@ import { RiFireFill } from "react-icons/ri";
 import { TbAlarmSmoke, TbWind } from "react-icons/tb";
 import {
     MdShield, MdPeople, MdVideocam, MdNotificationsActive, MdCheckCircle,
-    MdWarning, MdApartment, MdHome, MdWifiOff, MdSpeed,
+    MdWarning, MdApartment, MdHome, MdWifiOff, MdSpeed, MdSensors,
 } from "react-icons/md";
 import { FaFire } from "react-icons/fa";
 import { WiThermometer } from "react-icons/wi";
@@ -32,14 +32,18 @@ import { useToastGlobal } from "../components/ui/ToastContext";
 import WelcomeBanner from "../components/ui/WelcomeBanner";
 import { obtenerHistorial } from "../services/monitoreoService";
 
+/* Niveles: mismos colores que .al-nivel--* de Alertas */
 const NIVEL_COLOR = {
-    CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#fbbf24",
-    LOW: "#16c706", NORMAL: "#08dd08",
+    CRITICAL: "#f32424", HIGH: "#fd6b02", MEDIUM: "#f5b411",
+    LOW: "#33d303", NORMAL: "#33d303",
 };
 const NIVEL_BG = {
-    CRITICAL: "rgba(239,68,68,0.12)", HIGH: "rgba(249,115,22,0.12)",
-    MEDIUM: "rgba(251,191,36,0.12)", LOW: "rgba(22,199,6,0.12)",
-    NORMAL: "rgba(8,221,8,0.12)",
+    CRITICAL: "rgba(53,10,10,0.47)", HIGH: "rgba(54,28,9,0.64)",
+    MEDIUM: "rgba(41,32,8,0.45)", LOW: "rgba(14,39,6,0.62)",
+    NORMAL: "rgba(14,39,6,0.62)",
+};
+const NIVEL_LABEL = {
+    CRITICAL: "Crítico", HIGH: "Alto", MEDIUM: "Medio", LOW: "Bajo", NORMAL: "Normal",
 };
 const ESCUDO_NIVEL = {
     CRITICAL: escRojo, HIGH: escNaranja, MEDIUM: escAmarillo,
@@ -50,11 +54,16 @@ const FASE_LABEL = {
     SIN_FUEGO: "Sin fuego", IGNICION: "Ignición", CRECIMIENTO: "Crecimiento",
     ESTABLE: "Desarrollo", DECAY: "Decayendo", FLASHOVER: "Crítico",
 };
+const ACENTO_ROL = { superadmin: "#9436f1", adminlocal: "#38bdf8", user: "#9436f1" };
+
 const UMBRAL_AGRUPAR_PISOS = 15;
 const UMBRAL_OFFLINE_SEG = 45;
 const INTERVALO_REFRESCO_MS = 10000;
 const COLOR_SIN_DATO = "#64748b";
-const TOOLTIP_STYLE = { background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 11 };
+const COLOR_GRID = "#232b40";
+const BG_INNER = "var(--bg-inner)";
+const BG_HOVER = "#1b2238";
+const TOOLTIP_STYLE = { background: "#0f1422", border: "none", borderRadius: 8, fontSize: 11 };
 
 const ZONAS_CERCADO_LIMA = [
     {
@@ -88,6 +97,9 @@ const ZONAS_CERCADO_LIMA = [
         d: "m 578.95411,363.18337 -50.53092,95.28338 5.40963,44.50655 59.01423,-8.11445 49.05558,-6.88499 14.26177,33.81023 74.6284,-5.53259 6.88499,7.74562 11.18811,6.51615 14.38472,6.14732 7.00794,2.21303 6.27026,-14.50766 -1.5983,-7.99151 -16.59775,-7.86856 h -24.71221 l -1.3524,-8.85214 -7.37678,-10.08159 -37.74452,-38.97398 6.885,-12.04873 3.44249,-13.2782 4.42607,-59.26012 7.37678,-1.84419 8.85214,-3.68839 3.81134,-1.35241 -0.36884,5.40964 -8.85214,24.46631 -0.24589,14.63061 18.93373,18.44194 37.99041,-28.03175 -24.83516,-86.5542 -43.15415,-53.11279 -13.40114,9.95865 -15.86007,43.76888 26.18756,17.08953 -46.84254,40.20344 -7.37678,1.84419 -19.54847,0.36884 -11.43401,-2.82776 -10.20454,-1.5983 -24.9581,-0.86063 z"
     },
 ];
+
+const TICK_STYLE = { fontSize: 11, fill: "#9aa8c7" };
+const AXIS_LINE = { stroke: "rgba(255,255,255,0.12)" };
 
 const apiFetch = (url) =>
     fetch(`${import.meta.env.VITE_API_URL}${url}`, {
@@ -237,7 +249,7 @@ function Panel({ title, right, children, footer, bodyStyle, style }) {
 function DatoCard({ label, valor, color, icono }) {
     return (
         <div style={{
-            background: "var(--bg-panel-head)", borderRadius: "var(--radius-sm)",
+            background: BG_INNER, borderRadius: "var(--radius-sm)",
             padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4,
         }}>
             <span style={{ fontSize: 11, color: "#8f96a3", display: "flex", alignItems: "center", gap: 6 }}>
@@ -252,7 +264,7 @@ function VerTodasBtn({ onClick, label = "Ver todas" }) {
     return (
         <button
             onClick={onClick}
-            onMouseEnter={e => { e.currentTarget.style.color = "#a855f7"; }}
+            onMouseEnter={e => { e.currentTarget.style.color = "#b16bf7"; }}
             onMouseLeave={e => { e.currentTarget.style.color = "#768294"; }}
             style={{
                 background: "transparent", border: "none", color: "#768294",
@@ -265,20 +277,20 @@ function VerTodasBtn({ onClick, label = "Ver todas" }) {
     );
 }
 
-function NivelChip({ nivel, size = 9 }) {
+/* Igual que .al-nivel de Alertas: rectángulo 4px, sin borde, mayúsculas */
+function NivelChip({ nivel, size = 10 }) {
     return (
         <span style={{
-            fontSize: size, fontWeight: 700, padding: "2px 7px", borderRadius: 99, flexShrink: 0,
+            fontSize: size, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase",
+            padding: "4px 10px", borderRadius: 4, flexShrink: 0,
             color: NIVEL_COLOR[nivel], background: NIVEL_BG[nivel],
-            border: `1px solid ${NIVEL_COLOR[nivel]}33`,
         }}>
-            {nivel}
+            {NIVEL_LABEL[nivel] || nivel}
         </span>
     );
 }
 
-function HeroBanner({ fondo, icon, nombre, subtitulo, badge, accion, metricas = [] }) {
-    const acento = "#2be606";
+function HeroBanner({ fondo, icon, nombre, subtitulo, badge, accion, metricas = [], acento = "#9436f1" }) {
     return (
         <>
             <div className="db-hero">
@@ -296,14 +308,17 @@ function HeroBanner({ fondo, icon, nombre, subtitulo, badge, accion, metricas = 
 
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
                         <span style={{
-                            fontSize: 9, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase",
-                            padding: "3px 9px", borderRadius: 99, color: "#fff",
-                            background: `${acento}99`, border: `1px solid ${acento}`,
+                            fontSize: 10, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase",
+                            padding: "4px 11px", borderRadius: 99, color: "#fff",
+                            background: "rgba(10,13,20,0.6)",
+                            border: `1px solid ${acento}`,
+                            backdropFilter: "blur(4px)",
                         }}>{badge}</span>
-                        <span style={{ fontSize: 13, fontWeight: 700, color: acento }}>{subtitulo}</span>
+                        <span style={{
+                            fontSize: 13, fontWeight: 700, color: "#fff",
+                            textShadow: "0 1px 10px rgba(0,0,0,0.7)",
+                        }}>{subtitulo}</span>
                     </div>
-
-                    <h1 className="db-hero-title">{nombre}</h1>
 
                     {metricas.length > 0 && (
                         <div style={{
@@ -332,11 +347,19 @@ function HeroBanner({ fondo, icon, nombre, subtitulo, badge, accion, metricas = 
 
 function EstadoCard({ nivel, etiqueta, titulo, descripcion, tituloSize = 24, sinDatos = false }) {
     const escudo = sinDatos ? ESCUDO_NIVEL.MEDIUM : (ESCUDO_NIVEL[nivel] || ESCUDO_NIVEL.NORMAL);
+    const colorBorde = sinDatos ? COLOR_SIN_DATO : (NIVEL_COLOR[nivel] || NIVEL_COLOR.NORMAL);
+    const critico = !sinDatos && nivel === "CRITICAL";
+
     return (
-        <div style={{
-            display: "flex", alignItems: "center", gap: 18, padding: "18px 22px",
-            background: "var(--bg-panel-head)", border: "none", borderRadius: "var(--radius)",
-        }}>
+        <div
+            style={{
+                display: "flex", alignItems: "center", gap: 18, padding: "18px 22px",
+                background: "var(--bg-panel)", borderRadius: 11,
+                border: `3px solid ${colorBorde}${critico ? "88" : "55"}`,
+                boxShadow: critico ? `0 0 18px ${colorBorde}33` : "none",
+                boxSizing: "border-box",
+            }}
+        >
             <img
                 src={escudo}
                 alt=""
@@ -346,7 +369,7 @@ function EstadoCard({ nivel, etiqueta, titulo, descripcion, tituloSize = 24, sin
                 }}
             />
             <div style={{ minWidth: 0 }}>
-                <span style={{ fontSize: 12, fontWeight: 600, color: "#e2e8f0" }}>{etiqueta}</span>
+                {etiqueta && <span style={{ fontSize: 12, fontWeight: 600, color: "#e2e8f0" }}>{etiqueta}</span>}
                 <p style={{ margin: "2px 0 0", fontSize: tituloSize, fontWeight: 700, color: "#fff", lineHeight: 1.15 }}>{titulo}</p>
                 <p style={{ margin: "6px 0 0", fontSize: 12, color: "#94a3b8" }}>{descripcion}</p>
             </div>
@@ -387,23 +410,22 @@ function HistogramaRiesgo({ residencias }) {
     const countCritico = lista.filter(r => r.nivel === "CRITICAL").length;
 
     const scoreRiesgo = Math.round((((countMedio * 0.4) + (countAlto * 0.7) + (countCritico * 1.0)) / total) * 100);
-    const colorRiesgo = scoreRiesgo > 50 ? "#ef4444" : scoreRiesgo > 20 ? "#f97316" : "#22c55e";
+    const colorRiesgo = scoreRiesgo > 50 ? "#f32424" : scoreRiesgo > 20 ? "#fd6b02" : "#22c55e";
 
     const radio = 42;
     const circunferencia = 2 * Math.PI * radio;
     const offset = circunferencia - (scoreRiesgo / 100) * circunferencia;
     const tendencia = scoreRiesgo > 40 ? "En aumento" : scoreRiesgo > 10 ? "Moderada" : "Estable";
-    const colorTendencia = scoreRiesgo > 40 ? "#ef4444" : scoreRiesgo > 10 ? "#fbbf24" : "#22c55e";
+    const colorTendencia = scoreRiesgo > 40 ? "#f32424" : scoreRiesgo > 10 ? "#f5b411" : "#22c55e";
 
     const monitoreoActivo = lista.filter(r => !residenciaSinDatos(r)).length;
-    const colorMonitoreo = monitoreoActivo === lista.length ? "#22c55e" : monitoreoActivo === 0 ? "#ef4444" : "#fbbf24";
+    const colorMonitoreo = monitoreoActivo === lista.length ? "#22c55e" : monitoreoActivo === 0 ? "#f32424" : "#f5b411";
 
     return (
         <div style={{ width: "100%" }}>
             <div style={{
                 position: "relative", height: 150, borderRadius: 10, overflow: "hidden",
                 display: "flex", alignItems: "center", justifyContent: "center",
-                border: "1px solid var(--line)",
             }}>
                 <div style={{
                     position: "absolute", inset: 0,
@@ -422,7 +444,6 @@ function HistogramaRiesgo({ residencias }) {
                 <div style={{
                     position: "relative", width: 124, height: 124, borderRadius: "50%",
                     background: "rgba(15,23,42,0.88)",
-                    border: `2px solid ${colorRiesgo}55`,
                     boxShadow: `0 0 28px ${colorRiesgo}33, inset 0 0 12px rgba(0,0,0,0.5)`,
                     display: "flex", alignItems: "center", justifyContent: "center",
                     backdropFilter: "blur(4px)",
@@ -446,7 +467,7 @@ function HistogramaRiesgo({ residencias }) {
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, marginTop: 14 }}>
-                <DatoCard label="Estado crítico" valor={`${countCritico} residencias`} color={countCritico > 0 ? "#ef4444" : "#e2e8f0"} />
+                <DatoCard label="Estado crítico" valor={`${countCritico} residencias`} color={countCritico > 0 ? "#f32424" : "#e2e8f0"} />
                 <DatoCard label="Tendencia" valor={tendencia} color={colorTendencia} />
                 <DatoCard label="Monitoreo activo" valor={`${monitoreoActivo} / ${lista.length}`} color={colorMonitoreo} />
             </div>
@@ -495,9 +516,9 @@ function valorSensor(r, key) {
 
 function estiloSensor(val, max) {
     const pct = Math.min(val / max, 1);
-    if (pct > 0.65) return { color: "#fff", bg: "#dc2626", border: "#ef4444" };
-    if (pct > 0.3) return { color: "#fff", bg: "#d97706", border: "#f59e0b" };
-    return { color: "#dfedf3", bg: "rgba(74,85,90,0.15)", border: "transparent" };
+    if (pct > 0.65) return { color: "#fff", bg: "#dc2626" };
+    if (pct > 0.3) return { color: "#fff", bg: "#d97706" };
+    return { color: "#dfedf3", bg: "#0f1422" };
 }
 
 function SensorHeatGrid({ residencias, limite = 12, mostrarEdificio = false }) {
@@ -524,13 +545,13 @@ function SensorHeatGrid({ residencias, limite = 12, mostrarEdificio = false }) {
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%", overflowX: "auto" }}>
-            <div style={{ ...filaBase, paddingBottom: 4, borderBottom: "1px solid var(--line-strong)" }}>
+            <div style={{ ...filaBase, paddingBottom: 4, borderBottom: "1px solid var(--line)" }}>
                 <span />
                 {GRUPOS_SENSORES.map((g, idx) => (
                     <span key={idx} style={{
                         gridColumn: `span ${g.span}`, fontSize: 9, color: "#c4d3e7", textAlign: "center",
                         fontWeight: 700, letterSpacing: "0.08em", fontFamily: "monospace",
-                        background: "var(--bg-panel-head)", borderRadius: 2, padding: "5px 0",
+                        background: BG_INNER, borderRadius: 2, padding: "5px 0",
                     }}>
                         [{g.chip}]
                     </span>
@@ -559,14 +580,14 @@ function SensorHeatGrid({ residencias, limite = 12, mostrarEdificio = false }) {
                         {SENSORES_FLAT.map((s, idx) => {
                             const val = r.offline ? null : valorSensor(r, s.key);
                             const st = val === null
-                                ? { color: COLOR_SIN_DATO, bg: "rgba(74,85,90,0.08)", border: "transparent" }
+                                ? { color: COLOR_SIN_DATO, bg: "rgba(15,20,34,0.5)" }
                                 : estiloSensor(val, s.max);
                             return (
                                 <div
                                     key={idx}
                                     title={val === null ? "Sensor sin conexión" : `${s.chip} — ${s.label}: ${val}`}
                                     style={{
-                                        height: 25, background: st.bg, border: `1px solid ${st.border}`, borderRadius: 3,
+                                        height: 25, background: st.bg, borderRadius: 3,
                                         display: "flex", alignItems: "center", justifyContent: "center",
                                         fontSize: 11, fontWeight: 700, color: st.color, fontFamily: "monospace",
                                     }}
@@ -627,13 +648,13 @@ function DispositivosOffline({ residencias }) {
         });
         return (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <span style={{ fontSize: 11, color: "#ef4444", fontWeight: 700 }}>{offline.length} dispositivos offline</span>
+                <span style={{ fontSize: 11, color: "#f32424", fontWeight: 700 }}>{offline.length} dispositivos offline</span>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                     {pisos.map(([piso, count]) => (
                         <span key={piso} style={{
-                            fontSize: 10, fontWeight: 700, color: "#ef4444",
-                            background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.4)",
-                            borderRadius: 6, padding: "3px 8px",
+                            fontSize: 10, fontWeight: 700, color: "#f32424",
+                            background: "rgba(53,10,10,0.47)",
+                            borderRadius: 4, padding: "4px 8px",
                         }}>
                             Piso {piso}: {count}
                         </span>
@@ -649,7 +670,7 @@ function DispositivosOffline({ residencias }) {
                 <div key={i} style={{
                     display: "flex", alignItems: "center", justifyContent: "space-between",
                     padding: "9px 2px",
-                    borderBottom: i < offline.length - 1 ? "1px solid var(--line)" : "none",
+                    borderBottom: i < offline.length - 1 ? "1px solid rgba(255,255,255,0.04)" : "none",
                 }}>
                     <span style={{ fontSize: 12, color: "#e2e8f0", fontWeight: 600 }}>{d.nombre}</span>
                     <span style={{ fontSize: 11, color: "#8f96a3" }}>{d.depto}</span>
@@ -689,13 +710,13 @@ function ResidenciaCard({ r, compacto = false }) {
     return (
         <div
             style={{
-                background: "var(--bg-panel-head)", border: "1px solid var(--line)",
+                background: BG_INNER, border: "none",
                 borderRadius: "var(--radius-sm)", padding: "12px 14px",
                 display: "flex", flexDirection: "column", justifyContent: "space-between",
-                transition: "border-color 0.2s ease",
+                transition: "background 0.2s ease",
             }}
-            onMouseEnter={e => { e.currentTarget.style.borderColor = "rgba(255,255,255,0.15)"; }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor = "rgba(255,255,255,0.05)"; }}
+            onMouseEnter={e => { e.currentTarget.style.background = BG_HOVER; }}
+            onMouseLeave={e => { e.currentTarget.style.background = "#0f1422"; }}
         >
             <div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
@@ -744,7 +765,6 @@ function GridResidencias({ residencias }) {
             <div style={{
                 position: "relative", height: 150, borderRadius: 10, overflow: "hidden",
                 display: "flex", alignItems: "center", justifyContent: "center",
-                border: "1px solid var(--line)",
             }}>
                 <div style={{
                     position: "absolute", inset: 0,
@@ -785,8 +805,8 @@ function GridResidencias({ residencias }) {
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, marginTop: 14 }}>
                 <DatoCard label="Seguras" valor={`${seguras} de ${total}`} color="#22c55e" />
-                <DatoCard label="En atención" valor={atencion} color={atencion > 0 ? "#fbbf24" : "#e2e8f0"} />
-                <DatoCard label="Críticas" valor={criticas} color={criticas > 0 ? "#ef4444" : "#e2e8f0"} />
+                <DatoCard label="En atención" valor={atencion} color={atencion > 0 ? "#f5b411" : "#e2e8f0"} />
+                <DatoCard label="Críticas" valor={criticas} color={criticas > 0 ? "#f32424" : "#e2e8f0"} />
                 {sinDatosCount > 0 && <DatoCard label="Sin datos" valor={sinDatosCount} color={COLOR_SIN_DATO} />}
             </div>
 
@@ -868,14 +888,14 @@ function ListaDeteccionesRecientes({ detecciones, onClick, mostrarEdificio = fal
                     <div
                         key={`${g.edificio}|${g.depto}|${g.tipo}`}
                         onClick={onClick}
+                        className={`db-borde ${esFuego ? "db-borde--critica" : ""}`}
                         style={{
                             display: "flex", alignItems: "center", gap: 12,
-                            padding: "10px 12px", borderRadius: 8, cursor: "pointer",
-                            background: "var(--bg-panel-head)", border: "none",
-                            transition: "filter 0.15s",
+                            padding: "7px 9px", borderRadius: 8, cursor: "pointer",
+                            background: BG_INNER, transition: "background 0.15s",
                         }}
-                        onMouseEnter={e => { e.currentTarget.style.filter = "brightness(1.25)"; }}
-                        onMouseLeave={e => { e.currentTarget.style.filter = "none"; }}
+                        onMouseEnter={e => { e.currentTarget.style.background = BG_HOVER; }}
+                        onMouseLeave={e => { e.currentTarget.style.background = "#0f1422"; }}
                     >
                         <div style={{
                             width: 34, height: 34, borderRadius: 99, flexShrink: 0,
@@ -901,7 +921,7 @@ function ListaDeteccionesRecientes({ detecciones, onClick, mostrarEdificio = fal
                         <div style={{ textAlign: "right", flexShrink: 0 }}>
                             <span style={{
                                 display: "inline-block", fontSize: 11, fontWeight: 700, fontFamily: "monospace",
-                                padding: "2px 8px", borderRadius: 99,
+                                padding: "2px 8px", borderRadius: 4,
                                 background: esFuego ? "rgba(44, 15, 15, 0.58)" : "rgba(148,163,184,0.15)", color,
                             }}>
                                 {g.confMax}%
@@ -955,7 +975,6 @@ function ResumenRiesgoCard({ stats, nivelGeneral, sinDatos = false, sensoresOffl
             <div style={{
                 position: "relative", height: 150, borderRadius: 10, overflow: "hidden",
                 display: "flex", alignItems: "center", justifyContent: "center",
-                border: "1px solid var(--line)",
             }}>
                 <div style={{
                     position: "absolute", inset: 0,
@@ -973,7 +992,6 @@ function ResumenRiesgoCard({ stats, nivelGeneral, sinDatos = false, sensoresOffl
                 <div style={{
                     position: "relative", width: 124, height: 124, borderRadius: "50%",
                     background: "rgba(15,23,42,0.88)",
-                    border: `2px solid ${color}55`,
                     boxShadow: `0 0 28px ${color}33, inset 0 0 12px rgba(0,0,0,0.5)`,
                     display: "flex", alignItems: "center", justifyContent: "center",
                     backdropFilter: "blur(4px)",
@@ -987,16 +1005,15 @@ function ResumenRiesgoCard({ stats, nivelGeneral, sinDatos = false, sensoresOffl
                 <DatoCard
                     label="Tendencia"
                     valor={!hayTendencia ? "Sin datos" : haySubida ? "↑ En aumento" : "↓ Estable / bajando"}
-                    color={!hayTendencia ? "#6b7786" : haySubida ? "#ef4444" : "#22c55e"}
+                    color={!hayTendencia ? "#6b7786" : haySubida ? "#f32424" : "#22c55e"}
                 />
                 <DatoCard label="Tiempo a flashover" valor={tiempoFlashover != null ? `~ ${tiempoFlashover} min` : "—"} color="#e2e8f0" />
-                <DatoCard label="Recomendación" valor={recomendacion} color={sinDatos ? COLOR_SIN_DATO : esSeguro ? "#22c55e" : "#fbbf24"} />
+                <DatoCard label="Recomendación" valor={recomendacion} color={sinDatos ? COLOR_SIN_DATO : esSeguro ? "#22c55e" : "#f5b411"} />
             </div>
 
             <div style={{
                 marginTop: 12, padding: "10px 14px", borderRadius: 8,
-                background: sinDatos ? "rgba(100,116,139,0.15)" : "rgba(124,58,237,0.15)",
-                border: `1px solid ${sinDatos ? "rgba(100,116,139,0.3)" : "rgba(124,58,237,0.3)"}`,
+                background: sinDatos ? "rgba(100,116,139,0.15)" : "rgba(148,54,241,0.15)",
             }}>
                 <span style={{ fontSize: 12, color: "#d8d3f0", lineHeight: 1.5 }}>{mensaje}</span>
             </div>
@@ -1043,7 +1060,7 @@ function MapaZonasCercadoLima({ residencias }) {
                     viewBox={activa ? "-30 240 820 460" : "20 240 700 470"}
                     style={{
                         flex: activa ? "1 1 260px" : "1 1 100px", height: 220,
-                        background: "var(--bg-inset)", borderRadius: 6, border: "1px solid var(--line)",
+                        background: "var(--bg-inset)", borderRadius: 6,
                         transition: "flex 0.3s ease",
                     }}
                 >
@@ -1057,7 +1074,7 @@ function MapaZonasCercadoLima({ residencias }) {
                                 onClick={() => setZonaActiva(esActiva ? null : z.id)}
                                 style={{ cursor: "pointer", transition: "fill 0.2s, stroke 0.2s" }}
                                 fill={esActiva ? `${colorZona}bb` : "rgba(255,255,255,0.03)"}
-                                stroke={esActiva ? colorZona : "#2a3148"}
+                                stroke={esActiva ? colorZona : COLOR_GRID}
                                 strokeWidth={esActiva ? 2.5 : 1}
                             />
                         );
@@ -1066,8 +1083,8 @@ function MapaZonasCercadoLima({ residencias }) {
 
                 {activa && (
                     <div style={{
-                        flex: "1 1 220px", background: "var(--bg-inset)",
-                        border: `1px solid ${NIVEL_COLOR[resumenActivo.peor]}44`, borderRadius: 6,
+                        flex: "1 1 220px", background: BG_INNER,
+                        borderRadius: 6,
                         padding: 14, display: "flex", flexDirection: "column", justifyContent: "space-between",
                     }}>
                         <div>
@@ -1090,17 +1107,51 @@ function MapaZonasCercadoLima({ residencias }) {
     );
 }
 
+function BarraTooltip({ active, payload }) {
+    if (!active || !payload?.length) return null;
+    const { name, val, color } = payload[0].payload;
+    return (
+        <div style={{
+            background: "#0f1422", border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: 8, padding: "8px 12px", boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+        }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 2, background: color }} />
+                <span style={{ fontSize: 11, color: "#cbd5e1" }}>{name}</span>
+            </div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: "#fff", marginTop: 2 }}>{val}</div>
+        </div>
+    );
+}
+
 function BarraSimple({ title, right, data, dataKey = "val" }) {
+    const idBase = useMemo(() => `bar-${Math.random().toString(36).slice(2, 8)}`, []);
+
     return (
         <Panel title={title} right={right}>
-            <ResponsiveContainer width="100%" height={160}>
-                <BarChart data={data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#283242" />
-                    <XAxis dataKey="name" tick={{ fontSize: 9, fill: "#94a3b8" }} />
-                    <YAxis tick={{ fontSize: 9, fill: "#505968" }} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={TOOLTIP_STYLE} />
-                    <Bar dataKey={dataKey} radius={[4, 4, 0, 0]}>
-                        {data.map((entry, index) => <Cell key={index} fill={entry.color} />)}
+            <ResponsiveContainer width="100%" height={180}>
+                <BarChart data={data} margin={{ top: 22, right: 8, left: -24, bottom: 0 }} barCategoryGap="28%">
+                    <defs>
+                        {data.map((entry, i) => (
+                            <linearGradient key={i} id={`${idBase}-${i}`} x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor={entry.color} stopOpacity={1} />
+                                <stop offset="100%" stopColor={entry.color} stopOpacity={0.35} />
+                            </linearGradient>
+                        ))}
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke={COLOR_GRID} vertical={false} />
+                    <XAxis dataKey="name" tick={{ ...TICK_STYLE, fontSize: 10 }} axisLine={AXIS_LINE} tickLine={false} interval={0} />
+                    <YAxis tick={TICK_STYLE} axisLine={false} tickLine={false} allowDecimals={false} />
+                    <Tooltip content={<BarraTooltip />} cursor={{ fill: "rgba(255,255,255,0.04)", radius: 6 }} />
+                    <Bar
+                        dataKey={dataKey}
+                        radius={[6, 6, 2, 2]}
+                        maxBarSize={38}
+                        background={{ fill: "rgba(255,255,255,0.03)", radius: 6 }}
+                        label={{ position: "top", fill: "#e2e8f0", fontSize: 11, fontWeight: 700 }}
+                        animationDuration={600}
+                    >
+                        {data.map((_, i) => <Cell key={i} fill={`url(#${idBase}-${i})`} />)}
                     </Bar>
                 </BarChart>
             </ResponsiveContainer>
@@ -1118,9 +1169,9 @@ function EdificioAIMonitorChart({ residencias }) {
             else seguros++;
         });
         return [
-            { name: "Fuego (IA)", val: fuego, color: "#ef4444" },
-            { name: "Humo (Sensores)", val: humo, color: "#f59e0b" },
-            { name: "Operación Normal", val: seguros, color: "#22c55e" },
+            { name: "Fuego (IA)", val: fuego, color: "#f32424" },
+            { name: "Humo (Sensores)", val: humo, color: "#8e11f5" },
+            { name: "Operación Normal", val: seguros, color: "#12e60b" },
             { name: "Sin datos", val: sinDatos, color: COLOR_SIN_DATO },
         ];
     }, [residencias]);
@@ -1128,7 +1179,7 @@ function EdificioAIMonitorChart({ residencias }) {
     return (
         <BarraSimple
             title="Estado del sistema de visión e IA"
-            right={<span style={{ fontSize: 10, color: "#a855f7", fontFamily: "monospace" }}>[ AI_VISION_ACTIVE ]</span>}
+            right={<span style={{ fontSize: 10, color: "#b16bf7", fontFamily: "monospace" }}></span>}
             data={datosIA}
         />
     );
@@ -1145,15 +1196,220 @@ function EdificioAlertsSeverityChart({ residencias }) {
             else normales++;
         });
         return [
-            { name: "Críticas", val: criticas, color: "#ef4444" },
-            { name: "Altas", val: altas, color: "#f97316" },
-            { name: "Medias", val: medias, color: "#fbbf24" },
-            { name: "Normales", val: normales, color: "#22c55e" },
+            { name: "Críticas", val: criticas, color: "#f32424" },
+            { name: "Altas", val: altas, color: "#fd6b02" },
+            { name: "Medias", val: medias, color: "#f5b411" },
+            { name: "Normales", val: normales, color: "#12e60b" },
             { name: "Sin datos", val: sinDatos, color: COLOR_SIN_DATO },
         ];
     }, [residencias]);
 
     return <BarraSimple title="Distribución de severidad de alertas" data={data} />;
+}
+
+function SemanaTooltip({ active, payload, label }) {
+    if (!active || !payload?.length) return null;
+    return (
+        <div style={{
+            background: "#0f1422", border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: 8, padding: "8px 12px", boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+            minWidth: 110,
+        }}>
+            <div style={{ fontSize: 11, color: "#9aa8c7", marginBottom: 6 }}>{label}</div>
+            {payload.map(p => (
+                <div key={p.dataKey} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, marginTop: 3 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#cbd5e1" }}>
+                        <span style={{ width: 8, height: 8, borderRadius: "50%", background: p.color }} />
+                        {p.name}
+                    </span>
+                    <span style={{ fontSize: 13, fontWeight: 800, color: "#fff" }}>{p.value}</span>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function ActividadSemanal({ data }) {
+    const totalFuego = data.reduce((a, d) => a + d.fuego, 0);
+    const totalHumo = data.reduce((a, d) => a + d.humo, 0);
+    const hayDatos = totalFuego + totalHumo > 0;
+
+    const Leyenda = ({ color, label, total }) => (
+        <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#cbd5e1" }}>
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: color }} />
+            {label}
+            <strong style={{ color: "#fff", fontWeight: 800 }}>{total}</strong>
+        </span>
+    );
+
+    return (
+        <Panel
+            title="Actividad semanal"
+            right={
+                <span style={{ display: "flex", gap: 14 }}>
+                    <Leyenda color="#ff7a1a" label="Fuego" total={totalFuego} />
+                    <Leyenda color="#a78bfa" label="Humo" total={totalHumo} />
+                </span>
+            }
+        >
+            <div style={{ position: "relative", width: "100%", height: 200 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={data} margin={{ top: 10, right: 14, left: -22, bottom: 0 }}>
+                        <defs>
+                            <linearGradient id="gFuegoArea" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#ff7a1a" stopOpacity={0.45} />
+                                <stop offset="100%" stopColor="#ff7a1a" stopOpacity={0} />
+                            </linearGradient>
+                            <linearGradient id="gHumoArea" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#a78bfa" stopOpacity={0.45} />
+                                <stop offset="100%" stopColor="#a78bfa" stopOpacity={0} />
+                            </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke={COLOR_GRID} vertical={false} />
+                        <XAxis dataKey="dia" tick={TICK_STYLE} axisLine={AXIS_LINE} tickLine={false} padding={{ left: 12, right: 12 }} />
+                        <YAxis
+                            tick={TICK_STYLE} axisLine={false} tickLine={false} allowDecimals={false}
+                            domain={[0, dataMax => Math.max(dataMax, 4)]}
+                        />
+                        <Tooltip
+                            content={<SemanaTooltip />}
+                            cursor={{ stroke: "rgba(255,255,255,0.15)", strokeWidth: 1, strokeDasharray: "4 4" }}
+                        />
+                        <Area
+                            type="monotone" dataKey="humo" name="Humo"
+                            stroke="#a78bfa" strokeWidth={2.5} fill="url(#gHumoArea)"
+                            dot={{ r: 3.5, fill: "#141a29", stroke: "#a78bfa", strokeWidth: 2 }}
+                            activeDot={{ r: 5.5, fill: "#a78bfa", stroke: "#fff", strokeWidth: 2 }}
+                            animationDuration={700}
+                        />
+                        <Area
+                            type="monotone" dataKey="fuego" name="Fuego"
+                            stroke="#ff7a1a" strokeWidth={2.5} fill="url(#gFuegoArea)"
+                            dot={{ r: 3.5, fill: "#141a29", stroke: "#ff7a1a", strokeWidth: 2 }}
+                            activeDot={{ r: 5.5, fill: "#ff7a1a", stroke: "#fff", strokeWidth: 2 }}
+                            animationDuration={700}
+                        />
+                    </AreaChart>
+                </ResponsiveContainer>
+
+                {!hayDatos && (
+                    <span style={{
+                        position: "absolute", inset: 0, display: "flex", alignItems: "center",
+                        justifyContent: "center", fontSize: 12, color: "#9aa8c7", pointerEvents: "none",
+                    }}>
+                        Sin alertas esta semana
+                    </span>
+                )}
+            </div>
+        </Panel>
+    );
+}
+
+function AlertasHoyChart({ data }) {
+    const total = data.reduce((a, d) => a + d.alertas, 0);
+    const horaActual = new Date().getHours();
+    const datosHastaAhora = data.map((d, i) => ({ ...d, alertas: i <= horaActual ? d.alertas : null }));
+
+    return (
+        <Panel
+            title="Alertas hoy"
+            right={
+                <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#cbd5e1" }}>
+                    <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#818cf8" }} />
+                    Alertas
+                    <strong style={{ color: "#fff", fontWeight: 800 }}>{total}</strong>
+                </span>
+            }
+        >
+            <div style={{ position: "relative", width: "100%", height: 200 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={datosHastaAhora} margin={{ top: 10, right: 14, left: -22, bottom: 0 }}>
+                        <defs>
+                            <linearGradient id="gAlertasHoyArea" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#818cf8" stopOpacity={0.45} />
+                                <stop offset="100%" stopColor="#818cf8" stopOpacity={0} />
+                            </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke={COLOR_GRID} vertical={false} />
+                        <XAxis
+                            dataKey="hora" tick={TICK_STYLE} axisLine={AXIS_LINE} tickLine={false}
+                            interval={2} padding={{ left: 8, right: 8 }}
+                        />
+                        <YAxis
+                            tick={TICK_STYLE} axisLine={false} tickLine={false} allowDecimals={false}
+                            domain={[0, dataMax => Math.max(dataMax, 4)]}
+                        />
+                        <Tooltip
+                            content={<SemanaTooltip />}
+                            cursor={{ stroke: "rgba(255,255,255,0.15)", strokeWidth: 1, strokeDasharray: "4 4" }}
+                        />
+                        <Area
+                            type="monotone" dataKey="alertas" name="Alertas"
+                            stroke="#818cf8" strokeWidth={2.5} fill="url(#gAlertasHoyArea)"
+                            dot={false}
+                            activeDot={{ r: 5.5, fill: "#818cf8", stroke: "#fff", strokeWidth: 2 }}
+                            connectNulls={false}
+                            animationDuration={700}
+                        />
+                    </AreaChart>
+                </ResponsiveContainer>
+
+                {total === 0 && (
+                    <span style={{
+                        position: "absolute", inset: 0, display: "flex", alignItems: "center",
+                        justifyContent: "center", fontSize: 12, color: "#9aa8c7", pointerEvents: "none",
+                    }}>
+                        Sin alertas hoy
+                    </span>
+                )}
+            </div>
+        </Panel>
+    );
+}
+
+function FuenteEstadoBadge({ sinDatos, fuenteEstado }) {
+    const fusion = !sinDatos && fuenteEstado === "fusion_camara_sensor";
+
+    const cfg = sinDatos
+        ? { color: COLOR_SIN_DATO, titulo: "Sin datos", detalle: "Cámaras y sensores sin conexión", camara: false, sensor: false }
+        : fusion
+            ? { color: "#ee1481", titulo: "Fusión cámara + sensores", detalle: "Ambas fuentes activas y combinadas", camara: true, sensor: true }
+            : { color: "#1161f5", titulo: "Solo sensores", detalle: "Modo respaldo: cámara sin datos recientes", camara: false, sensor: true };
+
+    const Chip = ({ Icon, label, ok }) => (
+        <span style={{
+            display: "inline-flex", alignItems: "center", gap: 5,
+            fontSize: 11, fontWeight: 600,
+            padding: "4px 10px", borderRadius: 4,
+            color: ok ? "#1ff70c" : COLOR_SIN_DATO,
+            background: ok ? "rgba(74,222,128,0.1)" : "rgba(100,116,139,0.1)",
+        }}>
+            <Icon size={14} />
+            {label}
+        </span>
+    );
+
+    return (
+        <div style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            gap: 16, flexWrap: "wrap", marginBottom: 16, padding: "14px 18px",
+            background: "#141a29", borderRadius: 8,
+            border: "none",
+            borderLeft: `4px solid ${cfg.color}`,
+        }}>
+            <div style={{ minWidth: 0 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8" }}>
+                    Clasificación: {cfg.titulo}
+                </span>
+                <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "#cbd5e1" }}>{cfg.detalle}</p>
+            </div>
+
+            <div style={{ display: "flex", gap: 8 }}>
+                <Chip Icon={MdVideocam} label="Cámaras" ok={cfg.camara} />
+                <Chip Icon={MdSensors} label="Sensores" ok={cfg.sensor} />
+            </div>
+        </div>
+    );
 }
 
 export default function Dashboard() {
@@ -1310,7 +1566,7 @@ export default function Dashboard() {
     });
     const columna = { display: "flex", flexDirection: "column", gap: 16 };
 
-    const colorFuente = sinDatosGlobal ? COLOR_SIN_DATO : fuenteEstado === "fusion_camara_sensor" ? "#4ade80" : "#fbbf24";
+    const colorFuente = sinDatosGlobal ? COLOR_SIN_DATO : fuenteEstado === "fusion_camara_sensor" ? "#4ade80" : "#f5b411";
     const textoFuente = sinDatosGlobal
         ? "Clasificación: Sin datos (cámaras y sensores sin conexión)"
         : fuenteEstado === "fusion_camara_sensor"
@@ -1324,6 +1580,10 @@ export default function Dashboard() {
         { label: "CO", val: lectura(sensores.co), max: 200, color: "#ab61ff", icon: <BsCloudFog2 size={24} color="#ab61ff" />, iconBg: "rgba(171,97,255,0.1)" },
         { label: "Humedad", val: lectura(sensores.humedad), max: 100, color: "#aef838", icon: <IoWaterOutline size={26} color="#aef838" />, iconBg: "rgba(174,248,56,0.15)", unidad: "%" },
     ];
+
+    const historialOrdenado = [...(stats?.historial || [])].sort((a, b) =>
+        String(a.fecha).localeCompare(String(b.fecha))
+    );
 
     const leyendaHistorial = [
         { label: "Humo", color: "#c1c2c1", key: "humo" },
@@ -1345,6 +1605,7 @@ export default function Dashboard() {
                         nombre={nombre}
                         subtitulo="Panel de administración global"
                         badge="Super Admin"
+                        acento={ACENTO_ROL.superadmin}
                         accion={{ label: "Ver monitoreo", onClick: () => navigate("/monitoreo_ai") }}
                         metricas={[
                             { label: "Cámaras online", val: `${camarasOnline}/${totalCamaras}`, Icon: MdVideocam },
@@ -1357,44 +1618,13 @@ export default function Dashboard() {
                     />
 
                     {(fuenteEstado || sinDatosGlobal) && (
-                        <div style={{
-                            display: "flex", alignItems: "center", gap: 6, fontSize: 11,
-                            color: colorFuente, marginBottom: 16, paddingLeft: 4,
-                        }}>
-                            <span style={{ width: 6, height: 6, borderRadius: "50%", background: colorFuente }} />
-                            {textoFuente}
-                        </div>
+                        <FuenteEstadoBadge sinDatos={sinDatosGlobal} fuenteEstado={fuenteEstado} />
                     )}
 
                     <div style={layoutDosColumnas(300)}>
                         <div style={columna}>
-                            <Panel
-                                title="Alertas hoy"
-                                right={
-                                    <span style={{ fontSize: 11, color: "#8f96a3" }}>
-                                        <span style={{ display: "inline-block", width: 10, height: 2, background: "#818cf8", marginRight: 5, verticalAlign: "middle" }} />
-                                        Alertas
-                                    </span>
-                                }
-                            >
-                                <div style={{ width: "100%", height: 180 }}>
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <AreaChart data={datosHoy} margin={{ top: 8, right: 10, left: -20, bottom: 0 }}>
-                                            <defs>
-                                                <linearGradient id="gAlertasHoy" x1="0" y1="0" x2="0" y2="1">
-                                                    <stop offset="0%" stopColor="#818cf8" stopOpacity={0.35} />
-                                                    <stop offset="100%" stopColor="#818cf8" stopOpacity={0} />
-                                                </linearGradient>
-                                            </defs>
-                                            <CartesianGrid strokeDasharray="3 3" stroke="#283242" vertical={false} />
-                                            <XAxis dataKey="hora" tick={{ fontSize: 10, fill: "#6b7786" }} axisLine={false} tickLine={false} />
-                                            <YAxis tick={{ fontSize: 10, fill: "#6b7786" }} axisLine={false} tickLine={false} allowDecimals={false} />
-                                            <Tooltip contentStyle={TOOLTIP_STYLE} />
-                                            <Area type="monotone" dataKey="alertas" name="Alertas" stroke="#818cf8" strokeWidth={2} fill="url(#gAlertasHoy)" dot={false} />
-                                        </AreaChart>
-                                    </ResponsiveContainer>
-                                </div>
-                            </Panel>
+
+                            <AlertasHoyChart data={datosHoy} />
 
                             <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 16 }}>
                                 <MapaZonasCercadoLima residencias={residencias} />
@@ -1416,7 +1646,7 @@ export default function Dashboard() {
                             <Panel title="Tipo de eventos">
                                 <div className="db-eventos-lista" style={{ marginTop: 0 }}>
                                     {[
-                                        { label: "Fuego", val: totalFuego, color: "#ef4444", icon: <RiFireFill size={20} color="#ef4444" /> },
+                                        { label: "Fuego", val: totalFuego, color: "#f32424", icon: <RiFireFill size={20} color="#f32424" /> },
                                         { label: "Humo", val: totalHumo, color: "#9489cf", icon: <TbAlarmSmoke size={20} color="#8598e9" /> },
                                     ].map(e => (
                                         <div key={e.label} className="db-evento-row">
@@ -1454,6 +1684,7 @@ export default function Dashboard() {
                         nombre={nombre}
                         subtitulo={`Edificio · ${vivienda.location_id || "—"}`}
                         badge="Admin Local"
+                        acento={ACENTO_ROL.adminlocal}
                         accion={{ label: "Ver monitoreo", onClick: () => navigate("/monitoreo_ai") }}
                         metricas={[
                             { label: "Residentes", val: stats?.total_residencias ?? totalResidencias, Icon: MdPeople },
@@ -1468,38 +1699,7 @@ export default function Dashboard() {
 
                     <div style={layoutDosColumnas(300)}>
                         <div style={columna}>
-                            <Panel
-                                title="Actividad semanal"
-                                right={
-                                    <span style={{ display: "flex", gap: 14, fontSize: 11, color: "#8f96a3" }}>
-                                        <span><span style={{ display: "inline-block", width: 10, height: 2, background: "#ff7a1a", marginRight: 5, verticalAlign: "middle" }} />Fuego</span>
-                                        <span><span style={{ display: "inline-block", width: 10, height: 2, background: "#a78bfa", marginRight: 5, verticalAlign: "middle" }} />Humo</span>
-                                    </span>
-                                }
-                            >
-                                <div style={{ width: "100%", height: 160 }}>
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <AreaChart data={datosSemana} margin={{ top: 8, right: 10, left: -20, bottom: 0 }}>
-                                            <defs>
-                                                <linearGradient id="gFuego" x1="0" y1="0" x2="0" y2="1">
-                                                    <stop offset="0%" stopColor="#ff7a1a" stopOpacity={0.35} />
-                                                    <stop offset="100%" stopColor="#ff7a1a" stopOpacity={0} />
-                                                </linearGradient>
-                                                <linearGradient id="gHumo" x1="0" y1="0" x2="0" y2="1">
-                                                    <stop offset="0%" stopColor="#a78bfa" stopOpacity={0.35} />
-                                                    <stop offset="100%" stopColor="#a78bfa" stopOpacity={0} />
-                                                </linearGradient>
-                                            </defs>
-                                            <CartesianGrid strokeDasharray="3 3" stroke="#283242" vertical={false} />
-                                            <XAxis dataKey="dia" tick={{ fontSize: 10, fill: "#6b7786" }} axisLine={false} tickLine={false} />
-                                            <YAxis tick={{ fontSize: 10, fill: "#6b7786" }} axisLine={false} tickLine={false} allowDecimals={false} />
-                                            <Tooltip contentStyle={TOOLTIP_STYLE} />
-                                            <Area type="monotone" dataKey="fuego" name="Fuego" stroke="#ff7a1a" strokeWidth={2} fill="url(#gFuego)" dot={false} />
-                                            <Area type="monotone" dataKey="humo" name="Humo" stroke="#a78bfa" strokeWidth={2} fill="url(#gHumo)" dot={false} />
-                                        </AreaChart>
-                                    </ResponsiveContainer>
-                                </div>
-                            </Panel>
+                            <ActividadSemanal data={datosSemana} />
 
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
                                 <EdificioAIMonitorChart residencias={residencias} />
@@ -1565,6 +1765,7 @@ export default function Dashboard() {
                         nombre={nombre}
                         subtitulo={`${vivienda.direccion || "—"}${vivienda.numero_residencia ? ` · ${vivienda.numero_residencia}` : ""}`}
                         badge={badgeUser}
+                        acento={ACENTO_ROL.user}
                         metricas={[
                             {
                                 label: "Score riesgo",
@@ -1602,7 +1803,7 @@ export default function Dashboard() {
                                         const colorS = sinLectura ? COLOR_SIN_DATO : s.color;
                                         return (
                                             <div key={s.label} style={{
-                                                flex: "1 1 100px", minWidth: 90, background: "var(--bg-panel-head)",
+                                                flex: "1 1 100px", minWidth: 90, background: BG_INNER,
                                                 borderRadius: "var(--radius-sm)", padding: "16px 12px",
                                                 display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
                                                 opacity: sinLectura ? 0.7 : 1,
@@ -1633,7 +1834,7 @@ export default function Dashboard() {
 
                             <Panel title="Historial de sensores">
                                 {sensoresOffline && (
-                                    <p style={{ margin: "0 0 10px", fontSize: 11, color: "#fbbf24" }}>
+                                    <p style={{ margin: "0 0 10px", fontSize: 11, color: "#f1d48875" }}>
                                         Tus sensores están sin conexión. Se muestra el historial hasta su última conexión.
                                     </p>
                                 )}
@@ -1645,7 +1846,7 @@ export default function Dashboard() {
                                 }}>
                                     <ResponsiveContainer width="100%" height={210}>
                                         <AreaChart data={stats?.historial || []} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                                            <CartesianGrid strokeDasharray="3 3" stroke="#283242" />
+                                            <CartesianGrid strokeDasharray="3 3" stroke={COLOR_GRID} />
                                             <XAxis
                                                 dataKey="fecha"
                                                 tickFormatter={(val) => {
@@ -1655,7 +1856,7 @@ export default function Dashboard() {
                                                 }}
                                                 interval={Math.floor((stats?.historial?.length || 1) / 6)}
                                                 tick={{ fontSize: 10, fill: "#505968" }}
-                                                axisLine={{ stroke: "#929292" }}
+                                                axisLine={{ stroke: "#92929286" }}
                                                 tickLine={false}
                                             />
                                             <YAxis
@@ -1673,7 +1874,7 @@ export default function Dashboard() {
                                     {sensoresOffline && (
                                         <span style={{
                                             position: "absolute", inset: 0, display: "flex", alignItems: "center",
-                                            justifyContent: "center", fontSize: 12, fontWeight: 700, color: "#cbd5e1",
+                                            justifyContent: "center", fontSize: 12, fontWeight: 300, color: "#cbd5e1",
                                         }}>
                                             Sin transmisión de sensores
                                         </span>
@@ -1700,7 +1901,7 @@ export default function Dashboard() {
                         <div style={columna}>
                             <Panel title="Racha sin alertas">
                                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                    <div style={{ width: 42, height: 42, borderRadius: "50%", background: "var(--bg-panel-head)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                                    <div style={{ width: 42, height: 42, borderRadius: "50%", background: BG_INNER, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                                         <img src={fireIcon} alt="" style={{ width: 30, height: 30, objectFit: "contain" }} />
                                     </div>
                                     <span style={{ fontSize: 28, fontWeight: 800, color: "var(--text)" }}>
@@ -1744,18 +1945,18 @@ export default function Dashboard() {
                                             <div
                                                 key={i}
                                                 onClick={() => navigate("/alertas")}
+                                                className={`db-borde ${a.nivel === "CRITICAL" ? "db-borde--critica" : ""}`}
                                                 style={{
                                                     display: "flex", alignItems: "center", gap: 10,
-                                                    padding: "8px 10px", borderRadius: 6, cursor: "pointer",
-                                                    background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)",
-                                                    transition: "background 0.15s",
+                                                    padding: "5px 7px", borderRadius: 8, cursor: "pointer",
+                                                    background: BG_INNER, transition: "background 0.15s",
                                                 }}
-                                                onMouseEnter={e => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
-                                                onMouseLeave={e => { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; }}
+                                                onMouseEnter={e => { e.currentTarget.style.background = BG_HOVER; }}
+                                                onMouseLeave={e => { e.currentTarget.style.background = "#0f1422"; }}
                                             >
-                                                <div style={{ width: 30, height: 30, borderRadius: "50%", flexShrink: 0, background: "#141a20", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                                                    {esFuego ? <RiFireFill size={14} color="#7614d1" />
-                                                        : esHumo ? <TbAlarmSmoke size={14} color="#7614d1" />
+                                                <div style={{ width: 30, height: 30, borderRadius: "50%", flexShrink: 0, background: "#1c2630", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                                                    {esFuego ? <RiFireFill size={14} color="#f11909" />
+                                                        : esHumo ? <TbAlarmSmoke size={14} color="#51b1ff" />
                                                             : <MdShield size={14} color="#7614d1" />}
                                                 </div>
                                                 <div style={{ flex: 1, minWidth: 0 }}>
