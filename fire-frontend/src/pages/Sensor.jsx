@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
     LineChart, Line, XAxis, YAxis, Tooltip,
     ResponsiveContainer, CartesianGrid, Legend,
@@ -28,7 +28,16 @@ import "../styles/sensor.css";
 const API = import.meta.env.VITE_API_URL;
 const TZ = "America/Lima";
 const SIMULADOR_ON = true;
+
 const UMBRAL_OFFLINE_SEG = 45;
+const UMBRAL_TRANSICION_ADMIN_SEG = 15;
+const UMBRAL_OFFLINE_CLIENTE_SEG = 15;
+const UMBRAL_TRANSICION_SEG = 7;
+
+const POLLING_RESIDENTE_MS = 5000;
+const POLLING_LIVE_MS = 5000;
+const POLLING_ADMIN_MS = 15000;
+
 const COLOR_SIN_DATO = "#64748b";
 
 const NIVEL_COLOR = { CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#eab308", LOW: "#22c55e" };
@@ -85,6 +94,11 @@ const ESTILO_INSIGNIA_ROL = {
 
 const ESTILO_PILL_OFFLINE = { background: "rgba(148,163,184,0.1)", color: "#94a3b8" };
 
+const ESTILO_PILL_VERIFICANDO = {
+    background: "rgba(168,85,247,0.12)", color: "#c4a4f5",
+    display: "inline-flex", alignItems: "center", gap: 6,
+};
+
 const authHeaders = (token) => ({ Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" });
 
 const aISO = (ts) => (/Z$|[+-]\d{2}:?\d{2}$/.test(ts) ? ts : `${ts}Z`);
@@ -96,11 +110,25 @@ function sensorOffline(obj) {
     return typeof seg === "number" && seg > UMBRAL_OFFLINE_SEG;
 }
 
+function sensorVerificando(obj) {
+    if (!obj || obj.esp32_activo === false) return false;
+    const seg = obj.segundos_desde_ultimo_envio;
+    return typeof seg === "number" && seg > UMBRAL_TRANSICION_ADMIN_SEG && seg <= UMBRAL_OFFLINE_SEG;
+}
+
 function calcularNivel(valor, umbral) {
     if (valor >= umbral.critical) return "CRITICAL";
     if (valor >= umbral.high) return "HIGH";
     if (valor >= umbral.medium) return "MEDIUM";
     return "LOW";
+}
+
+function filtrarComplejo(lista, esLocal) {
+    if (!esLocal) return lista;
+    const userData = JSON.parse(localStorage.getItem("userData") || "{}");
+    const locId = userData?.vivienda?.location_id || "";
+    if (!locId) return [];
+    return lista.filter((d) => d.location_id === locId || d.location_id?.startsWith(`${locId}-`));
 }
 
 const nivelLabel = (n) => <span>{NIVEL_TEXTO[n] || "—"}</span>;
@@ -254,6 +282,22 @@ async function exportarExcelHistorial({ filas, dispositivos, liveData, titulo, i
     }
 }
 
+function SpinnerMini({ size = 14, color = "#a855f7" }) {
+    return (
+        <span
+            style={{
+                display: "inline-block",
+                width: size, height: size,
+                borderRadius: "50%",
+                border: `2px solid ${color}33`,
+                borderTopColor: color,
+                animation: "sen-spin-mini 0.8s linear infinite",
+                flexShrink: 0,
+            }}
+        />
+    );
+}
+
 function SensorHeroBanner({ titulo, subtitulo, badge, metricas }) {
     return (
         <div className="sen-banner">
@@ -373,7 +417,36 @@ function AvisoSensoresOffline() {
     );
 }
 
-function EstadoConexion({ online }) {
+function AvisoVerificandoConexion({ cantidad }) {
+    return (
+        <div style={{
+            display: "flex", alignItems: "center", gap: 14,
+            padding: "14px 20px", marginBottom: "1.25rem", borderRadius: 12,
+            background: "rgba(168,85,247,0.08)", border: "1px solid rgba(168,85,247,0.35)",
+        }}>
+            <SpinnerMini size={26} />
+            <div>
+                <p style={{ margin: 0, color: "#e9d5ff", fontWeight: 600, fontSize: 14 }}>
+                    {cantidad
+                        ? `Verificando conexión de ${cantidad} dispositivo${cantidad > 1 ? "s" : ""}…`
+                        : "Verificando conexión del dispositivo…"}
+                </p>
+                <p style={{ margin: "4px 0 0", color: "#a2a9b4", fontSize: 13 }}>
+                    Se dejaron de recibir lecturas. Si no se restablecen en unos segundos, pasarán a «Sin conexión».
+                </p>
+            </div>
+        </div>
+    );
+}
+
+function EstadoConexion({ online, verificando = false }) {
+    if (verificando) {
+        return (
+            <span className="sen-estado-pill" style={ESTILO_PILL_VERIFICANDO}>
+                <SpinnerMini size={10} /> Verificando…
+            </span>
+        );
+    }
     return (
         <span className="sen-estado-pill" style={!online ? ESTILO_PILL_OFFLINE : {}}>
             <span className="sen-estado-dot" style={!online ? { background: "#94a3b8" } : {}} />
@@ -381,6 +454,25 @@ function EstadoConexion({ online }) {
         </span>
     );
 }
+
+function PillEstado({ activo }) {
+    return (
+        <span className="sen-estado-pill" style={!activo ? ESTILO_PILL_OFFLINE : {}}>
+            {activo ? "Activo" : "Inactivo"}
+        </span>
+    );
+}
+
+const ChipsSensores = ({ sensores, grande = false }) => (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: grande ? 6 : 4 }}>
+        {(sensores || []).map((s) => (
+            <span key={s} style={{
+                fontSize: grande ? 12 : 10, padding: grande ? "4px 10px" : "1px 6px", borderRadius: 999,
+                background: "rgba(129,140,248,0.15)", color: "#818cf8", fontWeight: 600,
+            }}>{s}</span>
+        ))}
+    </div>
+);
 
 function GraficaHistorial({ titulo, selectorIzq, opciones, valor, onChange, data, lineas, offline = false }) {
     return (
@@ -537,28 +629,10 @@ function CardSensor({ card, valor }) {
     );
 }
 
-const ChipsSensores = ({ sensores, grande = false }) => (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: grande ? 6 : 4 }}>
-        {(sensores || []).map((s) => (
-            <span key={s} style={{
-                fontSize: grande ? 12 : 10, padding: grande ? "4px 10px" : "1px 6px", borderRadius: 999,
-                background: "rgba(129,140,248,0.15)", color: "#818cf8", fontWeight: 600,
-            }}>{s}</span>
-        ))}
-    </div>
-);
-
-function PillEstado({ activo }) {
-    return (
-        <span className="sen-estado-pill" style={!activo ? ESTILO_PILL_OFFLINE : {}}>
-            {activo ? "Activo" : "Inactivo"}
-        </span>
-    );
-}
-
 function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal }) {
     const loc = liveData.find((l) => l.location_id === disp.location_id);
     const offline = sensorOffline(loc);
+    const verificando = sensorVerificando(loc);
     const ult = historialMap[disp.location_id]?.slice(-1)[0];
     const cards = esLocal ? cardsDeSensores(disp.sensores) : CARDS_FULL;
 
@@ -587,7 +661,7 @@ function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal }) {
                 <div className="sen-drawer-section">
                     <p className="sen-section-label">Estado actual</p>
                     <div style={{ marginBottom: "1rem", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                        <EstadoConexion online={!offline} />
+                        <EstadoConexion online={!offline} verificando={verificando} />
                         {ult && (
                             <span style={{ color: "#aab0b9", fontSize: 12 }}>
                                 {offline ? "Última lectura" : "Últ. lectura"}: {ult.hora}
@@ -700,11 +774,28 @@ function useSensoresData(token, esLocal) {
         let activo = true;
         const headers = authHeaders(token);
 
+        const fetchLive = async () => {
+            try {
+                const res = await fetch(`${API}/monitoreo/monitor/live`, { headers });
+                const live = await res.json();
+                if (!activo) return;
+                setLiveData(filtrarComplejo(Array.isArray(live) ? live : [], esLocal));
+            } catch (e) {
+                console.error(e);
+            }
+        };
+
+        fetchLive();
+        const iv = setInterval(fetchLive, POLLING_LIVE_MS);
+        return () => { activo = false; clearInterval(iv); };
+    }, [token, esLocal]);
+
+    useEffect(() => {
+        let activo = true;
+        const headers = authHeaders(token);
+
         const fetchAll = async () => {
             try {
-                const userData = JSON.parse(localStorage.getItem("userData") || "{}");
-                const locId = userData?.vivienda?.location_id || "";
-
                 const [liveRes, dispRes] = await Promise.all([
                     fetch(`${API}/monitoreo/monitor/live`, { headers }),
                     fetch(`${API}/device_iot/${esLocal ? "complejo" : ""}`, { headers }),
@@ -712,12 +803,7 @@ function useSensoresData(token, esLocal) {
                 const live = await liveRes.json();
                 const disps = await dispRes.json();
 
-                let lista = Array.isArray(live) ? live : [];
-                if (esLocal) {
-                    lista = locId
-                        ? lista.filter((d) => d.location_id === locId || d.location_id?.startsWith(`${locId}-`))
-                        : [];
-                }
+                const lista = filtrarComplejo(Array.isArray(live) ? live : [], esLocal);
 
                 const entries = await Promise.all(
                     lista.map(async (d) => {
@@ -727,7 +813,6 @@ function useSensoresData(token, esLocal) {
                 );
 
                 if (!activo) return;
-                setLiveData(lista);
                 setDispositivos(Array.isArray(disps) ? disps : []);
                 setHistorialMap(Object.fromEntries(entries));
             } catch (e) {
@@ -738,7 +823,7 @@ function useSensoresData(token, esLocal) {
         };
 
         fetchAll();
-        const iv = setInterval(fetchAll, 15000);
+        const iv = setInterval(fetchAll, POLLING_ADMIN_MS);
         return () => { activo = false; clearInterval(iv); };
     }, [token, esLocal]);
 
@@ -758,7 +843,6 @@ function SensorAdmin({ token, esLocal }) {
     const [pagina, setPagina] = useState(1);
     const [filasPorPagina, setFilasPorPagina] = useState(20);
     const [filtros, setFiltros] = useState(FILTROS_VACIOS);
-    const [simAbierto, setSimAbierto] = useState(false);
 
     const cambiarTab = (key) => { setTab(key); setFiltros(FILTROS_VACIOS); setPagina(1); };
     useEffect(() => { setPagina(1); }, [filtros]);
@@ -782,6 +866,8 @@ function SensorAdmin({ token, esLocal }) {
     const locations = useMemo(() => [...new Set(liveData.map((d) => d.location_id).filter(Boolean))], [liveData]);
 
     const estaOnline = (locationId) => !sensorOffline(liveData.find((l) => l.location_id === locationId));
+    const estaVerificando = (locationId) => sensorVerificando(liveData.find((l) => l.location_id === locationId));
+    const dispVerificando = useMemo(() => liveData.filter(sensorVerificando).length, [liveData]);
 
     const stats = useMemo(() => {
         const totalDisp = dispositivos.length;
@@ -873,7 +959,6 @@ function SensorAdmin({ token, esLocal }) {
     return (
         <div className="sen-page">
             <BarraAcciones>
-                <BotonSimulador onClick={() => setSimAbierto(true)} />
                 <button className="sen-btn-export" onClick={exportar}><RiFileExcel2Fill /> Exportar</button>
                 {!esLocal && (
                     <button className="sen-btn-agregar" onClick={() => setModalAbierto(true)}>
@@ -893,6 +978,8 @@ function SensorAdmin({ token, esLocal }) {
                 <div className="sen-spinner-wrap"><div className="sen-spinner" /></div>
             ) : (
                 <>
+                    {dispVerificando > 0 && <AvisoVerificandoConexion cantidad={dispVerificando} />}
+
                     <ResumenCards stats={stats} />
 
                     <GraficaHistorial
@@ -959,7 +1046,12 @@ function SensorAdmin({ token, esLocal }) {
                                                         <td style={{ color: "#64748b", fontFamily: "monospace", fontSize: 11 }}>{d.mac_address || "—"}</td>
                                                     )}
                                                     <td><ChipsSensores sensores={d.sensores} /></td>
-                                                    <td><EstadoConexion online={estaOnline(d.location_id)} /></td>
+                                                    <td>
+                                                        <EstadoConexion
+                                                            online={estaOnline(d.location_id)}
+                                                            verificando={estaVerificando(d.location_id)}
+                                                        />
+                                                    </td>
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -1046,7 +1138,12 @@ function SensorAdmin({ token, esLocal }) {
                                                                 {nivelLabel(niv)}
                                                             </span>
                                                         </td>
-                                                        <td><EstadoConexion online={estaOnline(d.location_id)} /></td>
+                                                        <td>
+                                                            <EstadoConexion
+                                                                online={estaOnline(d.location_id)}
+                                                                verificando={estaVerificando(d.location_id)}
+                                                            />
+                                                        </td>
                                                     </tr>
                                                 );
                                             })}
@@ -1086,10 +1183,6 @@ function SensorAdmin({ token, esLocal }) {
                     onClose={() => setDrawerDisp(null)}
                 />
             )}
-
-            {simAbierto && (
-                <ModalSimulador token={token} locationId={graficaLoc || null} onClose={() => setSimAbierto(false)} />
-            )}
         </div>
     );
 }
@@ -1103,8 +1196,11 @@ function SensorResidente({ token }) {
     const [registrados, setRegistrados] = useState([]);
     const [grafica, setGrafica] = useState("");
     const [cargando, setCargando] = useState(true);
-    const [esp32Online, setEsp32Online] = useState(false);
     const [recarga, setRecarga] = useState(0);
+
+    const [ahora, setAhora] = useState(Date.now());
+    const [ultimoCambio, setUltimoCambio] = useState(0);
+    const firmaRef = useRef(null);
 
     const [tab, setTab] = useState("historial");
     const [filtroNivel, setFiltroNivel] = useState("");
@@ -1120,6 +1216,15 @@ function SensorResidente({ token }) {
     const [eliminando, setEliminando] = useState(false);
     const [errorEliminar, setErrorEliminar] = useState("");
     const [simAbierto, setSimAbierto] = useState(false);
+
+    useEffect(() => {
+        const t = setInterval(() => setAhora(Date.now()), 1000);
+        return () => clearInterval(t);
+    }, []);
+
+    const segSinDatos = ultimoCambio > 0 ? (ahora - ultimoCambio) / 1000 : 0;
+    const esp32Online = ultimoCambio > 0 && segSinDatos < UMBRAL_OFFLINE_CLIENTE_SEG;
+    const pasandoOffline = esp32Online && segSinDatos >= UMBRAL_TRANSICION_SEG;
 
     useEffect(() => {
         if (!locationId) { setCargando(false); return; }
@@ -1150,11 +1255,18 @@ function SensorResidente({ token }) {
                 setRegistrados(listaReg);
 
                 if (ult?.timestamp) {
+                    const firma = ult._id || `${ult.timestamp}|${ult.humo}|${ult.gas}|${ult.temperatura}|${ult.co}|${ult.humedad}|${ult.aire}`;
+                    if (firma !== firmaRef.current) {
+                        const primera = firmaRef.current === null;
+                        firmaRef.current = firma;
+                        const edadSeg = (Date.now() - new Date(aISO(ult.timestamp)).getTime()) / 1000;
+                        setUltimoCambio(primera ? Date.now() - Math.max(0, edadSeg) * 1000 : Date.now());
+                    }
                     setUltimoDoc(ult);
-                    setEsp32Online((Date.now() - new Date(aISO(ult.timestamp)).getTime()) / 1000 < UMBRAL_OFFLINE_SEG);
                 } else {
+                    firmaRef.current = null;
+                    setUltimoCambio(0);
                     setUltimoDoc(null);
-                    setEsp32Online(false);
                 }
                 setHistorial(formatearHistorial(hist));
             } catch (e) {
@@ -1165,7 +1277,7 @@ function SensorResidente({ token }) {
         };
 
         fetchData();
-        const iv = setInterval(fetchData, 10000);
+        const iv = setInterval(fetchData, POLLING_RESIDENTE_MS);
         return () => { activo = false; clearInterval(iv); };
     }, [locationId, token, recarga]);
 
@@ -1274,8 +1386,8 @@ function SensorResidente({ token }) {
         <div className="sen-page">
             <BarraAcciones>
                 <div className={`sen-esp32-badge ${esp32Online ? "online" : "offline"}`}>
-                    <span className="sen-esp32-dot" />
-                    ESP32 {esp32Online ? "En línea" : "Sin conexión"}
+                    {pasandoOffline ? <SpinnerMini size={12} /> : <span className="sen-esp32-dot" />}
+                    {pasandoOffline ? "Verificando conexión…" : `ESP32 ${esp32Online ? "En línea" : "Sin conexión"}`}
                 </div>
                 <BotonSimulador onClick={() => setSimAbierto(true)} />
                 <button className="sen-btn-export" onClick={exportarCSV}><RiFileExcel2Fill /> Exportar</button>
@@ -1305,6 +1417,7 @@ function SensorResidente({ token }) {
             ) : (
                 <>
                     {sinDispositivo && <AvisoSinDispositivo />}
+                    {!sinDispositivo && pasandoOffline && <AvisoVerificandoConexion />}
                     {!sinDispositivo && sensoresApagados && <AvisoSensoresOffline />}
 
                     <div className="sen-cards-grid">
@@ -1316,7 +1429,10 @@ function SensorResidente({ token }) {
                                 <div
                                     key={key}
                                     className={`sen-card sen-card-${key}`}
-                                    style={{ padding: "10px 14px", minHeight: "unset", opacity: sinLectura ? 0.7 : 1 }}
+                                    style={{
+                                        padding: "10px 14px", minHeight: "unset",
+                                        opacity: sinLectura ? 0.7 : pasandoOffline ? 0.85 : 1,
+                                    }}
                                 >
                                     <div style={{ position: "absolute", right: "0.75rem", top: "50%", transform: "translateY(-50%)" }}>
                                         <div style={{
@@ -1411,7 +1527,7 @@ function SensorResidente({ token }) {
                                                                 {nivelLabel(niv)}
                                                             </span>
                                                         </td>
-                                                        <td><EstadoConexion online={esp32Online} /></td>
+                                                        <td><EstadoConexion online={esp32Online} verificando={pasandoOffline} /></td>
                                                     </tr>
                                                 );
                                             })}

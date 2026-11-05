@@ -836,13 +836,12 @@
 }
 
 
-@keyframes sen-spin {
-    to {
-        transform: rotate(360deg);
-    }
+
+
+@keyframes sen-spin-mini {
+    to { transform: rotate(360deg); }
 }
 
-/* ---------- Responsive ---------- */
 
 @media (max-width: 900px) {
     .sen-banner {

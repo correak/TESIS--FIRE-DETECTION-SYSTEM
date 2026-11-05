@@ -9,12 +9,15 @@ import {
   FiGlobe, FiInbox
 } from "react-icons/fi";
 import { HiVideoCamera } from "react-icons/hi2";
-import { Building2, AlertTriangle, Home } from "lucide-react";
+import { Building2, AlertTriangle, Home, WifiOff } from "lucide-react";
 import { ResumenGlobal, KPIStrip, registrarMuestras } from "../components/RiskCharts";
 
-const NIVEL_COLOR = { CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#fbbf24", LOW: "#03c249", NORMAL: "#189b48" };
-const NIVEL_BG = { CRITICAL: "rgba(239,68,68,0.15)", HIGH: "rgba(249,115,22,0.15)", MEDIUM: "rgba(251,191,36,0.15)", LOW: "rgba(12, 29, 17, 0.59)", NORMAL: "rgba(34,197,94,0.15)" };
-const NIVEL_LABEL = { CRITICAL: "Crítico", HIGH: "Alto", MEDIUM: "Medio", LOW: "Normal", NORMAL: "Normal" };
+const COLOR_SIN_DATO = "#64748b";
+const UMBRAL_OFFLINE_SEG = 45;
+
+const NIVEL_COLOR = { CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#fbbf24", LOW: "#03c249", NORMAL: "#189b48", SIN_DATOS: COLOR_SIN_DATO };
+const NIVEL_BG = { CRITICAL: "rgba(239,68,68,0.15)", HIGH: "rgba(249,115,22,0.15)", MEDIUM: "rgba(251,191,36,0.15)", LOW: "rgba(12, 29, 17, 0.59)", NORMAL: "rgba(34,197,94,0.15)", SIN_DATOS: "rgba(100,116,139,0.15)" };
+const NIVEL_LABEL = { CRITICAL: "Crítico", HIGH: "Alto", MEDIUM: "Medio", LOW: "Normal", NORMAL: "Normal", SIN_DATOS: "Sin datos" };
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -28,6 +31,22 @@ const getJSON = async (path, token, signal) => {
 };
 
 const numeroDepto = (id) => (id ? String(id).split("-").pop() : "—");
+
+function sensorOffline(u) {
+  if (!u) return false;
+  if (u.esp32_activo === false) return true;
+  const seg = u.segundos_desde_ultimo_envio;
+  return typeof seg === "number" && seg > UMBRAL_OFFLINE_SEG;
+}
+
+function residenciaSinDatos(u) {
+  if (!u) return false;
+  const camaras = u.camaras || [];
+  const camarasOff = camaras.length === 0 || camaras.every((c) => !c.activa);
+  return sensorOffline(u) && camarasOff;
+}
+
+const nivelVisible = (u) => (residenciaSinDatos(u) ? "SIN_DATOS" : (u?.nivel || "NORMAL"));
 
 function parseFechaServidor(ts) {
   if (!ts) return null;
@@ -172,6 +191,10 @@ function BannerKPI({ icon: Icon, valor, label, color }) {
   );
 }
 
+function SeparadorKPI() {
+  return <div style={{ width: "1px", height: "40px", background: "#3f4452" }} />;
+}
+
 function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSelectGlobal }) {
   const [page, setPage] = useState(1);
   const pageSize = 5;
@@ -183,14 +206,25 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
   }, [totalPages, page]);
 
   const isGlobalSelected = seleccionado?.isGlobal;
-  const criticos = departamentos.filter((d) => d.nivel === "CRITICAL").length;
-  const sinDatos = cargando && departamentos.length === 0;
+  const criticos = departamentos.filter((d) => nivelVisible(d) === "CRITICAL").length;
+  const sinDatosCount = departamentos.filter(residenciaSinDatos).length;
+  const todasSinDatos = departamentos.length > 0 && sinDatosCount === departamentos.length;
+  const cargandoInicial = cargando && departamentos.length === 0;
+
+  const textoGlobal = criticos > 0
+    ? `${criticos} crítica${criticos > 1 ? "s" : ""}`
+    : todasSinDatos
+      ? "sin datos"
+      : sinDatosCount > 0
+        ? `${sinDatosCount} sin datos`
+        : "estable";
+  const colorGlobal = criticos > 0 ? "#ef4444" : sinDatosCount > 0 ? COLOR_SIN_DATO : "#dae5fa";
 
   return (
     <div className="ra-matrix-container">
       <div className="ra-matrix-header">
         <span>Complejo</span>
-        <small>{sinDatos ? "Cargando..." : `${departamentos.length} unidades`}</small>
+        <small>{cargandoInicial ? "Cargando..." : `${departamentos.length} unidades`}</small>
       </div>
 
       <div
@@ -201,13 +235,13 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
           <FiGlobe color={isGlobalSelected ? "#f3ebf8" : "#9aa3b5"} size={20} />
           Global: todas las unidades
         </div>
-        <span className="ra-matrix-global-count" style={{ color: criticos > 0 ? "#ef4444" : "#dae5fa" }}>
-          {criticos > 0 ? `${criticos} crítica${criticos > 1 ? "s" : ""}` : "estable"}
+        <span className="ra-matrix-global-count" style={{ color: colorGlobal }}>
+          {textoGlobal}
         </span>
       </div>
 
       <div className="ra-matrix-grid">
-        {sinDatos ? (
+        {cargandoInicial ? (
           <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: 24, color: "#9aa3b5", fontSize: 13 }}>
             <Spinner size={32} />
             <div style={{ marginTop: 10 }}>Cargando unidades...</div>
@@ -215,14 +249,21 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
         ) : (
           paginatedData.map((d) => {
             const isSelected = !isGlobalSelected && seleccionado?.location_id === d.location_id;
+            const sinDatos = residenciaSinDatos(d);
             return (
               <div
                 key={d.user_id || d.location_id}
                 className={`ra-matrix-card ${isSelected ? "selected" : ""}`}
                 onClick={() => onSelect(d)}
+                style={sinDatos ? { opacity: 0.7 } : undefined}
               >
                 <div className="ra-matrix-card-top">
                   <span className="ra-matrix-id">{d.location_id}</span>
+                  {sinDatos && (
+                    <span style={{ fontSize: 10, fontWeight: 600, color: COLOR_SIN_DATO, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <WifiOff size={11} /> Sin conexión
+                    </span>
+                  )}
                 </div>
                 <p className="ra-matrix-residente">{d.residente || "Sin asignar"}</p>
               </div>
@@ -523,7 +564,9 @@ function HUDVectorialScanner({ selLoc }) {
   const smokeSystemsRef = useRef([]);
   const targetRef = useRef(new THREE.Vector3(0, 0.9, 0));
 
-  const detecciones = selLoc?.raw_detections || [];
+  const sinDatos = !!selLoc && residenciaSinDatos(selLoc);
+  const camaraEnLinea = !!selLoc?.camaras?.some((c) => c.activa);
+  const detecciones = sinDatos ? [] : (selLoc?.raw_detections || []);
   const Q_kW = selLoc?.modelo_fisico?.Q_kW ?? 0;
   const H_llama = selLoc?.modelo_fisico?.H_llama_m ?? 0;
   const anchoReal = selLoc?.modelo_fisico?.ancho_real_m ?? 0;
@@ -683,6 +726,8 @@ function HUDVectorialScanner({ selLoc }) {
     });
   }, [detsKey, Q_kW, H_llama, anchoReal, selLoc?.location_id]);
 
+  const estiloSinDato = sinDatos ? { color: COLOR_SIN_DATO } : undefined;
+
   return (
     <div className="ra-hud-container">
       <div className="ra-hud-header">
@@ -694,17 +739,30 @@ function HUDVectorialScanner({ selLoc }) {
       <div
         ref={mountRef}
         className="ra-hud-viewport"
-        style={{ width: "100%", height: "460px", cursor: "grab", position: "relative" }}
+        style={{
+          width: "100%",
+          height: "460px",
+          cursor: "grab",
+          position: "relative",
+          filter: sinDatos ? "grayscale(1) brightness(0.75)" : "none",
+        }}
       >
         <div className="ra-cam-status-badge">Arrastra para girar, rueda del mouse para acercar</div>
         <div className="ra-hud-overlay-status">
-          <i className="ra-dot on" />
-          Cámara calibrada
+          <i
+            className={`ra-dot ${camaraEnLinea ? "on" : ""}`}
+            style={camaraEnLinea ? undefined : { background: COLOR_SIN_DATO }}
+          />
+          {camaraEnLinea ? "Cámara calibrada" : "Cámara sin conexión"}
         </div>
 
         {!hayFuego && (
           <div className="ra-hud-empty">
-            <span>Espacio estable, sin fuego activo</span>
+            <span>
+              {sinDatos
+                ? "Sin señal de cámaras ni sensores"
+                : "Espacio estable, sin fuego activo"}
+            </span>
           </div>
         )}
 
@@ -739,22 +797,34 @@ function HUDVectorialScanner({ selLoc }) {
         <div className="ra-hud-metrics-grid">
           <div className="ra-hud-metric-card">
             <small>Potencia térmica (Q)</small>
-            <strong style={Q_kW > 10 ? { color: "#ef4444" } : undefined}>{Q_kW} kW</strong>
+            <strong style={sinDatos ? estiloSinDato : (Q_kW > 10 ? { color: "#ef4444" } : undefined)}>
+              {sinDatos ? "—" : `${Q_kW} kW`}
+            </strong>
           </div>
           <div className="ra-hud-metric-card">
             <small>Altura estimada 3D</small>
-            <strong>{H_llama > 0 ? `${H_llama} m` : "0.0 m"}</strong>
+            <strong style={estiloSinDato}>
+              {sinDatos ? "—" : H_llama > 0 ? `${H_llama} m` : "0.0 m"}
+            </strong>
           </div>
           <div className="ra-hud-metric-card">
             <small>Ancho base real</small>
-            <strong>{(anchoReal * 100).toFixed(1)} cm</strong>
+            <strong style={estiloSinDato}>
+              {sinDatos ? "—" : `${(anchoReal * 100).toFixed(1)} cm`}
+            </strong>
           </div>
           <div className="ra-hud-metric-card">
             <small>Margen evacuación (ASET)</small>
-            <strong style={{ color: (selLoc.evacuacion?.ASET_min ?? 99) < 2 ? "#ef4444" : "#22c55e" }}>
-              {selLoc.evacuacion?.ASET_min != null
-                ? `${selLoc.evacuacion.ASET_min} min`
-                : selLoc.evacuacion?.evacuacion_segura === false ? "Sin estimar" : "Seguro"}
+            <strong
+              style={sinDatos
+                ? estiloSinDato
+                : { color: (selLoc.evacuacion?.ASET_min ?? 99) < 2 ? "#ef4444" : "#22c55e" }}
+            >
+              {sinDatos
+                ? "—"
+                : selLoc.evacuacion?.ASET_min != null
+                  ? `${selLoc.evacuacion.ASET_min} min`
+                  : selLoc.evacuacion?.evacuacion_segura === false ? "Sin estimar" : "Seguro"}
             </strong>
           </div>
         </div>
@@ -797,14 +867,15 @@ export function RiskSuperAdmin({ token }) {
   const selectedIdRef = useRef(null);
 
   const construirGlobal = (liveArray) => {
-    const criticos = liveArray.filter((d) => d.nivel === "CRITICAL").length;
-    const nivel = criticos > 0 ? "CRITICAL" : (liveArray.some((d) => d.nivel === "HIGH") ? "HIGH" : "LOW");
+    const criticos = liveArray.filter((d) => nivelVisible(d) === "CRITICAL").length;
+    const nivel = criticos > 0 ? "CRITICAL" : (liveArray.some((d) => nivelVisible(d) === "HIGH") ? "HIGH" : "LOW");
+    const conDatos = liveArray.filter((d) => !residenciaSinDatos(d));
     return {
       location_id: "GLOBAL",
       isGlobal: true,
       residente: "Todas las unidades",
       nivel,
-      score: liveArray.length ? liveArray.reduce((a, d) => a + (d.score || 0), 0) / liveArray.length : 0,
+      score: conDatos.length ? conDatos.reduce((a, d) => a + (d.score || 0), 0) / conDatos.length : 0,
     };
   };
 
@@ -891,7 +962,8 @@ export function RiskSuperAdmin({ token }) {
 
   const totalHistPages = Math.ceil(histFiltrado.length / histPageSize) || 1;
   const paginatedHist = histFiltrado.slice((histPage - 1) * histPageSize, histPage * histPageSize);
-  const criticos = liveData.filter((d) => d.nivel === "CRITICAL").length;
+  const criticos = liveData.filter((d) => nivelVisible(d) === "CRITICAL").length;
+  const sinConexion = liveData.filter(residenciaSinDatos).length;
 
   useEffect(() => { setHistPage(1); }, [selLoc?.location_id]);
 
@@ -913,13 +985,15 @@ export function RiskSuperAdmin({ token }) {
 
         <div style={{ display: "flex", alignItems: "center", gap: "32px" }}>
           <BannerKPI icon={Building2} valor={liveData.length} label="Edificios" color="#d8b4fe" />
-          <div style={{ width: "1px", height: "40px", background: "#3f4452" }} />
+          <SeparadorKPI />
           <BannerKPI
             icon={AlertTriangle}
             valor={criticos}
             label="Alertas críticas"
             color={criticos > 0 ? "#ef4444" : "#22c55e"}
           />
+          <SeparadorKPI />
+          <BannerKPI icon={WifiOff} valor={sinConexion} label="Sin conexión" color={COLOR_SIN_DATO} />
         </div>
       </div>
 
@@ -1159,7 +1233,6 @@ export function RiskAdminLocal({ token }) {
     return !!ts && (ts.includes(fecha) || ts.includes(dmy));
   };
 
-
   const histFiltrado = useMemo(() => historial.filter((h) => {
     if (deptoSel && h.location_id !== deptoSel) return false;
     if (filtros.nivel && h.nivel !== filtros.nivel) return false;
@@ -1169,7 +1242,8 @@ export function RiskAdminLocal({ token }) {
 
   useEffect(() => { setPage(1); }, [deptoSel, filtros]);
 
-  const criticos = liveData.filter((d) => d.nivel === "CRITICAL").length;
+  const criticos = liveData.filter((d) => nivelVisible(d) === "CRITICAL").length;
+  const sinConexion = liveData.filter(residenciaSinDatos).length;
   const totalPages = Math.ceil(histFiltrado.length / pageSize) || 1;
   const paginatedHist = histFiltrado.slice((page - 1) * pageSize, page * pageSize);
 
@@ -1191,13 +1265,15 @@ export function RiskAdminLocal({ token }) {
 
         <div style={{ display: "flex", alignItems: "center", gap: "32px" }}>
           <BannerKPI icon={Home} valor={liveData.length} label="Departamentos" color="#d8b4fe" />
-          <div style={{ width: "1px", height: "40px", background: "#3f4452" }} />
+          <SeparadorKPI />
           <BannerKPI
             icon={AlertTriangle}
             valor={criticos}
             label="Críticos"
             color={criticos > 0 ? "#ef4444" : "#22c55e"}
           />
+          <SeparadorKPI />
+          <BannerKPI icon={WifiOff} valor={sinConexion} label="Sin conexión" color={COLOR_SIN_DATO} />
         </div>
       </div>
 
@@ -1236,13 +1312,17 @@ export function RiskAdminLocal({ token }) {
                 ) : liveData.length === 0 ? (
                   <EmptyTableRow colSpan={6} mensaje="Aún no hay unidades registradas para este edificio." />
                 ) : liveData.map((d, i) => {
-                  const online = d.esp32_activo === true;
+                  const online = !sensorOffline(d);
+                  const sinDatos = residenciaSinDatos(d);
+                  const nivel = nivelVisible(d);
                   return (
-                    <tr key={d.location_id || i}>
+                    <tr key={d.location_id || i} style={sinDatos ? { opacity: 0.75 } : undefined}>
                       <td style={{ fontWeight: 500, color: "var(--text)" }}>{numeroDepto(d.location_id)}</td>
                       <td>{d.residente || nombrePorDepto.get(d.location_id) || "—"}</td>
-                      <td><NivelBadge nivel={d.nivel} /></td>
-                      <td style={{ color: NIVEL_COLOR[d.nivel], fontWeight: 600 }}>{(d.score || 0).toFixed(1)}</td>
+                      <td><NivelBadge nivel={nivel} /></td>
+                      <td style={{ color: sinDatos ? COLOR_SIN_DATO : NIVEL_COLOR[d.nivel], fontWeight: 600 }}>
+                        {sinDatos ? "—" : (d.score || 0).toFixed(1)}
+                      </td>
                       <td><FechaHora ts={d.ultima_conexion_esp32 || d.ultima_conexion} /></td>
                       <td className={online ? "ra-text-success" : "ra-text-danger"}>
                         {online ? "En línea" : "Offline"}
