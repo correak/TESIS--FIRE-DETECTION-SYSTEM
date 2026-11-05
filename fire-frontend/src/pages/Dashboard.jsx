@@ -1394,8 +1394,7 @@ function FuenteEstadoBadge({ sinDatos, fuenteEstado }) {
             display: "flex", alignItems: "center", justifyContent: "space-between",
             gap: 16, flexWrap: "wrap", marginBottom: 16, padding: "14px 18px",
             background: "#141a29", borderRadius: 8,
-            border: "none",
-            borderLeft: `4px solid ${cfg.color}`,
+            border: "none"
         }}>
             <div style={{ minWidth: 0 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8" }}>
