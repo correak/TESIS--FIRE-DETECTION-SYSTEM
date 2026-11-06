@@ -11,7 +11,7 @@ import { RiFileExcel2Fill, RiFireFill } from "react-icons/ri";
 import { IoAddOutline, IoWaterOutline } from "react-icons/io5";
 import {
     MdOutlineCleaningServices, MdAir, MdOutlineDevicesOther, MdWifi, MdWifiOff,
-    MdSensors, MdEdit, MdDeleteOutline, MdScience,
+    MdSensors, MdEdit, MdDeleteOutline, MdScience, MdVisibility,
 } from "react-icons/md";
 import { TbWind } from "react-icons/tb";
 import { WiThermometer } from "react-icons/wi";
@@ -24,6 +24,8 @@ import ModalDeleteUser from "../components/modal/ModalDeleteUser";
 import ModalMessage from "../components/modal/ModalMessage";
 import ModalSimulador from "../components/modal/ModalSimulador";
 import { AXIS, CURSOR_LINE, DOT, areaGrad, CustomTooltip, Vacio } from "../components/chartStyle";
+import { createPortal } from "react-dom";
+
 import "../styles/sensor.css";
 
 const API = import.meta.env.VITE_API_URL;
@@ -676,6 +678,42 @@ function CardSensor({ card, valor }) {
     );
 }
 
+function ModalDetalle({ titulo, subtitulo, onClose, children, footer }) {
+    useEffect(() => {
+        const onKey = (e) => { if (e.key === "Escape") onClose(); };
+        window.addEventListener("keydown", onKey);
+        const previo = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        return () => {
+            window.removeEventListener("keydown", onKey);
+            document.body.style.overflow = previo;
+        };
+    }, [onClose]);
+
+    return createPortal(
+        <div className="sen-modal-overlay" onClick={onClose}>
+            <div className="sen-modal" onClick={(e) => e.stopPropagation()}>
+                <div className="sen-modal-header">
+                    <div className="sen-modal-header-bg" style={{ backgroundImage: `url(${SensorIcon})` }} />
+                    <div className="sen-modal-header-overlay" />
+                    <div className="sen-modal-header-main">
+                        <div className="sen-modal-avatar"><img src={SensorIcon} alt="" /></div>
+                        <div style={{ minWidth: 0 }}>
+                            <p className="sen-modal-titulo">{titulo}</p>
+                            <p className="sen-modal-sub">{subtitulo}</p>
+                        </div>
+                    </div>
+                    <button className="sen-modal-close" onClick={onClose} aria-label="Cerrar">✕</button>
+                </div>
+
+                <div className="sen-modal-body">{children}</div>
+                {footer && <div className="sen-modal-footer">{footer}</div>}
+            </div>
+        </div>,
+        document.body
+    );
+}
+
 function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal, residenciaDe }) {
     const loc = liveData.find((l) => l.location_id === disp.location_id);
     const offline = sensorOffline(loc);
@@ -693,55 +731,47 @@ function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal, res
     ];
 
     return (
-        <>
-            <div className="sen-drawer-overlay" onClick={onClose} />
-            <div className="sen-drawer">
-                <div className="sen-drawer-header">
-                    <div>
-                        <p className="sen-drawer-titulo">{disp.nombre}</p>
-                        <p className="sen-drawer-sub">{residenciaDe ? residenciaDe(disp.location_id) : disp.location_id}</p>
-                    </div>
-                    <button className="sen-drawer-close" onClick={onClose}>✕</button>
+        <ModalDetalle
+            titulo={disp.nombre}
+            subtitulo={residenciaDe ? residenciaDe(disp.location_id) : disp.location_id}
+            onClose={onClose}
+        >
+            <div className="sen-drawer-section">
+                <p className="sen-section-label">Estado actual</p>
+                <div style={{ marginBottom: "1rem", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <EstadoConexion online={!offline} verificando={verificando} />
+                    {ult && (
+                        <span style={{ color: "#aab0b9", fontSize: 12 }}>
+                            {offline ? "Última lectura" : "Últ. lectura"}: {ult.hora}
+                        </span>
+                    )}
                 </div>
-                <div className="sen-divider" />
+                <div className="sen-modal-cards">
+                    {cards.map((card) => (
+                        <CardSensor key={card.key} card={card} valor={offline ? null : (ult?.[card.key] ?? 0)} />
+                    ))}
+                </div>
+            </div>
 
+            <div className="sen-drawer-section">
+                <p className="sen-section-label">Sensores asociados</p>
+                <ChipsSensores sensores={disp.sensores} grande />
+            </div>
+
+            {!esLocal && (
                 <div className="sen-drawer-section">
-                    <p className="sen-section-label">Estado actual</p>
-                    <div style={{ marginBottom: "1rem", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                        <EstadoConexion online={!offline} verificando={verificando} />
-                        {ult && (
-                            <span style={{ color: "#aab0b9", fontSize: 12 }}>
-                                {offline ? "Última lectura" : "Últ. lectura"}: {ult.hora}
-                            </span>
-                        )}
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                        {cards.map((card) => (
-                            <CardSensor key={card.key} card={card} valor={offline ? null : (ult?.[card.key] ?? 0)} />
+                    <p className="sen-section-label">Información</p>
+                    <div className="sen-drawer-info-grid">
+                        {info.map(({ label, valor }) => (
+                            <div key={label} className="sen-drawer-info-item">
+                                <span className="sen-drawer-info-label">{label}</span>
+                                <span className="sen-drawer-info-val">{valor}</span>
+                            </div>
                         ))}
                     </div>
                 </div>
-
-                <div className="sen-drawer-section">
-                    <p className="sen-section-label">Sensores asociados</p>
-                    <ChipsSensores sensores={disp.sensores} grande />
-                </div>
-
-                {!esLocal && (
-                    <div className="sen-drawer-section">
-                        <p className="sen-section-label">Información</p>
-                        <div className="sen-drawer-info-grid">
-                            {info.map(({ label, valor }) => (
-                                <div key={label} className="sen-drawer-info-item">
-                                    <span className="sen-drawer-info-label">{label}</span>
-                                    <span className="sen-drawer-info-val">{valor}</span>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
-            </div>
-        </>
+            )}
+        </ModalDetalle>
     );
 }
 
@@ -757,57 +787,50 @@ function DrawerSensor({ sensor, ultimoDoc, online, onClose, onEditar, onEliminar
     ];
 
     return (
-        <>
-            <div className="sen-drawer-overlay" onClick={onClose} />
-            <div className="sen-drawer">
-                <div className="sen-drawer-header">
-                    <div>
-                        <p className="sen-drawer-titulo">{sensor.nombre || sensor.tipo}</p>
-                        <p className="sen-drawer-sub">{sensor.tipo}</p>
-                    </div>
-                    <button className="sen-drawer-close" onClick={onClose}>✕</button>
-                </div>
-                <div className="sen-divider" />
-
-                <div className="sen-drawer-section">
-                    <p className="sen-section-label">Lectura actual</p>
-                    {cards.length === 0 ? (
-                        <p style={{ color: "#94a3b8", fontSize: 12, margin: 0 }}>Este tipo de sensor no tiene lecturas asociadas.</p>
-                    ) : (
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                            {cards.map((card) => (
-                                <CardSensor key={card.key} card={card} valor={online ? (ultimoDoc?.[card.key] ?? 0) : null} />
-                            ))}
-                        </div>
-                    )}
-                </div>
-
-                <div className="sen-drawer-section">
-                    <p className="sen-section-label">Información</p>
-                    <div className="sen-drawer-info-grid">
-                        {info.map(({ label, valor }) => (
-                            <div key={label} className="sen-drawer-info-item">
-                                <span className="sen-drawer-info-label">{label}</span>
-                                <span className="sen-drawer-info-val">{valor}</span>
-                            </div>
-                        ))}
-                        <div className="sen-drawer-info-item">
-                            <span className="sen-drawer-info-label">Estado</span>
-                            <PillEstado activo={sensor.activo !== false} />
-                        </div>
-                    </div>
-                </div>
-
-                <div className="sen-drawer-section" style={{ display: "flex", gap: 8, borderBottom: "none" }}>
-                    <button className="sen-btn-agregar" style={{ flex: 1 }} onClick={() => onEditar(sensor)}>
+        <ModalDetalle
+            titulo={sensor.nombre || sensor.tipo}
+            subtitulo={sensor.tipo}
+            onClose={onClose}
+            footer={
+                <>
+                    <button className="sen-btn-agregar" onClick={() => onEditar(sensor)}>
                         <MdEdit /> Editar
                     </button>
-                    <button className="sen-btn-peligro" style={{ flex: 1 }} onClick={() => onEliminar(sensor)}>
+                    <button className="sen-btn-peligro" onClick={() => onEliminar(sensor)}>
                         <MdDeleteOutline /> Eliminar
                     </button>
+                </>
+            }
+        >
+            <div className="sen-drawer-section">
+                <p className="sen-section-label">Lectura actual</p>
+                {cards.length === 0 ? (
+                    <p style={{ color: "#94a3b8", fontSize: 12, margin: 0 }}>Este tipo de sensor no tiene lecturas asociadas.</p>
+                ) : (
+                    <div className="sen-modal-cards">
+                        {cards.map((card) => (
+                            <CardSensor key={card.key} card={card} valor={online ? (ultimoDoc?.[card.key] ?? 0) : null} />
+                        ))}
+                    </div>
+                )}
+            </div>
+
+            <div className="sen-drawer-section">
+                <p className="sen-section-label">Información</p>
+                <div className="sen-drawer-info-grid">
+                    {info.map(({ label, valor }) => (
+                        <div key={label} className="sen-drawer-info-item">
+                            <span className="sen-drawer-info-label">{label}</span>
+                            <span className="sen-drawer-info-val">{valor}</span>
+                        </div>
+                    ))}
+                    <div className="sen-drawer-info-item">
+                        <span className="sen-drawer-info-label">Estado</span>
+                        <PillEstado activo={sensor.activo !== false} />
+                    </div>
                 </div>
             </div>
-        </>
+        </ModalDetalle>
     );
 }
 
@@ -1248,7 +1271,7 @@ function SensorAdmin({ token, esLocal }) {
                                                         <td style={{ color: esLocal ? "#64748b" : undefined }}>{d.fecha}</td>
                                                         <td style={{ color: esLocal ? "#64748b" : undefined }}>{d.hora}</td>
                                                         <td style={{ color: "#e2e8f0" }}>{d.residente}</td>
-                                                       <td style={{ color: "#ccccd1" }}>{residenciaDe(d.location_id)}</td>
+                                                        <td style={{ color: "#ccccd1" }}>{residenciaDe(d.location_id)}</td>
                                                         {!esLocal && <td style={{ color: "#818cf8" }}>{disp?.nombre || "—"}</td>}
                                                         <td style={{ color: d.humo > 300 ? "#f97316" : "#94a3b8" }}>{d.humo}</td>
                                                         <td style={{ color: d.gas > 200 ? "#eab308" : "#94a3b8" }}>{d.gas}</td>
@@ -1706,6 +1729,10 @@ function SensorResidente({ token }) {
                                                         <td><PillEstado activo={s.activo !== false} /></td>
                                                         <td>
                                                             <div className="sen-acciones">
+                                                                <button className="sen-btn-icono" title="Ver detalle"
+                                                                    onClick={(e) => { e.stopPropagation(); setSensorDrawer(s); }}>
+                                                                    <MdVisibility size={16} />
+                                                                </button>
                                                                 <button className="sen-btn-icono" title="Editar"
                                                                     onClick={(e) => { e.stopPropagation(); setSensorEditar(s); }}>
                                                                     <MdEdit size={16} />
