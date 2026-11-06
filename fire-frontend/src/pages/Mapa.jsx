@@ -79,6 +79,9 @@ const nivelLabel = {
     SIN_DATOS: "Sin datos",
 };
 
+
+const etiquetaFiltro = (f) => (f === "todos" ? "Todas" : nivelLabel[f] || f);
+
 const OPCIONES_FILTRO = ["todos", "LOW", "MEDIUM", "HIGH", "CRITICAL", "SIN_DATOS"];
 
 function sensorOffline(u) {
@@ -498,7 +501,7 @@ export default function Mapa() {
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
                                     </svg>
-                                    {filtro === "todos" ? "Filtrar" : (filtro === "SIN_DATOS" ? "Sin datos" : filtro)}
+                                   {filtro === "todos" ? "Filtrar" : etiquetaFiltro(filtro)}
                                 </button>
                                 {mostrarFiltros && (
                                     <div className="mp-dropdown">
@@ -508,7 +511,7 @@ export default function Mapa() {
                                                 className={`mp-dropdown-item ${filtro === f ? "active" : ""}`}
                                                 onClick={() => { setFiltro(f); setMostrarFiltros(false); }}
                                             >
-                                                {f === "todos" ? "Todas" : f === "SIN_DATOS" ? "Sin datos" : f}
+                                                {etiquetaFiltro(f)}
                                             </button>
                                         ))}
                                     </div>

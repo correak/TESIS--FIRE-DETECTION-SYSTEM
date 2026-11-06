@@ -41,7 +41,7 @@ div:has(.al-page) {
 .al-table-scroll {
   overflow-x: auto;
   scrollbar-width: thin;
-  scrollbar-color: #3b3f5c transparent;
+  scrollbar-color: #222536 transparent;
 }
 
 .al-table-scroll::-webkit-scrollbar {

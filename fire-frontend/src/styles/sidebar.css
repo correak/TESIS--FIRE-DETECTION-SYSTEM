@@ -330,6 +330,21 @@
     object-fit: contain;
 }
 
+.alert-dot {
+    background: #e60606 !important;
+    color: #fff !important;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+}
+
 @media (max-width: 1024px) {
     .sidebar-container {
         width: 55px;

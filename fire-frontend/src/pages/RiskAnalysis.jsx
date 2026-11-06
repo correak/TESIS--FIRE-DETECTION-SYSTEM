@@ -104,6 +104,15 @@ function partirFechaHora(ts) {
   return { fecha, hora };
 }
 
+const fmtFechaISOLima = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+const fechaISOLima = (ts) => {
+  const d = parseFechaServidor(ts);
+  return d ? fmtFechaISOLima.format(d) : "";
+};
+
 function FechaHora({ ts }) {
   const { fecha, hora } = partirFechaHora(ts);
   return (
@@ -602,7 +611,7 @@ function HUDVectorialScanner({ selLoc }) {
     const raw = Array.isArray(selLoc?.raw_detections) ? selLoc.raw_detections : [];
     const validas = raw.filter(
       (d) => typeof d?.x_m === "number" && Number.isFinite(d.x_m) &&
-             typeof d?.y_m === "number" && Number.isFinite(d.y_m)
+        typeof d?.y_m === "number" && Number.isFinite(d.y_m)
     );
     return { detecciones: validas, descartadas: raw.length - validas.length };
   }, [sinDatos, camaraEnLinea, selLoc?.raw_detections]);
@@ -1064,7 +1073,7 @@ export function RiskSuperAdmin({ token }) {
   const histFiltrado = useMemo(() => historial.filter((h) => {
     if (!esGlobal && selLoc?.location_id && h.location_id !== selLoc.location_id) return false;
     if (filtros.nivel && h.nivel !== filtros.nivel) return false;
-    if (filtros.fecha && !h.timestamp?.includes(filtros.fecha)) return false;
+    if (filtros.fecha && fechaISOLima(h.timestamp) !== filtros.fecha) return false;
     return true;
   }), [historial, filtros, selLoc, esGlobal]);
 
@@ -1309,8 +1318,10 @@ export function RiskAdminLocal({ token }) {
 
     const filtrar = (arr) => {
       if (!cleanLocId) return arr;
-      const f = arr.filter((x) => x.location_id?.toLowerCase().includes(cleanLocId));
-      return f.length > 0 ? f : arr;
+      return arr.filter((x) => {
+        const id = x.location_id?.toLowerCase() || "";
+        return id === cleanLocId || id.startsWith(`${cleanLocId}-`);
+      });
     };
 
     const cargar = async () => {
@@ -1364,8 +1375,8 @@ export function RiskAdminLocal({ token }) {
 
   const histFiltrado = useMemo(() => historial.filter((h) => {
     if (deptoSel && h.location_id !== deptoSel) return false;
-    if (filtros.nivel && h.nivel !== filtros.nivel) return false;
-    if (!coincideFecha(h.timestamp, filtros.fecha)) return false;
+    if (filtros.nivel && !(filtros.nivel === "LOW" ? ["LOW", "NORMAL"].includes(h.nivel) : h.nivel === filtros.nivel)) return false;
+    if (filtros.fecha && fechaISOLima(h.timestamp) !== filtros.fecha) return false;
     return true;
   }), [historial, deptoSel, filtros]);
 

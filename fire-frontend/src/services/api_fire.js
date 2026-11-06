@@ -1,35 +1,28 @@
 import axios from "axios";
+import { reportarFalloRed, reportarExito } from "../utils/serverStatus";
 
 const API = axios.create({
   baseURL: import.meta.env.VITE_API_URL,
 });
 
-// Adjunta el token a cada petición
 API.interceptors.request.use((config) => {
   const token = localStorage.getItem("access_token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
-// Detecta cuando el backend no responde y avisa a toda la app
-let serverDownNotified = false;
-
 API.interceptors.response.use(
   (response) => {
-    // El servidor respondió: permitimos avisar de nuevo si se cae otra vez
-    serverDownNotified = false;
+    reportarExito();
     return response;
   },
   (error) => {
-    const isServerDown =
-      !error.response ||
-      error.code === "ERR_NETWORK" ||
-      error.response?.status >= 502;
+    const status = error.response?.status;
+    const sinRespuesta = !error.response && !axios.isCancel(error);
+    const servidorMalo = [502, 503, 504].includes(status);
 
-    // Evita abrir el modal varias veces si fallan peticiones simultáneas
-    if (isServerDown && !serverDownNotified) {
-      serverDownNotified = true;
-      window.dispatchEvent(new CustomEvent("firesy:server-down"));
+    if (sinRespuesta || error.code === "ERR_NETWORK" || servidorMalo) {
+      reportarFalloRed();
     }
     return Promise.reject(error);
   }

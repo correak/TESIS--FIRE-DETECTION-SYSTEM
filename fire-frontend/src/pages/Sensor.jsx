@@ -105,6 +105,7 @@ const ESTILO_PILL_VERIFICANDO = {
 const authHeaders = (token) => ({ Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" });
 
 const aISO = (ts) => (/Z$|[+-]\d{2}:?\d{2}$/.test(ts) ? ts : `${ts}Z`);
+const norm = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 function sensorOffline(obj) {
     if (!obj) return true;
@@ -1033,21 +1034,22 @@ function SensorAdmin({ token, esLocal }) {
         });
         return rows
             .filter((r) => {
-                if (filtros.residente && !r.residente.toLowerCase().includes(filtros.residente.toLowerCase())) return false;
+                if (tab !== "historial") return true;
+                if (filtros.residente && !norm(r.residente).includes(norm(filtros.residente))) return false;
                 if (filtros.locationId && r.location_id !== filtros.locationId) return false;
                 if (filtros.nivel && (r.nivel || "LOW") !== filtros.nivel) return false;
-                if (filtros.fechaDesde && r.fechaISO < filtros.fechaDesde) return false;
-                if (filtros.fechaHasta && r.fechaISO > filtros.fechaHasta) return false;
+                if (filtros.fechaDesde && (!r.fechaISO || r.fechaISO < filtros.fechaDesde)) return false;
+                if (filtros.fechaHasta && (!r.fechaISO || r.fechaISO > filtros.fechaHasta)) return false;
                 return true;
             })
             .sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
-    }, [liveData, historialMap, filtros]);
+    }, [liveData, historialMap, filtros, tab]);
 
     const totalPaginas = Math.max(1, Math.ceil(historialFiltrado.length / filasPorPagina));
     const historialPaginado = historialFiltrado.slice((pagina - 1) * filasPorPagina, pagina * filasPorPagina);
 
     const dispositivosFiltrados = useMemo(() => dispositivos.filter((d) => {
-        if (filtros.residente && !d.nombre?.toLowerCase().includes(filtros.residente.toLowerCase())) return false;
+        if (filtros.residente && !norm(d.nombre).includes(norm(filtros.residente))) return false;
         if (filtros.locationId && d.location_id !== filtros.locationId) return false;
         if (filtros.nivel) {
             const online = !sensorOffline(liveData.find((l) => l.location_id === d.location_id));
@@ -1231,7 +1233,7 @@ function SensorAdmin({ token, esLocal }) {
                                     <label className="sen-filtro-label">Residencia</label>
                                     <select className="sen-filtro-select" value={filtros.locationId} onChange={setFiltro("locationId")}>
                                         <option value="">Todas</option>
-                                        {locations.map((l) => <option key={l} value={l}>{residenciaDe(l)}</option>)}
+                                        {locationsFiltro.map((l) => <option key={l} value={l}>{etiquetaFiltro(l)}</option>)}
                                     </select>
                                 </div>
                                 <div className="sen-filtro-field">
@@ -1246,11 +1248,13 @@ function SensorAdmin({ token, esLocal }) {
                                 </div>
                                 <div className="sen-filtro-field">
                                     <label className="sen-filtro-label">Desde</label>
-                                    <input type="date" className="sen-filtro-input" value={filtros.fechaDesde} onChange={setFiltro("fechaDesde")} />
+                                    <input type="date" className="sen-filtro-input" value={filtros.fechaDesde}
+                                        max={filtros.fechaHasta || undefined} onChange={setFiltro("fechaDesde")} />
                                 </div>
                                 <div className="sen-filtro-field">
                                     <label className="sen-filtro-label">Hasta</label>
-                                    <input type="date" className="sen-filtro-input" value={filtros.fechaHasta} onChange={setFiltro("fechaHasta")} />
+                                    <input type="date" className="sen-filtro-input" value={filtros.fechaHasta}
+                                        min={filtros.fechaDesde || undefined} onChange={setFiltro("fechaHasta")} />
                                 </div>
                                 <BotonLimpiar onClick={limpiar} />
                             </div>
@@ -1487,7 +1491,7 @@ function SensorResidente({ token }) {
     const exportarCSV = () => {
         const cols = ["fecha", "hora", "humo", "gas", "temperatura", "co", "humedad", "aire", "nivel"];
         const valor = (d, c) => (c === "nivel" ? (NIVEL_TEXTO[d.nivel || "LOW"] || d.nivel) : d[c] ?? "");
-        const filas = [...historial].reverse().map((d) => cols.map((c) => valor(d, c)).join(","));
+        const filas = historialFiltrado.map((d) => cols.map((c) => valor(d, c)).join(","));
         const blob = new Blob(["\uFEFF" + [cols.join(","), ...filas].join("\n")], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         Object.assign(document.createElement("a"), { href: url, download: `sensores_${locationId}_${Date.now()}.csv` }).click();

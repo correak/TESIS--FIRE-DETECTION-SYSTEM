@@ -26,11 +26,14 @@ import AddCameraModal from "../components/modal/AddCameraModal";
 import ModalAviso from "../components/modal/ModalAviso";
 import * as XLSX from "xlsx-js-style";
 import { urlSnapshotProxy, urlStreamProxy } from "../utils/camUrl.js";
+import { servidorCaido } from "../utils/serverStatus";
 
 const estadoCache = {};
 
 const COLOR_SIN_DATO = "#64748b";
 const UMBRAL_OFFLINE_SEG = 45;
+// Cada cuánto se analiza un frame con la IA (ms). Más alto = menos carga sobre la cámara.
+const INTERVALO_DETECCION = 3000;
 
 const ESTILO_BADGE_SIN_DATOS = {
     color: COLOR_SIN_DATO,
@@ -109,11 +112,12 @@ function LocalCameraStream({ facingMode = "user", paused }) {
     );
 }
 
-function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData }) {
+function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData, oculto }) {
     const hasDetections = cam.detections?.length > 0;
     const maxConf = hasDetections ? Math.max(...cam.detections.map(d => d.conf)) : 0;
     const isAlert = hasDetections && maxConf > 50;
     const estaOffline = cam.status === "offline";
+    const verificando = !!cam.verificando && !estaOffline;
 
     const nivelColor = (nivel) => {
         if (nivel === "CRITICAL") return "#ff0404";
@@ -144,17 +148,21 @@ function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <span style={{
                         fontSize: 11, fontWeight: 600, padding: "3px 12px", borderRadius: 99,
-                        background: cam.status === "online" ? "rgba(37, 34, 65, 0.64)" : "rgba(29, 9, 9, 0.15)",
-                        color: cam.status === "online" ? "#d5f0dd" : "#f1dede",
-                        border: `1px solid ${cam.status === "online" ? "rgba(10, 194, 34, 0.82)" : "rgba(239,68,68,0.3)"}`,
+                        background: verificando ? "rgba(37, 34, 65, 0.64)"
+                            : cam.status === "online" ? "rgba(37, 34, 65, 0.64)" : "rgba(29, 9, 9, 0.15)",
+                        color: verificando ? "#f8edc0"
+                            : cam.status === "online" ? "#d5f0dd" : "#f1dede",
+                        border: `1px solid ${verificando ? "rgba(234, 178, 8, 0.7)"
+                            : cam.status === "online" ? "rgba(10, 194, 34, 0.82)" : "rgba(239,68,68,0.3)"}`,
                         display: "flex", alignItems: "center", gap: 6
                     }}>
                         <span style={{
                             width: 7, height: 7, borderRadius: "50%",
-                            background: cam.status === "online" ? "#00ff40" : "#ef4444",
-                            boxShadow: cam.status === "online" ? "0 0 6px rgba(23, 255, 2, 0.38)" : "none"
+                            background: verificando ? "#eab308"
+                                : cam.status === "online" ? "#00ff40" : "#ef4444",
+                            boxShadow: !verificando && cam.status === "online" ? "0 0 6px rgba(23, 255, 2, 0.38)" : "none"
                         }} />
-                        {cam.status === "online" ? "En vivo" : "Offline"}
+                        {verificando ? "Verificando" : cam.status === "online" ? "En vivo" : "Offline"}
                     </span>
                 </div>
 
@@ -206,6 +214,12 @@ function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData
                             </div>
                         )}
                     </>
+                ) : oculto ? (
+                    // El modal está mostrando esta cámara: no pedimos snapshots para no saturarla
+                    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, color: "#94a3b8" }}>
+                        <BiSolidWebcam size={30} opacity={0.6} />
+                        <span style={{ fontSize: 12, fontWeight: 600 }}>Viendo en vivo</span>
+                    </div>
                 ) : (
                     <>
                         <CameraImage
@@ -217,6 +231,18 @@ function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData
                                     : "none"
                             }}
                         />
+
+                        {verificando && (
+                            <div style={{
+                                position: "absolute", inset: 0, background: "#020617",
+                                display: "flex", flexDirection: "column",
+                                alignItems: "center", justifyContent: "center", gap: 10,
+                                color: "#94a3b8", zIndex: 2,
+                            }}>
+                                <div className="cam-spinner" />
+                                <span style={{ fontSize: 12, fontWeight: 600 }}>Verificando conexión...</span>
+                            </div>
+                        )}
 
                         {hasDetections && cam.detections.slice(0, 1).map((d, i) => (
                             <div key={i} style={{
@@ -291,7 +317,17 @@ function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData
 
 function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes, onToggleBoxes, frameDims }) {
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [reintento, setReintento] = useState(0);
     const videoContainerRef = useRef(null);
+    const timerReintento = useRef(null);
+
+    // Limpia el reintento pendiente al cerrar el modal
+    useEffect(() => () => clearTimeout(timerReintento.current), []);
+
+    const handleErrorStream = () => {
+        clearTimeout(timerReintento.current);
+        timerReintento.current = setTimeout(() => setReintento(n => n + 1), 2000);
+    };
 
     const toggleFullscreen = () => {
         if (!document.fullscreenElement) {
@@ -393,7 +429,9 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
                         </>
                     ) : (
                         <img
+                            key={reintento}
                             src={cam.videoUrl}
+                            onError={handleErrorStream}
                             alt="stream en vivo"
                             style={{
                                 display: "block", width: "100%", height: "100%", objectFit: "cover",
@@ -576,7 +614,6 @@ function StreamPanel({ row, role, onClose }) {
     const [descargandoMP4, setDescargandoMP4] = useState(false);
     const puedeVer = ["CRITICAL", "HIGH"].includes(row.nivel) || role === "superadmin" || role === "adminlocal";
     const res = row.residencia || {};
-    console.log("row", row);
 
     const handleDescargarImagen = () => {
         if (!row.frame_b64) return;
@@ -827,6 +864,7 @@ function HistorialDetecciones() {
     const [aviso, setAviso] = useState(null);
 
     const cargarLive = async () => {
+        if (document.hidden || servidorCaido()) return;
         try {
             const res = await obtenerMonitorLive();
             setResidentes(res.data || []);
@@ -1255,7 +1293,8 @@ function VistaResidente() {
                 snapshotUrl: c.url_stream ? urlSnapshotProxy(c.url_stream) : null,
                 type: c.tipo === "rgb" ? "RGB" : "Térmica",
                 isLocal: !c.url_stream,
-                status: c.url_stream ? (estadoCache[c.id] ?? "online") : "online",
+                status: c.url_stream ? (c.activa ? "online" : "offline") : "online",
+                verificando: false,
                 recording: false, detections: [], temp: null, area: null, nv: false,
                 filtroTermico: c.filtro_termico || false,
             }));
@@ -1297,7 +1336,7 @@ function VistaResidente() {
 
         const ciclo = async () => {
             try {
-                if (document.hidden) return;
+                if (document.hidden || servidorCaido()) return;
                 const res = await detectarStream(
                     construirStreamUrl(selected.ip),
                     locationId,
@@ -1306,6 +1345,10 @@ function VistaResidente() {
                 );
                 if (cancelado) return;
                 fallos = 0;
+                estadoCache[selected.id] = "online";
+                setCameras(prev => prev.map(c =>
+                    c.id === selected.id ? { ...c, status: "online", verificando: false } : c
+                ));
 
                 setRiskData(res.data.risk);
                 const detecciones = res.data.detecciones.map(d => ({
@@ -1335,16 +1378,27 @@ function VistaResidente() {
                 }
             } catch (err) {
                 if (cancelado) return;
+                if (err.response?.status === 429) return;
+
                 fallos += 1;
                 console.error(`Error detectando stream (${fallos}/3):`, err.response?.status, err.response?.data);
+
                 if (fallos >= 3) {
+                    estadoCache[selected.id] = "offline";
                     setCameras(prev => prev.map(c =>
-                        c.id === selected.id ? { ...c, detections: [] } : c
+                        c.id === selected.id
+                            ? { ...c, detections: [], status: "offline", verificando: false }
+                            : c
                     ));
+                    setStreamCamera(prev => prev?.id === selected.id ? { ...prev, status: "offline" } : prev);
                     setRiskData(null);
+                } else {
+                    setCameras(prev => prev.map(c =>
+                        c.id === selected.id ? { ...c, verificando: true } : c
+                    ));
                 }
             } finally {
-                if (!cancelado) timer = setTimeout(ciclo, 2000);
+                if (!cancelado) timer = setTimeout(ciclo, INTERVALO_DETECCION);
             }
         };
 
@@ -1398,7 +1452,7 @@ function VistaResidente() {
         let cancelado = false;
 
         const sincronizar = async () => {
-            if (document.hidden) return;
+            if (document.hidden || servidorCaido()) return;
             try {
                 const res = await obtenerCamarasUsuario();
                 if (cancelado) return;
@@ -1594,6 +1648,7 @@ function VistaResidente() {
                                 paused={!!pausedCams[cam.id]}
                                 onViewStream={(c) => { setSelected(c); setStreamCamera(c); }}
                                 riskData={cam.id === selected?.id ? riskData : null}
+                                oculto={streamCamera?.id === cam.id}
                             />
                         ))}
                     </div>

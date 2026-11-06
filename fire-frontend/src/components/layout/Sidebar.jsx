@@ -2,12 +2,12 @@ import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FaBars } from "react-icons/fa";
 import { GrNext } from "react-icons/gr";
-import { 
-    RiSettingsLine, 
-    RiNotificationFill, 
+import {
+    RiSettingsLine,
+    RiNotificationFill,
     RiLogoutCircleRLine
 } from "react-icons/ri";
-import { 
+import {
     BiSolidWebcam,
     BiSupport,
     BiLineChart
@@ -19,6 +19,7 @@ import { getRole, removeToken, getNombre } from "../../utils/auth";
 import logo from "../../assets/images/firesy_icon2.png";
 import logoIcon from "../../assets/images/flint_ver4.png";
 import "../../styles/sidebar.css";
+import { marcarAlertasVistas, getUltimaVisita, parseTs } from "../../utils/alertasVisita";
 
 export default function Sidebar() {
     const location = useLocation();
@@ -32,44 +33,38 @@ export default function Sidebar() {
         setUserName(getNombre());
     }, []);
 
-    const parseTimestamp = (ts) => {
-        if (!ts) return null;
-        const [fecha, hora] = ts.split(" ");
-        const [dia, mes, anio] = fecha.split("/").map(Number);
-        const [h, m, s] = (hora || "0:0:0").split(":").map(Number);
-        return new Date(anio, mes - 1, dia, h, m, s);
-    };
-
     useEffect(() => {
-        const fetchAlertCount = async () => {
+        if (location.pathname === "/alertas") {
+            marcarAlertasVistas();
+            setAlertCount(0);
+            return;
+        }
+
+        let cancelado = false;
+        const cargar = async () => {
+            if (document.hidden) return;
             try {
                 const token = localStorage.getItem("access_token");
                 const res = await fetch(`${import.meta.env.VITE_API_URL}/alertas/historial?page=1&limit=50`, {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                        "ngrok-skip-browser-warning": "true"
-                    },
+                    headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
                 });
-                if (!res.ok) return;
+                if (!res.ok || cancelado) return;
                 const data = await res.json();
-                const lista = data?.data || [];
-
-                const ultimaVisitaStr = localStorage.getItem("ultima_visita_alertas");
-                const ultimaVisita = ultimaVisitaStr ? new Date(ultimaVisitaStr) : new Date(0);
-
-                const nuevas = lista.filter(a => {
-                    const fechaAlerta = parseTimestamp(a.timestamp);
-                    return fechaAlerta && fechaAlerta > ultimaVisita;
+                const ultima = getUltimaVisita();
+                const nuevas = (data?.data || []).filter((a) => {
+                    const f = parseTs(a.timestamp);
+                    return f && f > ultima;
                 });
-
-                setAlertCount(nuevas.length);
+                if (!cancelado) setAlertCount(nuevas.length);
             } catch (e) {
                 console.error("Error al cargar conteo de alertas:", e);
             }
         };
-        fetchAlertCount();
-    }, [location.pathname]);
 
+        cargar();
+        const iv = setInterval(cargar, 15000);
+        return () => { cancelado = true; clearInterval(iv); };
+    }, [location.pathname]);
     const handleLogout = () => {
         removeToken();
         navigate("/login");
@@ -138,7 +133,7 @@ export default function Sidebar() {
                                 <span className="nav-icon">{item.icon}</span>
                                 <span className="nav-text">{item.name}</span>
                                 {item.name === "Alertas" && alertCount > 0 && (
-                                    <span className="alert-dot">{alertCount}</span>
+                                    <span className="alert-dot">{alertCount >= 50 ? "50+" : alertCount}</span>
                                 )}
                             </Link>
                         ))}

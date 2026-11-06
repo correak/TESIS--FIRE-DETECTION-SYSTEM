@@ -36,6 +36,12 @@ MODELO_FISICO_VACIO = {
     "pct_flashover": 0, "t_flashover_min": 0, "Q_flashover_kW": 0,
 }
 
+UMBRAL_CAMARA_SEG = 30
+
+def _camara_activa(c, ts, ahora) -> bool:
+    ref = _ref(c, ts)
+    return ref is not None and (ahora - ref).total_seconds() < UMBRAL_CAMARA_SEG
+
 def _hora_lima(ts) -> str:
     if not ts:
         return "—"
@@ -67,7 +73,14 @@ async def registrar_camara(data: CameraCreate, current_user: dict = Depends(get_
 @router.get("/cameras/user/me")
 async def listar_camaras_usuario(request: Request, current_user: dict = Depends(get_current_user)):
     cameras = await get_cameras_by_user(current_user["_id"])
-    return [con_proxy(c, request) for c in cameras]
+    ahora = datetime.now(timezone.utc)
+
+    resultado = []
+    for c in cameras:
+        if c.get("url_stream"):
+            c["activa"] = _camara_activa(c, None, ahora)
+        resultado.append(con_proxy(c, request))
+    return resultado
 
 @router.get("/cameras/{location_id}")
 async def listar_camaras(location_id: str):
@@ -538,10 +551,10 @@ async def monitor_live(request: Request, current_user: dict = Depends(get_curren
                     "nombre":          c.get("nombre", "—"),
                     "tipo":            c.get("tipo", "rgb").upper(),
                     "ubicacion":       c.get("ubicacion", "—"),
-                    "activa":          ref is not None and (ahora - ref).total_seconds() < 30,
+                    "activa":          _camara_activa(c, ts, ahora),
                     "ultima_conexion": ref.astimezone(TZ_LIMA).strftime("%d/%m/%Y %H:%M:%S") if ref else None,
                     "url_stream":      c.get("url_stream"),
-                }, request) for c, ref in zip(camaras_docs, refs)],
+                }, request) for c, ts, ref in zip(camaras_docs, ultimas, refs)],
 
                 "lat":       vivienda.get("lat"),
                 "lng":       vivienda.get("lng"),

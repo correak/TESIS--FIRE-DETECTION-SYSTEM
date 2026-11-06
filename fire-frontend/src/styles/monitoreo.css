@@ -1462,3 +1462,14 @@
         width: 100% !important;
     }
 }
+
+@keyframes camSpin { to { transform: rotate(360deg); } }
+
+.cam-spinner {
+    width: 28px;
+    height: 28px;
+    border: 3px solid rgba(148, 163, 184, 0.25);
+    border-top-color: #a855f7;
+    border-radius: 50%;
+    animation: camSpin 0.9s linear infinite;
+}

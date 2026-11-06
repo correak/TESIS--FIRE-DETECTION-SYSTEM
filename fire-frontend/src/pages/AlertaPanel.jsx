@@ -17,6 +17,7 @@ import totalAlertIcon from "../assets/images/alert_log_b.png";
 import alertLOGIcon from "../assets/images/alerta_logg.png";
 import firesyIcon from "../assets/images/fireSy (9).png";
 import ModalMessage from "../components/modal/ModalMessage";
+import { marcarAlertasVistas } from "../utils/alertasVisita";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -67,6 +68,13 @@ const ROLES = {
     vacioActivas: "Sin alertas activas",
     vacioHistorial: "Sin historial",
   },
+};
+
+const fechaISODe = (ts) => {
+  const m = String(ts || "").match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  const d = parseTimestamp(ts);
+  return d ? d.toLocaleDateString("en-CA", { timeZone: "America/Lima" }) : "";
 };
 
 function parseTimestamp(timestamp) {
@@ -687,9 +695,18 @@ function PanelFiltros({ filtros, setFiltros, mostrarEstado, departamentos = [], 
         {mostrarDepto && campo("Nº Departamento", (
           <select className="al-input" value={filtros.depto} onChange={set("depto")}>
             <option value="">Todos los departamentos</option>
-            {departamentos.map((id) => (
-              <option key={id} value={id}>{numeroDepto(id)}</option>
+            {departamentos.map(({ id, label }) => (
+              <option key={id} value={id}>{label}</option>
             ))}
+          </select>
+        ))}
+        {campo("Nivel", (
+          <select className="al-input" value={filtros.nivel} onChange={set("nivel")}>
+            <option value="">Todos los niveles</option>
+            <option value="CRITICAL">Crítico</option>
+            <option value="HIGH">Alto</option>
+            <option value="MEDIUM">Medio</option>
+            <option value="LOW">Bajo</option>
           </select>
         ))}
         {campo("Canal", (
@@ -858,7 +875,7 @@ function useAlertasPanel(token, notaDefault) {
   useEffect(() => { tabRef.current = tab; }, [tab]);
   useEffect(() => { liveRef.current = liveOn; }, [liveOn]);
   useEffect(() => { fetchActivasRef.current = fetchActivas; }, [fetchActivas]);
-
+  useEffect(() => { setPageActivas(1); setPageHist(1); }, [filtros]);
   useEffect(() => {
     const tick = async () => {
       if (!liveRef.current || document.hidden) return;
@@ -883,11 +900,11 @@ function useAlertasPanel(token, notaDefault) {
   const aplicarFiltros = useCallback((lista) => lista.filter((a) => {
     if (filtros.nivel && a.nivel !== filtros.nivel) return false;
     if (filtros.canal && !(a.canal || []).includes(filtros.canal)) return false;
-    if (filtros.fecha && !a.timestamp?.includes(filtros.fecha.split("-").reverse().join("/"))) return false;
-    if (filtros.estado && getEstadoDespacho(a) !== filtros.estado) return false;
+    if (filtros.fecha && fechaISODe(a.timestamp) !== filtros.fecha) return false;
+    if (filtros.estado && tab === "historial" && getEstadoDespacho(a) !== filtros.estado) return false;
     if (filtros.depto && a.location_id !== filtros.depto) return false;
     return true;
-  }), [filtros]);
+  }), [filtros, tab]);
 
   const nombrePorDepto = useMemo(() => {
     const m = new Map();
@@ -906,11 +923,17 @@ function useAlertasPanel(token, notaDefault) {
     [nombrePorDepto]
   );
 
-  const departamentos = useMemo(
-    () => [...new Set([...activas, ...historial].map((a) => a.location_id).filter(Boolean))]
-      .sort((a, b) => numeroDepto(a).localeCompare(numeroDepto(b), undefined, { numeric: true })),
-    [activas, historial]
-  );
+  const departamentos = useMemo(() => {
+    const mapa = new Map();
+    [...activas, ...historial].forEach((a) => {
+      if (!a.location_id || mapa.has(a.location_id)) return;
+      const res = getResidencia(a);
+      mapa.set(a.location_id, `${res ? res + " · " : ""}${residenciaCorta(a.location_id)}`);
+    });
+    return [...mapa.entries()]
+      .map(([id, label]) => ({ id, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  }, [activas, historial]);
 
   const activasFiltradas = useMemo(() => aplicarFiltros(conNombre(activas)), [activas, aplicarFiltros, conNombre]);
   const historialFiltrado = useMemo(() => aplicarFiltros(conNombre(historial)), [historial, aplicarFiltros, conNombre]);
@@ -978,7 +1001,7 @@ function AlertasAdmin({ token, rolKey }) {
   const rol = ROLES[rolKey];
   const esSuperAdmin = rolKey === "superadmin";
   const p = useAlertasPanel(token, rol.notaDefault);
-
+  const hayFiltros = Object.values(p.filtros).some(Boolean);
   const acciones = (
     <>
       <button className={`al-btn-refresh ${p.liveOn ? "activo" : ""}`} onClick={() => p.setLiveOn((v) => !v)}>
@@ -1008,8 +1031,10 @@ function AlertasAdmin({ token, rolKey }) {
             : (
               <>
                 <TablaAlertas alertas={p.activasFiltradas} onVer={p.setDetalle} mostrarResidencia={esSuperAdmin} />
-                <Paginador page={p.pageActivas} pages={p.pagesActivas} rowsPerPage={p.rowsActivas}
-                  onPageChange={p.setPageActivas} onRowsPerPageChange={(n) => { p.setRowsActivas(n); p.setPageActivas(1); }} />
+                {!hayFiltros && (
+                  <Paginador page={p.pageActivas} pages={p.pagesActivas} rowsPerPage={p.rowsActivas}
+                    onPageChange={p.setPageActivas} onRowsPerPageChange={(n) => { p.setRowsActivas(n); p.setPageActivas(1); }} />
+                )}
               </>
             )
       ) : (
@@ -1018,8 +1043,10 @@ function AlertasAdmin({ token, rolKey }) {
             : (
               <>
                 <TablaAlertas alertas={p.historialFiltrado} onVer={p.setDetalle} historial mostrarResidencia={esSuperAdmin} />
-                <Paginador page={p.pageHist} pages={p.pagesHist} rowsPerPage={p.rowsHist}
-                  onPageChange={p.setPageHist} onRowsPerPageChange={(n) => { p.setRowsHist(n); p.setPageHist(1); }} />
+                {!hayFiltros && (
+                  <Paginador page={p.pageHist} pages={p.pagesHist} rowsPerPage={p.rowsHist}
+                    onPageChange={p.setPageHist} onRowsPerPageChange={(n) => { p.setRowsHist(n); p.setPageHist(1); }} />
+                )}
               </>
             )
       )}
@@ -1220,7 +1247,8 @@ export default function AlertaPanel() {
   const token = localStorage.getItem("access_token");
 
   useEffect(() => {
-    localStorage.setItem("ultima_visita_alertas", new Date().toISOString());
+    marcarAlertasVistas();
+    return () => marcarAlertasVistas(); 
   }, []);
 
   let contenido;
