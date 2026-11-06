@@ -1,30 +1,27 @@
-from app.database.mongo import db
 from datetime import datetime, timezone
 from bson import ObjectId
 from bson.errors import InvalidId
-
+from app.database.mongo import db
 
 async def registrar_dispositivo(data: dict, user_id: str):
     doc = {
-        "nombre":           data.get("nombre"),
-        # normalizado
-        "tipo":             (data.get("tipo") or "esp32").lower(),
-        "location_id":      data.get("location_id"),
+        "nombre": data.get("nombre"),
+        "tipo": (data.get("tipo") or "esp32").lower(),
+        "location_id": data.get("location_id"),
         "ubicacion_fisica": data.get("ubicacion_fisica"),
-        "lat":              data.get("lat"),
-        "lng":              data.get("lng"),
-        "mac_address":      data.get("mac_address"),
-        "sensores":         list(dict.fromkeys(
+        "lat": data.get("lat"),
+        "lng": data.get("lng"),
+        "mac_address": data.get("mac_address"),
+        "sensores": list(dict.fromkeys(
             s.strip().upper() for s in (data.get("sensores") or []) if s and s.strip()
         )),
-        "activo":           True,
-        "user_id":          user_id,
-        "fecha_registro":   datetime.now(timezone.utc),
+        "activo": True,
+        "user_id": user_id,
+        "fecha_registro": datetime.now(timezone.utc),
     }
     result = await db.dispositivos_iot.insert_one(doc)
     doc["_id"] = str(result.inserted_id)
     return doc
-
 
 async def get_dispositivos_por_location(location_id: str | None):
     if not location_id:
@@ -34,13 +31,11 @@ async def get_dispositivos_por_location(location_id: str | None):
         d["_id"] = str(d["_id"])
     return docs
 
-
 async def get_todos_dispositivos():
     docs = await db.dispositivos_iot.find().to_list(200)
     for d in docs:
         d["_id"] = str(d["_id"])
     return docs
-
 
 async def get_dispositivo(dispositivo_id: str):
     try:
@@ -48,7 +43,6 @@ async def get_dispositivo(dispositivo_id: str):
     except (InvalidId, TypeError):
         return None
     return await db.dispositivos_iot.find_one({"_id": oid})
-
 
 async def toggle_activo(dispositivo_id: str, activo: bool):
     try:

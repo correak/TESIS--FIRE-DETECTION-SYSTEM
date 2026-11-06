@@ -1,7 +1,6 @@
 import re
 
 def regex_complejo(prefijo: str) -> dict:
-    """Coincide con 'prefijo' exacto o 'prefijo-lo-que-sea', sin confundir A-1 con A-10."""
     return {"$regex": f"^{re.escape(prefijo)}(-|$)"}
 
 def puede_ver_location(user: dict, location_id: str) -> bool:

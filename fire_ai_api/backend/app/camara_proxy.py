@@ -5,7 +5,6 @@ from fastapi.responses import Response, StreamingResponse
 
 router = APIRouter(prefix="/cam", tags=["proxy-camaras"])
 
-
 def check(ip: str):
     try:
         if not ipaddress.ip_address(ip).is_private:

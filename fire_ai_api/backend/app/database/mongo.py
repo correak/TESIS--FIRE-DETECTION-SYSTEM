@@ -22,10 +22,8 @@ users_collection = db["users"]
 
 
 async def sync_to_atlas(collection_name, document):
-    """Sincroniza un documento individual con la base configurada."""
     document = document.copy()
     document.pop("frame_b64", None)
-
     try:
         await db[collection_name].replace_one(
             {"_id": document["_id"]},

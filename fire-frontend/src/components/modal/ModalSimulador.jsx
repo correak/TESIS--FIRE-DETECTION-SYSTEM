@@ -31,7 +31,6 @@ const formatearTiempo = (seg) => {
     return `${h}:${m}:${s}`;
 };
 
-/* Estilos propios del modal (no dependen de sensor.css) */
 const CSS = `
 .simm-overlay {
     position: fixed; inset: 0; z-index: 99998;
@@ -154,11 +153,11 @@ const CSS = `
 
 export default function ModalSimulador({ token, locationId = null, onClose }) {
     const [escenario, setEscenario] = useState("normal");
-    const [intervalo, setIntervalo] = useState("");        // opcional
+    const [intervalo, setIntervalo] = useState("");        
     const [estado, setEstado] = useState(null);
     const [cargando, setCargando] = useState(false);
     const [error, setError] = useState("");
-    const [inicio, setInicio] = useState(null);            // ms del arranque (cronómetro)
+    const [inicio, setInicio] = useState(null);            
     const [segundos, setSegundos] = useState(0);
 
     const headers = {
@@ -183,10 +182,8 @@ export default function ModalSimulador({ token, locationId = null, onClose }) {
         } catch (e) {
             setError(e.message);
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [qs, token]);
 
-    // Consulta el estado cada 3 s mientras el modal está abierto
     useEffect(() => {
         cargarEstado();
         const iv = setInterval(cargarEstado, 3000);
@@ -195,7 +192,6 @@ export default function ModalSimulador({ token, locationId = null, onClose }) {
 
     const corriendo = !!estado?.corriendo;
 
-    // Cronómetro: si el simulador ya venía corriendo, estima el inicio con iteración × intervalo
     useEffect(() => {
         if (!corriendo) { setInicio(null); setSegundos(0); return; }
         setInicio((prev) => prev ?? Date.now() - (estado.iteracion || 0) * (estado.intervalo || INTERVALO_DEFECTO) * 1000);
@@ -230,12 +226,12 @@ export default function ModalSimulador({ token, locationId = null, onClose }) {
 
     const iniciar = async () => {
         const n = Number(intervalo);
-        const valor = n >= 1 ? n : INTERVALO_DEFECTO;      // vacío o inválido → 5 s
+        const valor = n >= 1 ? n : INTERVALO_DEFECTO;      
         const ok = await llamar(`${API}/simulador/iniciar`, {
             method: "POST",
             body: JSON.stringify({ location_id: locationId, escenario, intervalo: valor }),
         });
-        if (ok) setInicio(Date.now());                      // reinicia el cronómetro
+        if (ok) setInicio(Date.now());                     
     };
 
     const detener = () => llamar(`${API}/simulador/detener${qs}`, { method: "POST" });
@@ -274,7 +270,6 @@ export default function ModalSimulador({ token, locationId = null, onClose }) {
                         <span className="simm-aviso-emoji" role="img" aria-label="Pruebas">🧪</span>
                     </div>
 
-                    {/* Cronómetro */}
                     <div className={`simm-crono ${corriendo ? "on" : ""}`}>
                         <span className="simm-tiempo">{formatearTiempo(segundos)}</span>
                         <span className="simm-badge">

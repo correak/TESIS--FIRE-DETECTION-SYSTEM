@@ -1,3 +1,5 @@
+##simulador .py ejecutar en terminal
+
 import asyncio
 import random
 import httpx

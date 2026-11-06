@@ -1,7 +1,7 @@
-import onnxruntime as ort
+from pathlib import Path
 import numpy as np
 import cv2
-from pathlib import Path
+import onnxruntime as ort
 
 BASE = Path(__file__).parent
 
@@ -12,14 +12,12 @@ class YOLOOnnxDetector:
         self.input_name = self.session.get_inputs()[0].name
         self.conf_threshold = conf_threshold
 
- # preprocesamiento de imagen para adaptarla al formato de entrada del modelo
     def preprocess(self, frame: np.ndarray) -> np.ndarray:
         img = cv2.resize(frame, (640, 640))
         img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
         img = np.transpose(img, (2, 0, 1))
         return np.expand_dims(img, axis=0)
 
-# postprocesamiento de las salidas del modelo para obtener cajas, puntuaciones y clases detectadas
     def predict(self, frame: np.ndarray) -> list[dict]:
         h, w = frame.shape[:2]
         outputs = self.session.run(
@@ -33,7 +31,7 @@ class YOLOOnnxDetector:
             class_id = int(np.argmax(class_scores))
             confidence = float(class_scores[class_id])
 
-            umbral = 0.4 if class_id == 1 else 0.6  # humo más sensible
+            umbral = 0.4 if class_id == 1 else 0.6  
             if confidence < umbral:
                 continue
 
@@ -48,7 +46,6 @@ class YOLOOnnxDetector:
                 "class_id":   class_id
             })
 
-        # eliminar cajas duplicadas
         if not results:
             return []
 
@@ -63,8 +60,6 @@ class YOLOOnnxDetector:
 
         return [results[i] for i in indices.flatten()]
 
-
-# el umbral esta en 0.6 para reducir falsos positivos en este caso 
 rgb_detector = YOLOOnnxDetector(
     BASE / "models" / "rgb_best.onnx", conf_threshold=0.6)
 

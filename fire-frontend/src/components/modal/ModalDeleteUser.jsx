@@ -3,9 +3,6 @@ import { createPortal } from 'react-dom';
 import alertaHumo from '../../assets/images/alerta_humo.png';
 import firesyIcon from '../../assets/images/fireSy (9).png';
 
-// Sirve como confirmación genérica. Por defecto se comporta igual que antes
-// (botón rojo "Eliminar"); con las props opcionales también sirve para otras
-// confirmaciones, por ejemplo cambiar el rol de un usuario.
 export default function ModalDeleteUser({
   isOpen,
   onClose,
@@ -73,7 +70,6 @@ export default function ModalDeleteUser({
             display: 'flex', flexDirection: 'column', alignItems: 'center',
           }}
         >
-          {/* Logo FireSy */}
           <div style={{ marginBottom: 20 }}>
             <img
               src={firesyIcon}
@@ -82,7 +78,6 @@ export default function ModalDeleteUser({
             />
           </div>
 
-          {/* Icono de Alerta Redondo */}
           <div style={{ marginBottom: 16 }}>
             <img
               src={alertaHumo}

@@ -1,27 +1,23 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { FaSignOutAlt, FaBars, FaTimes } from "react-icons/fa";
-import {
-    BsGrid1X2, BsCameraVideo, BsFire, BsBell,
-    BsMap, BsBarChart, BsGear
-} from "react-icons/bs";
-import { getRole, removeToken, getNombre } from "../../utils/auth";
-import "../../styles/sidebar.css";
+import { FaBars } from "react-icons/fa";
 import { GrNext } from "react-icons/gr";
-import { RiSettingsLine } from "react-icons/ri";
+import { 
+    RiSettingsLine, 
+    RiNotificationFill, 
+    RiLogoutCircleRLine,
+    BiSolidWebcam,
+    BiSupport,
+    BiLineChart
+} from "react-icons/bi";
+import { MdSpaceDashboard, MdSensors } from "react-icons/md";
 import { FaMapLocationDot } from "react-icons/fa6";
-import { BiSupport } from "react-icons/bi";
-import { MdSpaceDashboard } from "react-icons/md";
-import { RiNotificationFill } from "react-icons/ri";
-import { BiSolidWebcam } from "react-icons/bi";
-import { MdSensors } from "react-icons/md";
-import { RiLogoutCircleRLine } from "react-icons/ri";
+import { BsBarChart } from "react-icons/bs";
+
+import { getRole, removeToken, getNombre } from "../../utils/auth";
 import logo from "../../assets/images/firesy_icon2.png";
 import logoIcon from "../../assets/images/flint_ver4.png";
-import {
-    BiLineChart,
-} from "react-icons/bi";
-
+import "../../styles/sidebar.css";
 
 export default function Sidebar() {
     const location = useLocation();
@@ -35,7 +31,6 @@ export default function Sidebar() {
         setUserName(getNombre());
     }, []);
 
-    // convierte "03/07/2026 04:35:02" -> objeto Date real
     const parseTimestamp = (ts) => {
         if (!ts) return null;
         const [fecha, hora] = ts.split(" ");
@@ -72,8 +67,8 @@ export default function Sidebar() {
             }
         };
         fetchAlertCount();
-    }, [location.pathname]); // 
-    
+    }, [location.pathname]);
+
     const handleLogout = () => {
         removeToken();
         navigate("/login");
@@ -155,8 +150,6 @@ export default function Sidebar() {
                     </button>
                 </footer>
             </aside>
-
-
         </>
     );
 }

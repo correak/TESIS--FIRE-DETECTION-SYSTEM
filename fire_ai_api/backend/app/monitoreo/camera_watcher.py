@@ -5,7 +5,6 @@ from app.database.mongo import db
 
 INTERVALO_SEG = 5
 
-
 def _base_url(url: str) -> str:
     u = url.strip()
     if not u.lower().startswith(("http://", "https://")):
@@ -15,14 +14,12 @@ def _base_url(url: str) -> str:
         u = u[: -len("/video")]
     return u
 
-
 async def _probar(client: httpx.AsyncClient, cam: dict) -> bool:
     try:
         r = await client.get(f"{_base_url(cam['url_stream'])}/shot.jpg", timeout=4)
         return r.status_code == 200
     except Exception:
         return False
-
 
 async def vigilar_camaras():
     async with httpx.AsyncClient() as client:

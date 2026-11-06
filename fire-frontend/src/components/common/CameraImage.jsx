@@ -7,7 +7,6 @@ export default function CameraImage({
     const [error, setError] = useState(false);
     const [tick, setTick] = useState(() => Date.now());
 
-    // Refresca el snapshot y reintenta automáticamente tras un fallo
     useEffect(() => {
         if (!src) return;
         const id = setInterval(() => setTick(Date.now()), refreshMs);

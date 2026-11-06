@@ -37,13 +37,9 @@ export default function AddCameraModal({ onClose, onAdd }) {
     const [cambiarPassword, setCambiarPassword] = useState(false);
     const [showSuccess, setShowSuccess] = useState(false);
     const [previewError, setPreviewError] = useState(false);
-
-    // Estados para hover de botones
     const [hoverCancel, setHoverCancel] = useState(false);
     const [hoverConnect, setHoverConnect] = useState(false);
     const [hoverAdd, setHoverAdd] = useState(false);
-
-    // Validaciones de IP
     const ipValida = esIpValida(form.ip);
     const ipConError = form.ip.length > 0 && !ipValida;
 
@@ -147,7 +143,6 @@ export default function AddCameraModal({ onClose, onAdd }) {
                         maxHeight: "90vh", overflowY: "auto", overflowX: "hidden", transition: "all 0.3s ease"
                     }}
                 >
-                    {/* Banner de Cabecera Estilizado */}
                     <div style={{
                         position: "relative", overflow: "hidden", padding: "20px 28px",
                         display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -191,7 +186,6 @@ export default function AddCameraModal({ onClose, onAdd }) {
                         </button>
                     </div>
 
-                    {/* Contenido del modal */}
                     <div style={{ padding: 32 }}>
                         {!mode && (
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, padding: "10px 0" }}>
@@ -261,7 +255,6 @@ export default function AddCameraModal({ onClose, onAdd }) {
                                         )}
                                     </div>
 
-                                    {/* Contraseña protegida con checkbox */}
                                     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                                         <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#94a3b8", cursor: "pointer" }}>
                                             <input
@@ -307,7 +300,6 @@ export default function AddCameraModal({ onClose, onAdd }) {
                                     )}
                                 </div>
 
-                                {/* Vista previa */}
                                 <div style={{ background: "#020617", border: "1px solid #1e293b", borderRadius: 12, height: "100%", minHeight: 260, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
                                     {connecting && (
                                         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, color: "#94a3b8" }}>
@@ -403,7 +395,6 @@ export default function AddCameraModal({ onClose, onAdd }) {
                             </div>
                         )}
 
-                        {/* Pie del modal con acciones */}
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 28, paddingTop: 16, borderTop: "1px solid #1e293b" }}>
                             {mode ? (
                                 <button

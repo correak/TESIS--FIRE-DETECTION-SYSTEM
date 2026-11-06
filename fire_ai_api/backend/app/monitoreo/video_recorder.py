@@ -10,7 +10,6 @@ import threading
 
 COLORS = {0: (0, 0, 220), 1: (180, 180, 180)}
 
-
 class VideoRecorder:
     def __init__(self):
         self._sessions: dict[str, dict] = {}
@@ -90,7 +89,7 @@ class VideoRecorder:
             return
 
         self._sessions[location_id]["active"] = False
-        await asyncio.sleep(0.5)  # espera que el thread termine sin bloquear el event loop
+        await asyncio.sleep(0.5)  
 
         session = self._sessions.pop(location_id)
         session["writer"].release()

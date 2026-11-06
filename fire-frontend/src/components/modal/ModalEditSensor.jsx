@@ -8,7 +8,6 @@ const API = import.meta.env.VITE_API_URL;
 
 const TIPOS = ["MQ-2", "MQ-7", "MQ-135", "DS18B20", "DHT22", "DHT11"];
 
-// Sugerencias de parámetro según el tipo (el usuario puede escribir cualquier otro)
 const PARAMETROS = {
     "MQ-2": ["Humo", "Gas", "Humo / Gas"],
     "MQ-7": ["Monóxido de carbono (CO)"],
@@ -67,7 +66,7 @@ export default function ModalEditSensor({ sensor, token, onClose, onSaved }) {
                 const j = await res.json().catch(() => ({}));
                 throw new Error(typeof j.detail === "string" ? j.detail : "No se pudieron guardar los cambios");
             }
-            onSaved?.();          // refresca la lista del padre
+            onSaved?.();          
             setShowSaved(true);
         } catch (e) {
             setError(e.message);
@@ -95,7 +94,6 @@ export default function ModalEditSensor({ sensor, token, onClose, onSaved }) {
                     color: "#f1f5f9", display: "flex", flexDirection: "column",
                     maxHeight: "90vh", overflowY: "auto", overflowX: "hidden",
                 }}>
-                    {/* Banner */}
                     <div style={{
                         position: "relative", overflow: "hidden", padding: "20px 28px",
                         display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -142,7 +140,6 @@ export default function ModalEditSensor({ sensor, token, onClose, onSaved }) {
                         </button>
                     </div>
 
-                    {/* Cuerpo */}
                     <div style={{ padding: 32 }}>
                         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                             <div>

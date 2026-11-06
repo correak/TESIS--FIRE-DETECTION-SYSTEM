@@ -4,7 +4,6 @@ from app.database.mongo import users_collection, sync_to_atlas
 from app.auth.security import verify_password, create_access_token, hash_password
 from app.auth.schemas import RoleEnum, LocationTypeEnum, UserRegister
 
-# validaciones de la vivienda según tipo de rol
 def validar_vivienda(role, vivienda):
     if role in [RoleEnum.USER, RoleEnum.ADMINLOCAL]:
         if not vivienda or not vivienda.location_id:

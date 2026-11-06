@@ -5,9 +5,8 @@ from fastapi import APIRouter, UploadFile, File, WebSocket, WebSocketDisconnect,
 
 cameras_collection = db.cameras
 
-# funicon para agregar camaras
 async def create_camera(data: CameraCreate, user_id: str): 
-    camera_dict = data.model_dump()  # ← ubicacion ya viene aquí automáticamente
+    camera_dict = data.model_dump() 
     camera_dict["user_id"] = user_id
     result = await cameras_collection.insert_one(camera_dict)
     camera_dict["id"] = str(result.inserted_id)

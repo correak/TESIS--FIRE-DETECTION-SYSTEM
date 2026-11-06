@@ -11,7 +11,6 @@ from app.utils.location import regex_complejo, puede_ver_location
 
 router = APIRouter(prefix="/device_iot", tags=["Dispositivos IoT"])
 
-
 @router.post("/")
 async def crear(data: DispositivoIoT, current_user: dict = Depends(get_current_user)):
     if current_user["role"] not in ("superadmin", "adminlocal"):
@@ -20,20 +19,11 @@ async def crear(data: DispositivoIoT, current_user: dict = Depends(get_current_u
         raise HTTPException(status_code=403, detail="Ubicación fuera de tu complejo")
     return await registrar_dispositivo(data.model_dump(), str(current_user["_id"]))
 
-
 @router.get("/")
 async def todos(current_user: dict = Depends(get_current_user)):
     if current_user["role"] != "superadmin":
         raise HTTPException(status_code=403, detail="Sin acceso")
     return await get_todos_dispositivos()
-
-
-# ── Rutas fijas ANTES de las rutas con parámetros ──
-@router.get("/mi-dispositivo")
-async def get_mi_dispositivo(current_user: dict = Depends(get_current_user)):
-    location_id = (current_user.get("vivienda") or {}).get("location_id")
-    return await get_dispositivos_por_location(location_id)
-
 
 @router.get("/complejo")
 async def get_dispositivos_complejo(current_user: dict = Depends(get_current_user)):
@@ -47,6 +37,16 @@ async def get_dispositivos_complejo(current_user: dict = Depends(get_current_use
         d["_id"] = str(d["_id"])
     return docs
 
+@router.get("/location/{location_id}")
+async def por_location(location_id: str, current_user: dict = Depends(get_current_user)):
+    if not puede_ver_location(current_user, location_id):
+        raise HTTPException(status_code=403, detail="Sin acceso")
+    return await get_dispositivos_por_location(location_id)
+
+@router.get("/mi-dispositivo")
+async def get_mi_dispositivo(current_user: dict = Depends(get_current_user)):
+    location_id = (current_user.get("vivienda") or {}).get("location_id")
+    return await get_dispositivos_por_location(location_id)
 
 @router.get("/dispositivos/stats")
 async def dispositivos_stats(current_user: dict = Depends(get_current_user)):
@@ -66,12 +66,9 @@ async def dispositivos_stats(current_user: dict = Depends(get_current_user)):
     agrupar = [{"$match": match}, {"$group": {"_id": "$tipo", "count": {"$sum": 1}}}]
     camaras = await db.cameras.aggregate(agrupar).to_list(20)
     sensores = await db.sensores_registrados.aggregate(agrupar).to_list(20)
-
     ahora = datetime.now(timezone.utc)
     hace_30s = ahora - timedelta(seconds=30)
     hace_45s = ahora - timedelta(seconds=45)
-
-    # Una sola consulta por colección (antes: una por cámara / por ubicación)
     camaras_docs = await db.cameras.find(match).to_list(500)
     cams_online_ids = set(await db.detecciones_camara.distinct(
         "camera_id", {"timestamp": {"$gte": hace_30s}}))
@@ -92,14 +89,6 @@ async def dispositivos_stats(current_user: dict = Depends(get_current_user)):
             "sensores_online": sensores_online,
         },
     }
-
-
-@router.get("/location/{location_id}")
-async def por_location(location_id: str, current_user: dict = Depends(get_current_user)):
-    if not puede_ver_location(current_user, location_id):
-        raise HTTPException(status_code=403, detail="Sin acceso")
-    return await get_dispositivos_por_location(location_id)
-
 
 @router.patch("/{dispositivo_id}/toggle")
 async def toggle(dispositivo_id: str, activo: bool, current_user: dict = Depends(get_current_user)):

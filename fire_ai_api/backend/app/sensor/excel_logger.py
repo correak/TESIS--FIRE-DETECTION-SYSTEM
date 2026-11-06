@@ -1,29 +1,18 @@
-"""
-excel_logger.py
-Consulta el historial del backend FastAPI (GET /sensores/historial/{location_id})
-y va guardando los datos nuevos en un Excel, hasta que se presione Ctrl+C.
-
-Requisitos:
-    pip install httpx openpyxl
-"""
-
 import sys
 import time
 from datetime import datetime
-
 import httpx
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 
 BACKEND_URL_TEMPLATE = "http://127.0.0.1:8000/sensores/historial/{location_id}"
-POLL_INTERVAL_DEFAULT = 5  # segundos entre consultas
-LIMITE_HISTORIAL = 60      # cuántos registros trae cada consulta
+POLL_INTERVAL_DEFAULT = 5  
+LIMITE_HISTORIAL = 60      
 
 COLUMNAS = [
     "timestamp", "location_id", "humo", "gas", "temperatura",
     "aire", "humedad", "co", "nivel_esp32", "nivel",
 ]
-
 
 def pedir_datos_iniciales():
     nombre = input("Nombre del archivo Excel (sin .xlsx) [datos_sensores]: ").strip()
@@ -41,7 +30,6 @@ def pedir_datos_iniciales():
 
     return nombre, location_id, intervalo
 
-
 def crear_libro():
     wb = Workbook()
     ws = wb.active
@@ -51,14 +39,12 @@ def crear_libro():
         ws.column_dimensions[get_column_letter(i)].width = 18
     return wb, ws
 
-
 def guardar_libro(wb, nombre_archivo):
     try:
         wb.save(nombre_archivo)
     except PermissionError:
-        print(f"⚠ No se pudo guardar '{nombre_archivo}' "
+        print(f"No se pudo guardar '{nombre_archivo}' "
               f"(¿está abierto en Excel? ciérralo e intento de nuevo en el próximo ciclo).")
-
 
 def main():
     nombre_archivo, location_id, intervalo = pedir_datos_iniciales()
@@ -81,7 +67,6 @@ def main():
                     docs = res.json()
 
                     if isinstance(docs, dict):
-                        # backend devolvió algo como {"msg": "Sin datos"}
                         docs = []
 
                     nuevos = 0
@@ -109,9 +94,8 @@ def main():
     except KeyboardInterrupt:
         print("\n\nCtrl+C detectado. Guardando y cerrando...")
         guardar_libro(wb, nombre_archivo)
-        print(f"✓ Listo. {total_guardados} filas guardadas en '{nombre_archivo}'.")
+        print(f"Listo. {total_guardados} filas guardadas en '{nombre_archivo}'.")
         sys.exit(0)
-
 
 if __name__ == "__main__":
     main()

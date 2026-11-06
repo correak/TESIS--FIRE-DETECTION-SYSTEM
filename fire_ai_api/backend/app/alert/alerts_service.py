@@ -1,29 +1,32 @@
 import os
+import json
+import html
+import base64
+import asyncio
+import traceback
 from datetime import datetime
+import httpx
+from bson import ObjectId
 from dotenv import load_dotenv
 from twilio.rest import Client
 from app.database.mongo import db
-import httpx
-import asyncio
 
 load_dotenv()
 
-# ← AQUÍ
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+SILENCIO_TELEGRAM_SEGUNDOS = 100
+TIEMPO_ESPERA_RESPUESTA_SEG = 90
+
+_ultimo_telegram: dict[str, datetime] = {}
 
 
 def _btn_llamar(texto: str, numero: str):
+    if not PUBLIC_BASE_URL.startswith("https://"):
+        return []
     return [{"text": texto, "url": f"{PUBLIC_BASE_URL}/llamar/{numero}"}]
 
 
-SILENCIO_TELEGRAM_SEGUNDOS = 100
-TIEMPO_ESPERA_RESPUESTA_SEG = 90   # 1.5 min, igual que el frontend
-
-
 async def hay_internet() -> bool:
-    """Verifica si la Raspberry Pi tiene conexión a internet real,
-    no solo a la red local. Usa un timeout corto para no bloquear
-    el flujo de la alerta."""
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
             res = await client.get("https://www.google.com")
@@ -34,20 +37,19 @@ async def hay_internet() -> bool:
 
 async def disparar_alerta_hibrida(phone: str, sensor: str, valor: float,
                                   user_id: str = "", location_id: str = "", nivel: str = "",
-                                  score: float = 0, sensores: dict = {},
+                                  score: float = 0, sensores: dict | None = None,
                                   fuego: int = 0, humo: int = 0, residente: str = "",
-                                  frame_b64: str = None):
+                                  frame_b64: str | None = None):
 
-    # Control de silencio — no enviar más de una vez cada 5 minutos
-    from datetime import datetime as dt
-    ahora = dt.now()
+    sensores = sensores or {}
+
+    ahora = datetime.now()
     ultima = _ultimo_telegram.get(location_id)
     if ultima and (ahora - ultima).total_seconds() < SILENCIO_TELEGRAM_SEGUNDOS:
         print(f"[ALERTA] Silencio activo para {location_id} — omitiendo")
         return True
     _ultimo_telegram[location_id] = ahora
 
-    # Guardar en MongoDB primero para obtener el alerta_id
     result = await db.alerts_send.insert_one({
         "user_id":     user_id,
         "location_id": location_id,
@@ -60,53 +62,53 @@ async def disparar_alerta_hibrida(phone: str, sensor: str, valor: float,
         "canal":       [],
         "telefono":    phone,
         "enviado":     False,
-        "frame_b64":   frame_b64,   # ← NUEVO: evidencia visual para el detalle de la alerta
-        "timestamp": datetime.now(),
+        "frame_b64":   frame_b64,
+        "timestamp":   datetime.now(),
     })
     alerta_id = str(result.inserted_id)
 
     canales_exitosos = []
-    telefono_normalizado = f"51{phone}" if not phone.startswith(
-        "51") else phone
+    telefono_normalizado = phone if phone.startswith("51") else f"51{phone}"
 
     conectado = await hay_internet()
 
     if conectado:
-        # Nivel 1 — WhatsApp
         ok_whatsapp = False
         try:
-            ok_whatsapp = await enviar_whatsapp(telefono_normalizado, nivel, location_id, residente, score, sensores)
+            ok_whatsapp = await enviar_whatsapp(
+                telefono_normalizado, nivel, location_id, residente, score, sensores)
             if ok_whatsapp:
                 canales_exitosos.append("WhatsApp")
-                print(f"[WHATSAPP] ✅ Mensaje enviado exitosamente")
+                print("[WHATSAPP] ✅ Mensaje enviado exitosamente")
         except Exception as e:
             print(f"[WHATSAPP] ❌ Error: {e}")
-            import traceback
             traceback.print_exc()
 
-        # Nivel 2 — Telegram (solo si WhatsApp falló)
         if not ok_whatsapp:
             try:
-                await enviar_telegram(nivel, location_id, residente, score, sensores, frame_b64, alerta_id=alerta_id)
-                canales_exitosos.append("Telegram")
-                print(
-                    f"[TELEGRAM] ✅ Mensaje enviado exitosamente (fallback nivel 2)")
+                ok_tg = await enviar_telegram(
+                    nivel, location_id, residente, score, sensores,
+                    frame_b64, alerta_id=alerta_id)
+                if ok_tg:
+                    canales_exitosos.append("Telegram")
+                    print("[TELEGRAM] ✅ Mensaje enviado exitosamente (fallback nivel 2)")
+                else:
+                    print("[TELEGRAM] ❌ Telegram no aceptó el mensaje")
             except Exception as e:
                 print(f"[TELEGRAM] ❌ Error: {e}")
-                import traceback
                 traceback.print_exc()
         else:
             print("[TELEGRAM] Omitido — WhatsApp ya tuvo éxito")
     else:
-        print("[ALERTA] Sin conexión a internet detectada — se omiten WhatsApp y Telegram, se usa SMS directamente")
+        print("[ALERTA] Sin conexión a internet — se omiten WhatsApp y Telegram, se usa SMS directamente")
 
-    # Nivel 3 — SMS: sin internet, o si con internet ambos canales fallaron igual
     if not canales_exitosos:
         try:
-            ok_sms = await enviar_sms(telefono_normalizado, nivel, location_id, residente, sensores)
+            ok_sms = await enviar_sms(
+                telefono_normalizado, nivel, location_id, residente, sensores)
             if ok_sms:
                 canales_exitosos.append("SMS")
-                print(f"[SMS] ✅ Mensaje enviado exitosamente (fallback nivel 3)")
+                print("[SMS] ✅ Mensaje enviado exitosamente (fallback nivel 3)")
         except Exception as e:
             print(f"[SMS] ❌ Error: {e}")
     else:
@@ -114,29 +116,17 @@ async def disparar_alerta_hibrida(phone: str, sensor: str, valor: float,
 
     enviado = len(canales_exitosos) > 0
 
-    # Actualizar estado enviado y canales reales usados
     await db.alerts_send.update_one(
         {"_id": result.inserted_id},
         {"$set": {"enviado": enviado,
                   "canal": canales_exitosos or ["Ninguno"]}}
     )
 
-    print(
-        f"[ALERTA] Guardada en MongoDB — {location_id} — Canales: {canales_exitosos}")
+    print(f"[ALERTA] Guardada en MongoDB — {location_id} — Canales: {canales_exitosos}")
     return True
-
 
 async def enviar_whatsapp(telefono_destino: str, nivel: str, location_id: str,
                           residente: str, score: float, sensores: dict):
-    """
-    Envía la alerta por WhatsApp usando la Cloud API de Meta.
-
-    IMPORTANTE — ventana de 24 horas:
-    Meta solo permite mensajes de texto libre si el destinatario le escribió
-    al número de WhatsApp en las últimas 24 horas. Si esa ventana se cerró,
-    este envío falla y hay que usar un "message template" pre-aprobado por
-    Meta en su lugar.
-    """
     token = os.getenv("WHATSAPP_TOKEN")
     phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID")
 
@@ -176,7 +166,6 @@ async def enviar_whatsapp(telefono_destino: str, nivel: str, location_id: str,
     }
     payload = {
         "messaging_product": "whatsapp",
-        # formato: código país + número, sin '+' ni espacios. Ej: "51926358624"
         "to": telefono_destino,
         "type": "text",
         "text": {"body": mensaje},
@@ -187,13 +176,8 @@ async def enviar_whatsapp(telefono_destino: str, nivel: str, location_id: str,
         print(f"[WHATSAPP] Respuesta: {res.status_code} {res.text}")
         return res.status_code == 200
 
-
 async def enviar_sms(telefono_destino: str, nivel: str, location_id: str,
                      residente: str, sensores: dict):
-    """
-    Envía la alerta por SMS usando Twilio — último nivel de fallback,
-    ya que SMS llega incluso sin conexión a internet/datos.
-    """
     sid = os.getenv("TWILIO_ACCOUNT_SID")
     auth_token = os.getenv("TWILIO_AUTH_TOKEN")
     numero_origen = os.getenv("TWILIO_SMS_NUMBER")
@@ -212,7 +196,7 @@ async def enviar_sms(telefono_destino: str, nivel: str, location_id: str,
 
     try:
         client = Client(sid, auth_token)
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         msg = await loop.run_in_executor(
             None,
             lambda: client.messages.create(
@@ -227,13 +211,16 @@ async def enviar_sms(telefono_destino: str, nivel: str, location_id: str,
         print(f"[SMS] ❌ Error: {e}")
         return False
 
-
 async def enviar_telegram(nivel: str, location_id: str, residente: str,
-                          score: float, sensores: dict, frame_b64: str = None, alerta_id: str = None):
+                          score: float, sensores: dict,
+                          frame_b64: str | None = None,
+                          alerta_id: str | None = None) -> bool:
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
 
-    print(f"[TELEGRAM] token={token[:10]}... chat_id={chat_id}")
+    if not token or not chat_id:
+        print("[TELEGRAM] Faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID en el .env")
+        return False
 
     emoji = "🔴" if nivel == "CRITICAL" else "🟠" if nivel == "HIGH" else "🟡"
     nivel_texto = "CRÍTICO" if nivel == "CRITICAL" else "ALTO" if nivel == "HIGH" else "MEDIO"
@@ -252,46 +239,56 @@ async def enviar_telegram(nivel: str, location_id: str, residente: str,
     if not lecturas:
         lecturas = "  • Sin lecturas disponibles\n"
 
+    residente_h = html.escape(str(residente))
+    location_h = html.escape(str(location_id))
+
     caption = (
-        f"{emoji} *¡Alerta de seguridad en tu vivienda!*\n\n"
-        f"Hemos detectado una situación de riesgo *{nivel_texto}* "
-        f"en la residencia de *{residente}*.\n\n"
-        f"📍 *Ubicación:* {location_id}\n"
-        f"🕐 *Hora:* {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}\n\n"
-        f"📋 *Lecturas del momento:*\n"
+        f"{emoji} <b>¡Alerta de seguridad en tu vivienda!</b>\n\n"
+        f"Hemos detectado una situación de riesgo <b>{nivel_texto}</b> "
+        f"en la residencia de <b>{residente_h}</b>.\n\n"
+        f"📍 <b>Ubicación:</b> {location_h}\n"
+        f"🕐 <b>Hora:</b> {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}\n\n"
+        f"📋 <b>Lecturas del momento:</b>\n"
         f"{lecturas}\n"
-        f"⚠️ *Por favor verifica la situación de inmediato.*"
+        f"⚠️ <b>Por favor verifica la situación de inmediato.</b>"
     )
 
-    reply_markup = {
-        "inline_keyboard": [
-            [
-                {"text": "✅ Estoy a salvo", "callback_data": f"salvo:{location_id}"},
-                {"text": "🔴 Necesito ayuda", "callback_data": f"ayuda:{location_id}"},
-            ],
-            _btn_llamar("🚒 Llamar a Bomberos (116)", "116"),
-            _btn_llamar("🚑 Llamar a SAMU (117)", "117"),
-            _btn_llamar("👮 Llamar a Policía (105)", "105"),
-        ]
-    }
+    teclado = [
+        [
+            {"text": "✅ Estoy a salvo", "callback_data": f"salvo:{location_id}"},
+            {"text": "🔴 Necesito ayuda", "callback_data": f"ayuda:{location_id}"},
+        ],
+        _btn_llamar("🚒 Llamar a Bomberos (116)", "116"),
+        _btn_llamar("🚑 Llamar a SAMU (117)", "117"),
+        _btn_llamar("👮 Llamar a Policía (105)", "105"),
+    ]
+    teclado = [fila for fila in teclado if fila]
+    reply_markup = {"inline_keyboard": teclado}
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=20.0) as client:
         if frame_b64:
-            import base64
             image_bytes = base64.b64decode(frame_b64)
             res = await client.post(
                 f"https://api.telegram.org/bot{token}/sendPhoto",
-                data={"chat_id": chat_id, "caption": caption, "parse_mode": "Markdown",
-                      "reply_markup": str(reply_markup).replace("'", '"')},
+                data={
+                    "chat_id": chat_id,
+                    "caption": caption,
+                    "parse_mode": "HTML",
+                    "reply_markup": json.dumps(reply_markup),
+                },
                 files={"photo": ("frame.jpg", image_bytes, "image/jpeg")}
             )
         else:
             res = await client.post(
                 f"https://api.telegram.org/bot{token}/sendMessage",
-                json={"chat_id": chat_id, "text": caption, "parse_mode": "Markdown",
+                json={"chat_id": chat_id, "text": caption, "parse_mode": "HTML",
                       "reply_markup": reply_markup}
             )
         print(f"[TELEGRAM] Respuesta: {res.status_code} {res.text}")
+
+    ok = res.status_code == 200
+    if not ok:
+        return False
 
     if alerta_id:
         asyncio.create_task(
@@ -303,12 +300,12 @@ async def enviar_telegram(nivel: str, location_id: str, residente: str,
                 residente=residente
             )
         )
+    return True
 
-
-async def verificar_respuesta_residente(alerta_id: str, chat_id: str, token: str, location_id: str, residente: str):
+async def verificar_respuesta_residente(alerta_id: str, chat_id: str, token: str,
+                                        location_id: str, residente: str):
     await asyncio.sleep(TIEMPO_ESPERA_RESPUESTA_SEG)
 
-    from bson import ObjectId
     alerta = await db.alerts_send.find_one({"_id": ObjectId(alerta_id)})
 
     if alerta and not alerta.get("respuesta_residente"):
@@ -320,18 +317,18 @@ async def verificar_respuesta_residente(alerta_id: str, chat_id: str, token: str
             }}
         )
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=20.0) as client:
             await client.post(
                 f"https://api.telegram.org/bot{token}/sendMessage",
                 json={
                     "chat_id": chat_id,
                     "text": (
-                        "⚠️ *No recibimos tu respuesta.*\n\n"
+                        "⚠️ <b>No recibimos tu respuesta.</b>\n\n"
                         "Hemos asumido que puedes estar en peligro.\n"
                         "Los servicios de emergencia han sido notificados.\n\n"
-                        "🚒 Llama al *116* si necesitas ayuda inmediata."
+                        "🚒 Llama al <b>116</b> si necesitas ayuda inmediata."
                     ),
-                    "parse_mode": "Markdown"
+                    "parse_mode": "HTML"
                 }
             )
 
@@ -342,11 +339,12 @@ async def verificar_respuesta_residente(alerta_id: str, chat_id: str, token: str
                     json={
                         "chat_id": superadmin_chat_id,
                         "text": (
-                            f"🔴 *SIN RESPUESTA — POSIBLE EMERGENCIA*\n\n"
-                            f"El residente *{residente}* no respondió la alerta en 1.5 minutos.\n"
-                            f"📍 Ubicación: {location_id}\n\n"
+                            f"🔴 <b>SIN RESPUESTA — POSIBLE EMERGENCIA</b>\n\n"
+                            f"El residente <b>{html.escape(str(residente))}</b> no respondió "
+                            f"la alerta en 1.5 minutos.\n"
+                            f"📍 Ubicación: {html.escape(str(location_id))}\n\n"
                             f"⚠️ Se recomienda verificar inmediatamente."
                         ),
-                        "parse_mode": "Markdown"
+                        "parse_mode": "HTML"
                     }
                 )

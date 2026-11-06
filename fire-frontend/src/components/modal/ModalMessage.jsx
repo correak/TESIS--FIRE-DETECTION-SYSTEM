@@ -34,7 +34,7 @@ export default function ModalMessage({
           display: "flex", flexDirection: "column", alignItems: "center",
         }}
       >
-        {/* Logo FireSy Arriba */}
+
         <div style={{ marginBottom: 20 }}>
           <img 
             src={firesyIcon} 

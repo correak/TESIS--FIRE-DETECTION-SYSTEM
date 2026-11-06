@@ -16,7 +16,7 @@ const labelStyle = {
     display: "block", fontSize: 13, fontWeight: 500, color: "#94a3b8", marginBottom: 6,
 };
 
-const MIN_PASSWORD = 8; // ajusta a la regla que uses en el registro
+const MIN_PASSWORD = 8; 
 
 const CAMPOS = [
     { key: "nombre", label: "Nombre", full: false },
@@ -26,12 +26,6 @@ const CAMPOS = [
     { key: "dni", label: "DNI", full: false },
 ];
 
-/**
- * Props:
- *  - user: usuario a editar (obligatorio; renderízalo solo cuando exista)
- *  - onClose: cierra el modal
- *  - onSave(payload): async, hace el PUT. Debe lanzar error si falla.
- */
 export default function ModalEditUser({ user, onClose, onSave }) {
     const [form, setForm] = useState({
         nombre: user.nombre || "",
@@ -47,8 +41,6 @@ export default function ModalEditUser({ user, onClose, onSave }) {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [showSaved, setShowSaved] = useState(false);
-
-    // Hover de botones
     const [hoverCancel, setHoverCancel] = useState(false);
     const [hoverSave, setHoverSave] = useState(false);
 
@@ -87,7 +79,6 @@ export default function ModalEditUser({ user, onClose, onSave }) {
             if (password !== confirmPassword) return setError("Las contraseñas no coinciden");
         }
 
-        // Solo enviamos los campos que realmente cambiaron
         const nuevos = { nombre, apellido, email, telefono, dni };
         const payload = {};
         Object.keys(nuevos).forEach(k => {
@@ -109,7 +100,6 @@ export default function ModalEditUser({ user, onClose, onSave }) {
         } catch (err) {
             const detalle = err?.response?.data?.detail || err?.message || "No se pudo guardar";
             if (Array.isArray(detalle)) {
-                // Errores de validación de Pydantic: [{ msg: "Value error, ..." }, ...]
                 setError(
                     detalle.map(d => String(d.msg || "").replace(/^Value error, /, "")).filter(Boolean).join(" · ")
                     || "Datos inválidos"
@@ -151,7 +141,6 @@ export default function ModalEditUser({ user, onClose, onSave }) {
                         maxHeight: "90vh", overflowY: "auto", overflowX: "hidden",
                     }}
                 >
-                    {/* Banner de cabecera */}
                     <div style={{
                         position: "relative", overflow: "hidden", padding: "20px 28px",
                         display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -201,7 +190,6 @@ export default function ModalEditUser({ user, onClose, onSave }) {
                         </button>
                     </div>
 
-                    {/* Cuerpo */}
                     <div style={{ padding: 32 }}>
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
                             {CAMPOS.map(f => (
@@ -218,7 +206,6 @@ export default function ModalEditUser({ user, onClose, onSave }) {
                             ))}
                         </div>
 
-                        {/* Cambio de contraseña (por si el usuario la olvidó) */}
                         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 20, paddingTop: 16, borderTop: "1px solid #1e293b" }}>
                             <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#94a3b8", cursor: "pointer" }}>
                                 <input
@@ -287,7 +274,6 @@ export default function ModalEditUser({ user, onClose, onSave }) {
                             <p style={{ color: "#ef4444", fontSize: 12, margin: "14px 0 0" }}>{error}</p>
                         )}
 
-                        {/* Acciones */}
                         <div style={{
                             display: "flex", justifyContent: "flex-end", alignItems: "center",
                             gap: 12, marginTop: 28, paddingTop: 16, borderTop: "1px solid #1e293b",
@@ -341,7 +327,6 @@ export default function ModalEditUser({ user, onClose, onSave }) {
                 </div>
             </div>
 
-            {/* Modal de éxito al guardar cambios */}
             <ModalMessage
                 isOpen={showSaved}
                 onClose={() => { setShowSaved(false); onClose(); }}

@@ -81,7 +81,7 @@ export default function EditCameraModal({
                 filtroTermico: form.type === "Térmica" ? filtroTermico : false,
                 ...(cambiarPassword && form.password ? { password: form.password } : {}),
             });
-            setShowSaved(true); // <-- Muestra el modal de éxito en lugar de cerrar de golpe
+            setShowSaved(true); 
         } catch (err) {
             setError(typeof mensajeError === 'function' ? mensajeError(err, "No se pudieron guardar los cambios") : "Error al guardar");
         } finally {
@@ -132,7 +132,6 @@ export default function EditCameraModal({
                         maxHeight: "90vh", overflowY: "auto", overflowX: "hidden"
                     }}
                 >
-                    {/* Banner de Cabecera Estilizado */}
                     <div style={{
                         position: "relative", overflow: "hidden", padding: "20px 28px",
                         display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -174,11 +173,9 @@ export default function EditCameraModal({
                         </button>
                     </div>
 
-                    {/* Cuerpo del Modal */}
                     <div style={{ padding: 32 }}>
                         <div style={{ display: "grid", gridTemplateColumns: cam.isLocal ? "1fr" : "1fr 1fr", gap: 24, alignItems: "start" }}>
 
-                            {/* Columna Formulario */}
                             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                                 <div>
                                     <label style={{ display: "block", fontSize: 13, fontWeight: 500, color: "#94a3b8", marginBottom: 6 }}>
@@ -293,7 +290,6 @@ export default function EditCameraModal({
                                 )}
                             </div>
 
-                            {/* Columna Vista Previa */}
                             {!cam.isLocal && (
                                 <div style={{
                                     background: "#020617", border: "1px solid #1e293b", borderRadius: 12,
@@ -328,7 +324,6 @@ export default function EditCameraModal({
                             <p style={{ color: "#ef4444", fontSize: 12, margin: "14px 0 0" }}>{error}</p>
                         )}
 
-                        {/* Acciones del Modal */}
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 28, paddingTop: 16, borderTop: "1px solid #1e293b" }}>
                             <button
                                 type="button"
@@ -398,7 +393,6 @@ export default function EditCameraModal({
                 </div>
             </div>
 
-            {/* Modal de Confirmación para Eliminar */}
             <ModalDeleteUser
                 isOpen={showDelete}
                 onClose={() => !deleting && setShowDelete(false)}
@@ -407,7 +401,6 @@ export default function EditCameraModal({
                 message={`¿Deseas eliminar la cámara "${cam.name}"? Esta acción no se puede deshacer.`}
             />
 
-            {/* Modal de Éxito al Eliminar */}
             <ModalMessage
                 isOpen={showDeleted}
                 onClose={() => { setShowDeleted(false); onClose(); }}
@@ -417,7 +410,6 @@ export default function EditCameraModal({
                 buttonText="Aceptar"
             />
 
-            {/* Modal de Éxito al Guardar Cambios */}
             <ModalMessage
                 isOpen={showSaved}
                 onClose={() => { setShowSaved(false); onClose(); }}
