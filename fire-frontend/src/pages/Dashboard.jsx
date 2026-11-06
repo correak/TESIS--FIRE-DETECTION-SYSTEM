@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useRef } from "react";
+import { useEffect, useState, useMemo, useRef, Fragment } from "react";
 import {
     AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
     ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell
@@ -31,6 +31,7 @@ import banner2 from "../assets/images/baner_2.png";
 import { useToastGlobal } from "../components/ui/ToastContext";
 import WelcomeBanner from "../components/ui/WelcomeBanner";
 import { obtenerHistorial } from "../services/monitoreoService";
+import { AXIS, CURSOR_LINE, DOT, areaGrad, CustomTooltip, Vacio } from "../components/chartStyle";
 
 /* Niveles: mismos colores que .al-nivel--* de Alertas */
 const NIVEL_COLOR = {
@@ -1580,9 +1581,9 @@ export default function Dashboard() {
         { label: "Humedad", val: lectura(sensores.humedad), max: 100, color: "#aef838", icon: <IoWaterOutline size={26} color="#aef838" />, iconBg: "rgba(174,248,56,0.15)", unidad: "%" },
     ];
 
-    const historialOrdenado = [...(stats?.historial || [])].sort((a, b) =>
-        String(a.fecha).localeCompare(String(b.fecha))
-    );
+    const historialOrdenado = [...(stats?.historial || [])]
+        .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)))
+        .map((h) => ({ ...h, full: String(h.fecha ?? "") }));
 
     const leyendaHistorial = [
         { label: "Humo", color: "#c1c2c1", key: "humo" },
@@ -1837,56 +1838,71 @@ export default function Dashboard() {
                                         Tus sensores están sin conexión. Se muestra el historial hasta su última conexión.
                                     </p>
                                 )}
+
                                 <div style={{
                                     position: "relative",
                                     opacity: sensoresOffline ? 0.35 : 1,
                                     filter: sensoresOffline ? "grayscale(1)" : "none",
                                     transition: "opacity 0.3s",
                                 }}>
-                                    <ResponsiveContainer width="100%" height={210}>
-                                        <AreaChart data={stats?.historial || []} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                                            <CartesianGrid strokeDasharray="3 3" stroke={COLOR_GRID} />
-                                            <XAxis
-                                                dataKey="fecha"
-                                                tickFormatter={(val) => {
-                                                    if (!val) return "";
-                                                    const partes = val.split(":");
-                                                    return `${partes[0]}:${partes[1]}`;
-                                                }}
-                                                interval={Math.floor((stats?.historial?.length || 1) / 6)}
-                                                tick={{ fontSize: 10, fill: "#505968" }}
-                                                axisLine={{ stroke: "#92929286" }}
-                                                tickLine={false}
-                                            />
-                                            <YAxis
-                                                tick={{ fontSize: 10, fill: "#5f7088" }}
-                                                axisLine={false}
-                                                tickLine={false}
-                                                label={{ value: "ppm / °C", angle: -90, position: "insideLeft", offset: 10, style: { fontSize: 10, fill: "#596272" } }}
-                                            />
-                                            <Tooltip contentStyle={TOOLTIP_STYLE} />
-                                            <Area type="monotone" dataKey="humo" stroke="#929191" fill="rgba(143,137,132,0.15)" strokeWidth={2} />
-                                            <Area type="monotone" dataKey="gas" stroke="#3587ca" fill="rgba(36,172,251,0.1)" strokeWidth={2} />
-                                            <Area type="monotone" dataKey="temperatura" stroke="#a61ab3" fill="rgba(225,68,239,0.1)" strokeWidth={2} />
-                                        </AreaChart>
-                                    </ResponsiveContainer>
-                                    {sensoresOffline && (
+                                    {historialOrdenado.length < 2 ? (
+                                        <Vacio alto={210} texto="Aún no hay lecturas para esta gráfica." />
+                                    ) : (
+                                        <ResponsiveContainer width="100%" height={210}>
+                                            <AreaChart data={historialOrdenado} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+                                                <defs>
+                                                    {leyendaHistorial.map(({ key, color }) => (
+                                                        <Fragment key={key}>{areaGrad(`gDb-${key}`, color, 0.28)}</Fragment>
+                                                    ))}
+                                                </defs>
+
+                                                <CartesianGrid stroke="rgba(255,255,255,0.05)" strokeDasharray="3 6" vertical={false} />
+                                                <XAxis
+                                                    dataKey="fecha"
+                                                    {...AXIS}
+                                                    minTickGap={30}
+                                                    tickFormatter={(v) => (v ? String(v).split(":").slice(0, 2).join(":") : "")}
+                                                />
+                                                <YAxis {...AXIS} />
+                                                <Tooltip content={<CustomTooltip />} cursor={CURSOR_LINE} />
+
+                                                {leyendaHistorial.map(({ key, label, color }) => (
+                                                    <Area
+                                                        key={key}
+                                                        type="monotone"
+                                                        dataKey={key}
+                                                        name={label}
+                                                        stroke={color}
+                                                        strokeWidth={2.5}
+                                                        fill={`url(#gDb-${key})`}
+                                                        isAnimationActive={false}
+                                                        activeDot={DOT(color)}
+                                                    />
+                                                ))}
+                                            </AreaChart>
+                                        </ResponsiveContainer>
+                                    )}
+
+                                    {sensoresOffline && historialOrdenado.length >= 2 && (
                                         <span style={{
                                             position: "absolute", inset: 0, display: "flex", alignItems: "center",
-                                            justifyContent: "center", fontSize: 12, fontWeight: 300, color: "#cbd5e1",
+                                            justifyContent: "center", fontSize: 12, fontWeight: 600, color: "#cbd5e1",
                                         }}>
                                             Sin transmisión de sensores
                                         </span>
                                     )}
                                 </div>
-                                <div className="db-grafica-leyenda">
-                                    {leyendaHistorial.map(({ label, color }) => (
-                                        <span key={label}>
-                                            <span style={{ width: 20, height: 2, background: color, borderRadius: 1, display: "inline-block", marginRight: 5 }} />
-                                            {label}
-                                        </span>
-                                    ))}
-                                </div>
+
+                                {historialOrdenado.length >= 2 && (
+                                    <div style={{ display: "flex", justifyContent: "center", gap: 14, flexWrap: "wrap", fontSize: 11, color: "#cbd5e1", marginTop: 8 }}>
+                                        {leyendaHistorial.map(({ label, color }) => (
+                                            <span key={label} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                                                <i style={{ width: 8, height: 8, borderRadius: "50%", background: color, display: "inline-block" }} />
+                                                {label}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
                             </Panel>
 
                             <ResumenRiesgoCard
@@ -1960,7 +1976,7 @@ export default function Dashboard() {
                                                 </div>
                                                 <div style={{ flex: 1, minWidth: 0 }}>
                                                     <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "#e2e8f0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tipoTexto}</p>
-                                                    <p style={{ margin: "2px 0 0", fontSize: 11, color: "#707479", fontWeight: 500 }}>{formatTiempoAlerta(a.timestamp)}</p>
+                                                    <p style={{ margin: "2px 0 0", fontSize: 11, color: "#79899c", fontWeight: 500 }}>{formatTiempoAlerta(a.timestamp)}</p>
                                                 </div>
                                                 <NivelChip nivel={a.nivel} size={10} />
                                             </div>

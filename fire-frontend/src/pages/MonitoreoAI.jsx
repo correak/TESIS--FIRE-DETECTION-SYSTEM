@@ -9,7 +9,7 @@ import { RxUpdate } from "react-icons/rx";
 import { FaFire } from "react-icons/fa";
 import { FiEdit2 } from "react-icons/fi";
 import "../styles/monitoreo.css";
-import "../styles/monitoreo-admin.css";      /* NUEVO: solo estilos de las vistas admin */
+import "../styles/monitoreo-admin.css";
 import {
     registrarCamara, obtenerCamarasUsuario,
     eliminarCamara, actualizarCamara, detectarStream, obtenerHistorial,
@@ -29,6 +29,14 @@ import { urlSnapshotProxy } from "../utils/camUrl.js";
 
 const estadoCache = {};
 
+const COLOR_SIN_DATO = "#64748b";
+const UMBRAL_OFFLINE_SEG = 45;
+
+const ESTILO_BADGE_SIN_DATOS = {
+    color: COLOR_SIN_DATO,
+    background: "rgba(100,116,139,0.15)",
+    border: "1px solid rgba(100,116,139,0.35)",
+};
 
 const normalizarUrl = (ip) => {
     if (!ip) return "";
@@ -47,16 +55,30 @@ const esIpValida = (valor) => {
         const host = new URL(normalizarUrl(valor)).hostname;
         const ipv4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
         const dominio = /^([a-z0-9-]+\.)+[a-z]{2,}$/i;
-        if (/^[\d.]+$/.test(host)) return ipv4.test(host); // solo números → debe ser IPv4 real
+        if (/^[\d.]+$/.test(host)) return ipv4.test(host);
         return host === "localhost" || dominio.test(host);
     } catch {
         return false;
     }
 };
 
-// Saca el mensaje de error que devuelve el backend (detail) o uno por defecto
 const mensajeError = (err, fallback) =>
     err?.response?.data?.detail || err?.message || fallback;
+
+function sensorOffline(u) {
+    if (!u) return false;
+    if (u.esp32_activo === false) return true;
+    const seg = u.segundos_desde_ultimo_envio;
+    return typeof seg === "number" && seg > UMBRAL_OFFLINE_SEG;
+}
+
+function residenciaSinDatos(u) {
+    const camaras = u?.camaras || [];
+    const camarasOff = camaras.length === 0 || camaras.every(c => !c.activa);
+    return sensorOffline(u) && camarasOff;
+}
+
+const nivelVisible = (u) => (residenciaSinDatos(u) ? "SIN_DATOS" : (u?.nivel || "LOW"));
 
 function LocalCameraStream({ facingMode = "user", paused }) {
     const videoRef = useRef(null);
@@ -87,10 +109,6 @@ function LocalCameraStream({ facingMode = "user", paused }) {
     );
 }
 
-
-/* =====================================================================
-   VISTA RESIDENTE (CameraCard, StreamModal y VistaResidente)
-===================================================================== */
 function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData }) {
     const hasDetections = cam.detections?.length > 0;
     const maxConf = hasDetections ? Math.max(...cam.detections.map(d => d.conf)) : 0;
@@ -98,10 +116,10 @@ function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData
     const estaOffline = cam.status === "offline";
 
     const nivelColor = (nivel) => {
-        if (nivel === "CRITICAL") return "#ef4444";
+        if (nivel === "CRITICAL") return "#ff0404";
         if (nivel === "HIGH") return "#f97316";
         if (nivel === "MEDIUM") return "#eab308";
-        return "#22c55e";
+        return "#12dd1c";
     };
 
     return (
@@ -115,7 +133,6 @@ function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData
             fontFamily: "Inter, sans-serif",
             color: "#f1f5f9"
         }}>
-            {/* Cabecera */}
             <div style={{
                 padding: "14px 18px",
                 display: "flex",
@@ -173,11 +190,10 @@ function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData
                 </div>
             </div>
 
-            {/* Viewport de la Cámara */}
             <div style={{ position: "relative", width: "100%", aspectRatio: "16/9", background: "#020617", overflow: "hidden" }}>
-                {cam.status === "offline" ? (
-                    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, color: "#64748b" }}>
-                        <BiWifiOff size={32} opacity={0.5} />
+                {estaOffline ? (
+                    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, color: COLOR_SIN_DATO }}>
+                        <BiWifiOff size={32} opacity={0.6} />
                         <span style={{ fontSize: 13, fontWeight: 500 }}>Sin señal</span>
                     </div>
                 ) : cam.isLocal ? (
@@ -219,9 +235,9 @@ function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData
                     </>
                 )}
 
-                {cam.status === "online" && <div className="cam-scanline" />}
+                {!estaOffline && <div className="cam-scanline" />}
 
-                {riskData && riskData.nivel !== "LOW" && riskData.nivel !== "SAFE" && (
+                {!estaOffline && riskData && riskData.nivel !== "LOW" && riskData.nivel !== "SAFE" && (
                     <div style={{
                         position: "absolute", top: 12, right: 12, background: nivelColor(riskData.nivel),
                         color: "#fff", padding: "4px 10px", borderRadius: 6, fontSize: 11, fontWeight: 700,
@@ -232,7 +248,6 @@ function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData
                 )}
             </div>
 
-            {/* Pie */}
             <div style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 14, background: "#131929" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span style={{ fontSize: 15, fontWeight: 700, color: "#fff", letterSpacing: "0.02em" }}>
@@ -302,7 +317,6 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
                 overflow: "hidden", animation: "fadeIn 0.2s ease-out"
             }} onClick={e => e.stopPropagation()}>
 
-
                 <div style={{
                     padding: "14px 20px",
                     display: "flex",
@@ -366,7 +380,6 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
                     </div>
                 </div>
 
-                {/* Viewport de Video con el botón de ampliar integrado abajo a la derecha */}
                 <div ref={videoContainerRef} style={{ position: "relative", width: "100%", aspectRatio: "16/9", background: "#020617", overflow: "hidden" }}>
                     {cam.isLocal ? (
                         <>
@@ -392,7 +405,7 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
                         />
                     )}
 
-                    {showBoxes && cam.detections?.map((d, i) => {
+                    {showBoxes && cam.status === "online" && cam.detections?.map((d, i) => {
                         const [x1, y1, x2, y2] = d.box || [0, 0, 0, 0];
                         const frameW = frameDims?.w || 1920;
                         const frameH = frameDims?.h || 1080;
@@ -420,7 +433,7 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
                         );
                     })}
 
-                    {riskData && riskData.nivel !== "LOW" && (
+                    {cam.status === "online" && riskData && riskData.nivel !== "LOW" && (
                         <div style={{
                             position: "absolute", top: 12, right: 12,
                             background: (riskData.nivel === "CRITICAL" ? "#ef4444" : "#f97316"),
@@ -432,7 +445,6 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
                         </div>
                     )}
 
-                    {/* Botón de Pantalla Completa / Ampliar ubicado dentro del video abajo a la derecha */}
                     <button
                         onClick={toggleFullscreen}
                         title={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
@@ -452,7 +464,6 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
                     <div className="cam-scanline" />
                 </div>
 
-                {/* Pie de página con los datos limpios (sin la palabra score) */}
                 <div style={{
                     padding: "16px 20px", background: "#131929",
                     display: "flex", justifyContent: "space-between", alignItems: "center",
@@ -465,7 +476,6 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
                         </div>
                         <div style={{ display: "flex", gap: 14, fontSize: 12, marginTop: 4 }}>
                             <span>Tipo: <strong style={{ color: "#8390a1" }}>{cam.type}</strong></span>
-
                         </div>
                     </div>
 
@@ -487,10 +497,6 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
     );
 }
 
-
-/* =====================================================================
-   VISTAS ADMIN (superadmin / adminlocal) — NUEVO ESTILO
-===================================================================== */
 const ROLE_META = {
     adminlocal: { label: "Admin Local", icon: adminLocalBannerIcon },
     superadmin: { label: "Super Admin", icon: adminGlobalBannerIcon },
@@ -498,8 +504,9 @@ const ROLE_META = {
 
 const getDpto = (location_id) => location_id?.split("-").at(-1) ?? location_id;
 
-// Banner de admins: morado (superadmin) / celeste (adminlocal, vía clase mn-local en la página)
-// stats = [{ valor, label, color }]
+const formatoOracion = (txt) =>
+    txt ? txt.trim().charAt(0).toUpperCase() + txt.trim().slice(1).toLowerCase() : "";
+
 function MonitorBanner({ role, titulo, subtitulo, stats }) {
     const meta = ROLE_META[role] || ROLE_META.superadmin;
     return (
@@ -552,6 +559,15 @@ function Paginador({ page, pages, total, rowsPerPage, onPageChange, onRowsPerPag
     );
 }
 
+function Cargando({ texto }) {
+    return (
+        <div className="mn-spinner-wrap">
+            <div className="mn-spinner" />
+            {texto && <span>{texto}</span>}
+        </div>
+    );
+}
+
 function EmptyRow({ colSpan, text = "Sin resultados" }) {
     return <tr className="mn-tabla-empty"><td colSpan={colSpan}>{text}</td></tr>;
 }
@@ -560,6 +576,8 @@ function StreamPanel({ row, role, onClose }) {
     const [descargandoIMG, setDescargandoIMG] = useState(false);
     const [descargandoMP4, setDescargandoMP4] = useState(false);
     const puedeVer = ["CRITICAL", "HIGH"].includes(row.nivel) || role === "superadmin" || role === "adminlocal";
+    const res = row.residencia || {};
+    console.log("row", row);
 
     const handleDescargarImagen = () => {
         if (!row.frame_b64) return;
@@ -597,7 +615,7 @@ function StreamPanel({ row, role, onClose }) {
             <div className="mn-evidence-head">
                 <div>
                     <strong>{row.nombre_camara}</strong>
-                    <small>{row.location_id}</small>
+                    <small>{res.nombre || "Residencia sin nombre"}</small>
                 </div>
                 <button className="mn-icon-btn" onClick={onClose} title="Cerrar">✕</button>
             </div>
@@ -620,13 +638,24 @@ function StreamPanel({ row, role, onClose }) {
 
             <div className="mn-evidence-grid">
                 <div><span>Residente</span><strong>{row.residente || "—"}</strong></div>
-                <div><span>Ubicación</span><strong>{row.ubicacion_camara || "—"}</strong></div>
+                <div><span>Residencia</span><strong>{res.nombre || "—"}</strong></div>
+
+                {res.departamento && (
+                    <div><span>Departamento</span><strong>{res.departamento}</strong></div>
+                )}
+                <div><span>Dirección</span><strong>{res.direccion || "—"}</strong></div>
+
+                <div><span>Referencia</span><strong>{res.referencia || "—"}</strong></div>
+                <div><span>Ubicación de la cámara</span><strong>{row.ubicacion_camara || "No registrada"}</strong></div>
+
+                <div><span>Cámara</span><strong>{row.nombre_camara || "—"}</strong></div>
+                <div><span>Tipo de cámara</span><strong>{row.tipo_camara}</strong></div>
+
                 <div>
                     <span>Fecha / Hora</span>
-                    <strong className="mn-mono">{row.fecha ? `${row.fecha} · ` : ""}{row.hora || row.timestamp || "—"}</strong>
+                    <strong className="mn-mono">{row.fecha ? `${row.fecha} · ` : ""}{row.hora || "—"}</strong>
                 </div>
                 <div><span>Confianza IA</span><strong className="mn-mono" style={{ color: "#38bdf8" }}>{row.confianza}%</strong></div>
-                <div><span>Tipo de cámara</span><strong>{row.tipo_camara}</strong></div>
             </div>
 
             <div className="mn-evidence-actions">
@@ -703,9 +732,9 @@ function LiveFrameModal({ residente, onClose }) {
     );
 }
 
-// Filas del monitor en vivo (devuelve <tr>)
 function ResidenteRows({ residente, onVerEnVivo }) {
     const canView = ["HIGH", "CRITICAL"].includes(residente.nivel);
+    const nivel = nivelVisible(residente);
     if (!residente.camaras?.length) return null;
 
     return residente.camaras.map(cam => (
@@ -737,19 +766,31 @@ function ResidenteRows({ residente, onVerEnVivo }) {
 
             <td>
                 <p className="mn-cell-main">{residente.residente}</p>
-                <p className="mn-cell-sub mn-mono">{residente.location_id}</p>
+                <p className="mn-cell-sub">
+                    {[
+                        residente.nombre_lugar && residente.nombre_lugar !== residente.location_id
+                            ? residente.nombre_lugar
+                            : null,
+                        residente.direccion,
+                    ].filter(Boolean).join(" · ") || "Sin datos de residencia"}
+                </p>
             </td>
 
             <td><span className={`mn-badge ${cam.tipo === "RGB" ? "rgb" : "thermal"}`}>{cam.tipo}</span></td>
 
             <td>
                 <span className={`mn-badge ${cam.activa ? "ok" : "off"}`}>
-                    <i className={`mn-dot ${cam.activa ? "on" : "off"}`} />
                     {cam.activa ? "Online" : "Offline"}
                 </span>
             </td>
 
-            <td><span className={`mn-badge ${residente.nivel}`}>{residente.nivel}</span></td>
+            <td>
+                {nivel === "SIN_DATOS" ? (
+                    <span className="mn-badge" style={ESTILO_BADGE_SIN_DATOS}>SIN DATOS</span>
+                ) : (
+                    <span className={`mn-badge ${nivel}`}>{nivel}</span>
+                )}
+            </td>
 
             <td className="mn-muted">{cam.activa ? "En línea" : cam.ultima_conexion || "Sin conexión previa"}</td>
 
@@ -768,7 +809,6 @@ function ResidenteRows({ residente, onVerEnVivo }) {
     ));
 }
 
-// Historial de detecciones y monitoreo de cámaras para Admin Local / Superadmin
 function HistorialDetecciones() {
     const role = getRole();
     const isAdminLocal = role === "adminlocal";
@@ -804,7 +844,6 @@ function HistorialDetecciones() {
         return () => clearInterval(interval);
     }, []);
 
-    // Trae TODO el historial una sola vez (paginación se maneja en frontend)
     const cargar = async () => {
         setLoadingHist(true);
         try {
@@ -820,8 +859,75 @@ function HistorialDetecciones() {
 
     useEffect(() => { cargar(); }, []);
 
-    // Filtrado
-    const filtrados = historial.filter(d => {
+    const estadoCamaras = new Map();
+    const residenciaConCamaraActiva = new Map();
+    residentes.forEach(r => {
+        const lista = r.camaras || [];
+        lista.forEach(c => estadoCamaras.set(String(c.id), !!c.activa));
+        residenciaConCamaraActiva.set(r.location_id, lista.some(c => c.activa));
+    });
+
+    const idCamaraValido = (d) => {
+        const id = String(d.camera_id ?? "").trim();
+        return id && id !== "—" ? id : "";
+    };
+
+    const camaraEnLinea = (d) => {
+        const id = idCamaraValido(d);
+        if (id) return estadoCamaras.get(id) === true;
+        return residenciaConCamaraActiva.get(d.location_id) === true;
+    };
+
+    const residenteDe = (d) => {
+        if (d.residente && d.residente !== "—") return d.residente;
+        const r = residentes.find(x => x.location_id === d.location_id);
+        return r?.residente || "—";
+    };
+
+    const sinValor = (v) => !v || v === "—";
+
+    const camaraDe = (d) => {
+        const id = idCamaraValido(d);
+        const r = residentes.find(x => x.location_id === d.location_id);
+        const c = id
+            ? r?.camaras?.find(x => String(x.id) === id)
+            : r?.camaras?.[0];
+
+        const nombre = (!d.nombre_camara || d.nombre_camara === "Cámara eliminada")
+            ? (c?.nombre || d.nombre_camara || "Cámara eliminada")
+            : d.nombre_camara;
+
+        const ubicacion = !sinValor(d.ubicacion_camara)
+            ? d.ubicacion_camara
+            : !sinValor(c?.ubicacion)
+                ? c.ubicacion
+                : "";
+
+        return { nombre, ubicacion };
+    };
+
+    const historialEnriquecido = historial.map(d => {
+        const cam = camaraDe(d);
+        const r = residentes.find(x => x.location_id === d.location_id);
+        const nombreLugar = r?.nombre_lugar && r.nombre_lugar !== r.location_id ? r.nombre_lugar : "";
+        const esDpto = r?.tipo === "departamento";
+
+        return {
+            ...d,
+            residente: residenteDe(d),
+            nombre_camara: cam.nombre,
+            ubicacion_camara: cam.ubicacion,
+            lugar_residencia: [nombreLugar, r?.direccion].filter(Boolean).join(" · "),
+            residencia: {
+                nombre: nombreLugar,
+                direccion: r?.direccion || "",
+                referencia: formatoOracion(r?.referencia),
+                departamento: esDpto ? (r?.departamento || getDpto(d.location_id)) : "",
+            },
+        };
+    });
+
+    const filtrados = historialEnriquecido.filter(d => {
         if (filtroResidente !== "Todos" && d.residente !== filtroResidente) return false;
         if (filtroTipo !== "Todos" && d.tipo_camara !== filtroTipo) return false;
         return true;
@@ -839,14 +945,13 @@ function HistorialDetecciones() {
                 );
                 return;
             }
-            // Residente elegido + filtro de tipo de cámara si está aplicado
             data = filtrados;
             sufijo = `_${filtroResidente.replace(/\s+/g, "_")}`;
         } else if (scope === "edificio") {
-            data = historial;
+            data = historialEnriquecido;
             sufijo = "_mi_edificio";
         } else {
-            data = historial;
+            data = historialEnriquecido;
             sufijo = "_global_distrito";
         }
 
@@ -859,7 +964,7 @@ function HistorialDetecciones() {
             const headers = [
                 isAdminLocal ? "Departamento" : "ID Residencia",
                 "Residente", "Cámara", "Tipo", "Fuego", "Humo",
-                "Confianza %", "Hora", "Estado",
+                "Confianza %", "Hora", "Estado actual",
             ];
 
             const filas = data.map(d => [
@@ -871,13 +976,13 @@ function HistorialDetecciones() {
                 d.humo > 0 ? "Sí" : "No",
                 d.confianza,
                 d.hora,
-                d.activa ? "Activa" : "Inactiva",
+                camaraEnLinea(d) ? "En línea" : "Sin conexión",
             ]);
 
             const ws = XLSX.utils.aoa_to_sheet([headers, ...filas]);
             ws["!cols"] = [
                 { wch: 18 }, { wch: 22 }, { wch: 18 }, { wch: 12 },
-                { wch: 8 }, { wch: 8 }, { wch: 12 }, { wch: 20 }, { wch: 12 },
+                { wch: 8 }, { wch: 8 }, { wch: 12 }, { wch: 20 }, { wch: 14 },
             ];
 
             const range = XLSX.utils.decode_range(ws["!ref"]);
@@ -910,17 +1015,16 @@ function HistorialDetecciones() {
         }
     };
 
-    const residentes_unico = [...new Set(historial.map(d => d.residente))];
+    const residentes_unico = [...new Set(historialEnriquecido.map(d => d.residente).filter(r => r && r !== "—"))];
 
-    // Paginación en frontend, sobre los datos ya filtrados
     const calculatedTotalPages = Math.ceil(filtrados.length / rowsPerPage) || 1;
     const startIndex = (page - 1) * rowsPerPage;
     const paginatedData = filtrados.slice(startIndex, startIndex + rowsPerPage);
 
     const totalCamarasCount = residentes.reduce((acc, r) => acc + (r.camaras?.length || 0), 0);
     const camarasOnlineCount = residentes.reduce((acc, r) => acc + (r.camaras?.filter(c => c.activa).length || 0), 0);
+    const camarasOfflineCount = totalCamarasCount - camarasOnlineCount;
 
-    // Handlers de filtro que resetean la página
     const handleFiltroResidente = (valor) => { setFiltroResidente(valor); setPage(1); };
     const handleFiltroTipo = (valor) => { setFiltroTipo(valor); setPage(1); };
     const handleLimpiarFiltros = () => { setFiltroResidente("Todos"); setFiltroTipo("Todos"); setPage(1); };
@@ -933,11 +1037,11 @@ function HistorialDetecciones() {
                 subtitulo="Monitoreo de cámaras y visión artificial"
                 stats={[
                     { valor: `${camarasOnlineCount}/${totalCamarasCount}`, label: "Cámaras online", color: "#38bdf8" },
+                    { valor: camarasOfflineCount, label: "Sin conexión", color: camarasOfflineCount > 0 ? "#f97316" : COLOR_SIN_DATO },
                     { valor: historial.length, label: "Detecciones", color: "#22c55e" },
                 ]}
             />
 
-            {/* Pestañas */}
             <div className="mn-tabs">
                 <div className="mn-tabs-left">
                     <button className={`mn-tab ${vistaActiva === "monitor" ? "active" : ""}`} onClick={() => setVistaActiva("monitor")}>
@@ -978,10 +1082,9 @@ function HistorialDetecciones() {
                 )}
             </div>
 
-            {/* Vista 1: Monitor en vivo */}
             {vistaActiva === "monitor" && (
                 loadingLive && residentes.length === 0 ? (
-                    <p className="mn-loading">Cargando cámaras de residencias...</p>
+                    <Cargando />
                 ) : (
                     <div className="mn-tabla-card">
                         <div className="mn-tabla-wrap">
@@ -1002,7 +1105,6 @@ function HistorialDetecciones() {
                 )
             )}
 
-            {/* Vista 2: Historial de detecciones */}
             {vistaActiva === "historial" && (
                 <>
                     <div className="mn-filter-bar">
@@ -1025,7 +1127,7 @@ function HistorialDetecciones() {
                     </div>
 
                     {loadingHist ? (
-                        <p className="mn-loading">Cargando registros de cámara...</p>
+                        <Cargando />
                     ) : (
                         <div className="mn-split">
                             <div className="mn-main">
@@ -1041,7 +1143,7 @@ function HistorialDetecciones() {
                                                     <th>Detección IA</th>
                                                     <th>Confianza</th>
                                                     <th>Origen</th>
-                                                    <th>Estado</th>
+                                                    <th>Estado actual</th>
                                                     {!isAdminLocal && <th>Ver</th>}
                                                 </tr>
                                             </thead>
@@ -1050,6 +1152,7 @@ function HistorialDetecciones() {
                                                     <EmptyRow colSpan={isAdminLocal ? 8 : 9} text="Sin detecciones de cámara registradas" />
                                                 ) : paginatedData.map((d, i) => {
                                                     const isSelected = streamRow?.camera_id === d.camera_id && streamRow?.hora === d.hora;
+                                                    const online = camaraEnLinea(d);
                                                     return (
                                                         <tr key={i} className={isSelected ? "selected" : ""}>
                                                             <td className="mn-mono">
@@ -1057,9 +1160,15 @@ function HistorialDetecciones() {
                                                             </td>
                                                             <td>
                                                                 <p className="mn-cell-main">{d.residente}</p>
-                                                                <p className="mn-cell-sub">{d.ubicacion_camara}</p>
+                                                                <p className="mn-cell-sub">{d.lugar_residencia || "—"}</p>
                                                             </td>
-                                                            <td>{d.nombre_camara}</td>
+                                                            <td>
+                                                                <p className="mn-cell-main">{d.nombre_camara}</p>
+                                                                {d.eliminada && d.nombre_camara !== "Cámara eliminada" && (
+                                                                    <p className="mn-cell-sub">Cámara eliminada</p>
+                                                                )}
+                                                                {d.ubicacion_camara && <p className="mn-cell-sub">{d.ubicacion_camara}</p>}
+                                                            </td>
                                                             <td>
                                                                 <span className={`mn-badge ${d.tipo_camara === "RGB" ? "rgb" : "thermal"}`}>{d.tipo_camara}</span>
                                                             </td>
@@ -1075,9 +1184,8 @@ function HistorialDetecciones() {
                                                             <td className="mn-mono">{d.confianza}%</td>
                                                             <td><span className="mn-badge source">Registro de cámara</span></td>
                                                             <td>
-                                                                <span className={`mn-badge ${d.activa ? "ok" : "off"}`}>
-                                                                    <i className={`mn-dot ${d.activa ? "on" : "off"}`} />
-                                                                    {d.activa ? "Activa" : "Inactiva"}
+                                                                <span className={`mn-badge ${online ? "ok" : "off"}`}>
+                                                                    {online ? "En línea" : "Offline"}
                                                                 </span>
                                                             </td>
                                                             {!isAdminLocal && (
@@ -1122,11 +1230,6 @@ function HistorialDetecciones() {
     );
 }
 
-
-/* =====================================================================
-   VistaResidente — antes era el cuerpo de MonitoreoAI.
-   Ahora está separada para no romper la regla de los hooks.
-===================================================================== */
 function VistaResidente() {
     const [cameras, setCameras] = useState([]);
     const [selected, setSelected] = useState(null);
@@ -1142,8 +1245,6 @@ function VistaResidente() {
     const [editingCamera, setEditingCamera] = useState(null);
     const ipCamKey = cameras.filter(c => !c.isLocal).map(c => `${c.id}|${c.ip}`).join(",");
 
-    // Pide la lista al backend (trae video_url y snapshot_url ya con proxy).
-    // seleccionarId: cámara que debe quedar seleccionada (por ejemplo la recién creada)
     const cargarCamaras = async (seleccionarId) => {
         try {
             const res = await obtenerCamarasUsuario();
@@ -1299,9 +1400,8 @@ function VistaResidente() {
         const ipCams = cameras.filter(c => !c.isLocal);
         if (ipCams.length === 0) return;
         let cancelado = false;
-        const fallos = {};   // fallos consecutivos por cámara
+        const fallos = {};
 
-        // Prueba la cámara a través del proxy del backend (snapshotUrl)
         const probar = (cam) => new Promise(resolve => {
             if (!cam.snapshotUrl) { resolve(false); return; }
             const img = new Image();
@@ -1313,11 +1413,10 @@ function VistaResidente() {
         });
 
         const verificar = async () => {
-            if (document.hidden) return;   // no medir con la pestaña en segundo plano
+            if (document.hidden) return;
             const resultados = await Promise.all(ipCams.map(async c => [c.id, await probar(c)]));
             if (cancelado) return;
 
-            // Solo pasa a offline tras 3 fallos seguidos; a online, al primer acierto
             const nuevos = {};
             resultados.forEach(([id, ok]) => {
                 fallos[id] = ok ? 0 : (fallos[id] || 0) + 1;
@@ -1360,7 +1459,6 @@ function VistaResidente() {
                 filtro_termico: cam.filtroTermico || false,
                 ...(cam.password ? { password: cam.password } : {}),
             });
-            // Se vuelve a pedir la lista para que traiga videoUrl y snapshotUrl
             await cargarCamaras(res.data.camera.id);
         } catch (err) { console.error("Error registrando cámara:", err); }
     };
@@ -1375,11 +1473,10 @@ function VistaResidente() {
                 filtro_termico: updatedCam.filtroTermico || false,
                 ...(updatedCam.password ? { password: updatedCam.password } : {}),
             });
-            // La contraseña nunca queda en el estado: se recarga la lista desde el backend
             await cargarCamaras();
         } catch (err) {
             console.error("Error actualizando cámara:", err);
-            throw err;                      // el modal muestra el error y NO se cierra
+            throw err;
         }
     };
 
@@ -1398,9 +1495,11 @@ function VistaResidente() {
         }
     };
 
-
     if (loading) return <div className="monitor-page"><p style={{ color: "#475569" }}>Cargando cámaras...</p></div>;
 
+    const camarasOnline = cameras.filter(c => c.status === "online").length;
+    const sistemaActivo = camarasOnline > 0;
+    const textoSistema = sistemaActivo ? "Sistema activo" : cameras.length === 0 ? "Sin cámaras" : "Sin señal";
 
     return (
         <div className="monitor-page">
@@ -1458,10 +1557,11 @@ function VistaResidente() {
                         <span style={{
                             display: "inline-block", marginTop: 6, fontSize: 10, fontWeight: 700,
                             letterSpacing: "0.08em", padding: "5px 10px", borderRadius: 99,
-                            background: "rgba(6, 209, 6, 0.97)", color: "#f2fff7",
+                            background: sistemaActivo ? "rgba(6, 209, 6, 0.97)" : "rgba(100,116,139,0.55)",
+                            color: sistemaActivo ? "#f2fff7" : "#e2e8f0",
                             border: "1px solid rgba(76, 112, 89, 0.3)", textTransform: "uppercase",
                         }}>
-                            Sistema activo
+                            {textoSistema}
                         </span>
                     </div>
                 </div>
@@ -1469,9 +1569,9 @@ function VistaResidente() {
                 <div style={{ display: "flex", alignItems: "center", gap: 28, position: "relative", zIndex: 2 }}>
                     {[
                         { label: "Total cámaras", val: cameras.length, color: "#c084fc" },
-                        { label: "En línea", val: cameras.filter(c => c.status === "online").length, color: "#22c55e" },
-                        { label: "Fuego detectado", val: cameras.filter(c => c.detections?.some(d => d.label === "FIRE")).length, color: "#d0ccee", icon: <FaFire size={30} color="#543cdb" /> },
-                        { label: "Humo detectado", val: cameras.filter(c => c.detections?.some(d => d.label === "SMOKE")).length, color: "#d0ccee", icon: <TbWind size={30} color="#543cdb" /> },
+                        { label: "En línea", val: camarasOnline, color: camarasOnline > 0 ? "#22c55e" : COLOR_SIN_DATO },
+                        { label: "Fuego detectado", val: cameras.filter(c => c.status === "online" && c.detections?.some(d => d.label === "FIRE")).length, color: "#d0ccee", icon: <FaFire size={30} color="#543cdb" /> },
+                        { label: "Humo detectado", val: cameras.filter(c => c.status === "online" && c.detections?.some(d => d.label === "SMOKE")).length, color: "#d0ccee", icon: <TbWind size={30} color="#543cdb" /> },
                     ].map((m, i, arr) => (
                         <div key={m.label} style={{ display: "flex", alignItems: "center", gap: 25 }}>
                             <div style={{ textAlign: "center" }}>
@@ -1500,7 +1600,6 @@ function VistaResidente() {
                 alignItems: "flex-start",
                 width: "100%"
             }}>
-                {/* Columna Izquierda: Zona de Cámaras y Riesgo (Toma el espacio flexible) */}
                 <div style={{ flex: 1, minWidth: 0 }}>
 
                     <div className="cameras-list">
@@ -1537,13 +1636,16 @@ function VistaResidente() {
                         borderRadius: 8,
                         overflow: "hidden",
                     }}>
-                        {/* Cabecera del panel */}
                         <div style={{ padding: "14px 16px", borderBottom: "1px solid rgba(255,255,255,0.06)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                             <span style={{ fontSize: 13, fontWeight: 700, color: "#f1f5f9" }}>Detecciones Recientes</span>
-                            <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#28fa75", animation: "wsPulse 1.5s infinite", display: "inline-block" }} />
+                            <span style={{
+                                width: 7, height: 7, borderRadius: "50%",
+                                background: sistemaActivo ? "#28fa75" : COLOR_SIN_DATO,
+                                animation: sistemaActivo ? "wsPulse 1.5s infinite" : "none",
+                                display: "inline-block",
+                            }} />
                         </div>
 
-                        {/* Lista de eventos con fondos sólidos opacos */}
                         <div style={{ maxHeight: 440, overflowY: "auto", padding: "10px", display: "flex", flexDirection: "column", gap: 8 }}>
                             {alertasRecientes.length === 0 ? (
                                 <div style={{ padding: "32px 14px", textAlign: "center", fontSize: 12, color: "#64748b" }}>
@@ -1552,7 +1654,6 @@ function VistaResidente() {
                             ) : alertasRecientes.map((alerta, i) => {
                                 const esFuego = alerta.tipo === "FIRE";
 
-                                // Definición de colores sólidos opacos (sin transparencias)
                                 const bgSolidColor = alerta.nivel === "CRITICAL"
                                     ? "#ef4444"
                                     : alerta.nivel === "HIGH"
@@ -1569,7 +1670,6 @@ function VistaResidente() {
                                         background: i % 2 === 0 ? "rgba(255, 255, 255, 0.02)" : "rgba(13, 13, 24, 0.68)",
                                         border: "1px solid rgba(255, 255, 255, 0.04)",
                                     }}>
-                                        {/* Hora e Icono/Tipo */}
                                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                             <span style={{ fontSize: 11, color: "#94a3b8", fontFamily: "monospace" }}>
                                                 {alerta.hora}
@@ -1587,7 +1687,6 @@ function VistaResidente() {
                                             </span>
                                         </div>
 
-                                        {/* Estado / Nivel con fondo entero y texto blanco */}
                                         <span style={{
                                             fontSize: 10,
                                             fontWeight: 700,
@@ -1639,10 +1738,6 @@ function VistaResidente() {
     );
 }
 
-
-/* =====================================================================
-   MonitoreoAI — elige la vista según el rol
-===================================================================== */
 export default function MonitoreoAI() {
     const role = getRole();
     if (["superadmin", "adminlocal"].includes(role)) {

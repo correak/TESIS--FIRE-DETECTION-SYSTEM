@@ -30,6 +30,23 @@ const getJSON = async (path, token, signal) => {
   return res.json();
 };
 
+const nombreResidencia = (d) =>
+  d?.nombre_lugar && d.nombre_lugar !== d.location_id ? d.nombre_lugar : d?.location_id || "—";
+
+const infoResidencia = (d, locId) => {
+  if (!d) return { nombre: locId || "—", depto: "", ubicacion: "" };
+  const tipo = String(d.tipo || "").toLowerCase();
+  const esCasa = tipo === "casa" || tipo === "independiente";
+  const partes = String(d.location_id || "").split("-");
+  const tieneFormatoDpto = partes.length >= 4;
+  return {
+    nombre: nombreResidencia(d),
+    depto: !esCasa && (d.departamento || tieneFormatoDpto)
+      ? (d.departamento || numeroDepto(d.location_id))
+      : "",
+    ubicacion: d.direccion || "",
+  };
+};
 const numeroDepto = (id) => (id ? String(id).split("-").pop() : "—");
 
 function sensorOffline(u) {
@@ -253,14 +270,13 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
             return (
               <div
                 key={d.user_id || d.location_id}
-                className={`ra-matrix-card ${isSelected ? "selected" : ""}`}
+                className={`ra-matrix-card ${isSelected ? "selected" : ""} ${sinDatos ? "is-offline" : ""}`}
                 onClick={() => onSelect(d)}
-                style={sinDatos ? { opacity: 0.7 } : undefined}
               >
                 <div className="ra-matrix-card-top">
-                  <span className="ra-matrix-id">{d.location_id}</span>
+                  <span className="ra-matrix-id" title={d.location_id}>{nombreResidencia(d)}</span>
                   {sinDatos && (
-                    <span style={{ fontSize: 10, fontWeight: 600, color: COLOR_SIN_DATO, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span className="ra-matrix-offline">
                       <WifiOff size={11} /> Sin conexión
                     </span>
                   )}
@@ -553,48 +569,101 @@ function crearHumoSolo(x, z) {
   };
 }
 
+// =====================================================================
+// REEMPLAZA la función HUDVectorialScanner completa en riskanalysis.jsx.
+// Todo lo demás (crearHabitacion, crearFuegoRealista, crearHumoSolo,
+// clasificarSeveridad, residenciaSinDatos, COLOR_SIN_DATO...) se queda igual.
+// =====================================================================
+
+const SALA = { W: 3.5, D: 4.0 };      // dimensiones de la sala de referencia (igual que crearHabitacion)
+const aviso3D = { coords: false, modelo: false };
+
 function HUDVectorialScanner({ selLoc }) {
   const mountRef = useRef(null);
-  const sceneRef = useRef(null);
-  const cameraRef = useRef(null);
-  const rendererRef = useRef(null);
-  const interactiveGroupRef = useRef(null);
   const markersGroupRef = useRef(null);
   const flameSystemsRef = useRef([]);
   const smokeSystemsRef = useRef([]);
   const targetRef = useRef(new THREE.Vector3(0, 0.9, 0));
+  const [errorGL, setErrorGL] = useState(false);
 
   const sinDatos = !!selLoc && residenciaSinDatos(selLoc);
   const camaraEnLinea = !!selLoc?.camaras?.some((c) => c.activa);
-  const detecciones = sinDatos ? [] : (selLoc?.raw_detections || []);
-  const Q_kW = selLoc?.modelo_fisico?.Q_kW ?? 0;
-  const H_llama = selLoc?.modelo_fisico?.H_llama_m ?? 0;
-  const anchoReal = selLoc?.modelo_fisico?.ancho_real_m ?? 0;
-  const hayFuego = detecciones.some((d) => d.class_id === 0);
-  const focos = detecciones.filter((d) => d.class_id === 0).length;
 
+  const mf = selLoc?.modelo_fisico || null;
+  const hayModelo = !!mf;
+  const Q_kW = mf?.Q_kW ?? null;
+  const H_llama = mf?.H_llama_m ?? null;
+  const anchoReal = mf?.ancho_real_m ?? null;
+  const evac = selLoc?.evacuacion || null;
+
+  // Las detecciones solo se dibujan si la cámara está en línea y traen coordenadas numéricas.
+  const { detecciones, descartadas } = useMemo(() => {
+    if (sinDatos || !camaraEnLinea) return { detecciones: [], descartadas: 0 };
+    const raw = Array.isArray(selLoc?.raw_detections) ? selLoc.raw_detections : [];
+    const validas = raw.filter(
+      (d) => typeof d?.x_m === "number" && Number.isFinite(d.x_m) &&
+             typeof d?.y_m === "number" && Number.isFinite(d.y_m)
+    );
+    return { detecciones: validas, descartadas: raw.length - validas.length };
+  }, [sinDatos, camaraEnLinea, selLoc?.raw_detections]);
+
+  const focos = detecciones.filter((d) => d.class_id === 0).length;
+  const humos = detecciones.length - focos;
+  const hayFuego = focos > 0;
+
+  // Claves redondeadas: evitan recrear las llamas en cada lectura por pequeñas variaciones
   const detsKey = useMemo(
-    () => JSON.stringify(detecciones.map((d) => [d.class_id, d.x_m, d.y_m])),
+    () => JSON.stringify(detecciones.map((d) => [d.class_id, Math.round(d.x_m * 10) / 10, Math.round(d.y_m * 10) / 10])),
     [detecciones]
   );
+  const Qkey = Q_kW == null ? null : Math.round(Q_kW);
+  const Hkey = H_llama == null ? null : Math.round(H_llama * 20) / 20;
+  const Akey = anchoReal == null ? null : Math.round(anchoReal * 100) / 100;
 
+  // Avisos en consola (una sola vez) para detectar datos que el backend no manda
+  useEffect(() => {
+    if (descartadas > 0 && !aviso3D.coords) {
+      aviso3D.coords = true;
+      console.warn(`[3D] ${descartadas} detección(es) sin x_m / y_m numéricos: no se dibujan.`);
+    }
+    if (selLoc && !selLoc.isGlobal && !sinDatos && !selLoc.modelo_fisico && !aviso3D.modelo) {
+      aviso3D.modelo = true;
+      console.warn("[3D] /monitor/live no envía 'modelo_fisico': las métricas se muestran como '—'.");
+    }
+  }, [descartadas, selLoc, sinDatos]);
+
+  // ---------- Escena (se crea UNA sola vez) ----------
   useEffect(() => {
     const currentMount = mountRef.current;
     if (!currentMount) return;
 
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+    } catch (e) {
+      console.error("[3D] No se pudo iniciar WebGL:", e);
+      setErrorGL(true);
+      return;
+    }
+
+    const w0 = currentMount.clientWidth || 1;
+    const h0 = currentMount.clientHeight || 1;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(w0, h0);
+
+    const domElem = renderer.domElement;
+    domElem.style.display = "block";
+    domElem.style.touchAction = "none";
+    domElem.style.cursor = "grab";
+    currentMount.appendChild(domElem);
+    setErrorGL(false);
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x090b11);
 
-    const camera = new THREE.PerspectiveCamera(
-      45, currentMount.clientWidth / currentMount.clientHeight, 0.1, 1000
-    );
+    const camera = new THREE.PerspectiveCamera(45, w0 / h0, 0.1, 1000);
     camera.position.set(0, 5, 7.5);
     camera.lookAt(targetRef.current);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(currentMount.clientWidth, currentMount.clientHeight);
-    currentMount.appendChild(renderer.domElement);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
     const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -604,7 +673,6 @@ function HUDVectorialScanner({ selLoc }) {
     const interactiveGroup = new THREE.Group();
     const habitacion = crearHabitacion();
     interactiveGroup.add(habitacion);
-
     interactiveGroup.rotation.y = -0.6;
     interactiveGroup.rotation.x = 0.35;
 
@@ -612,67 +680,70 @@ function HUDVectorialScanner({ selLoc }) {
     interactiveGroup.add(markersGroup);
     scene.add(interactiveGroup);
 
-    sceneRef.current = scene;
-    cameraRef.current = camera;
-    rendererRef.current = renderer;
-    interactiveGroupRef.current = interactiveGroup;
     markersGroupRef.current = markersGroup;
     flameSystemsRef.current = [];
     smokeSystemsRef.current = [];
 
-    let isDragging = false;
-    let previousMousePosition = { x: 0, y: 0 };
+    // Pointer events: funcionan con mouse y con dedo
+    let dragging = false;
+    let prev = { x: 0, y: 0 };
 
-    const handleMouseDown = (e) => {
-      isDragging = true;
-      previousMousePosition = { x: e.clientX, y: e.clientY };
+    const onDown = (e) => {
+      dragging = true;
+      prev = { x: e.clientX, y: e.clientY };
+      domElem.setPointerCapture?.(e.pointerId);
+      domElem.style.cursor = "grabbing";
     };
-    const handleMouseMove = (e) => {
-      if (!isDragging) return;
-      const deltaX = e.clientX - previousMousePosition.x;
-      const deltaY = e.clientY - previousMousePosition.y;
-      interactiveGroup.rotation.y += deltaX * 0.008;
-      interactiveGroup.rotation.x += deltaY * 0.008;
+    const onMove = (e) => {
+      if (!dragging) return;
+      interactiveGroup.rotation.y += (e.clientX - prev.x) * 0.008;
+      interactiveGroup.rotation.x += (e.clientY - prev.y) * 0.008;
       interactiveGroup.rotation.x = Math.max(-0.1, Math.min(1.4, interactiveGroup.rotation.x));
-      previousMousePosition = { x: e.clientX, y: e.clientY };
+      prev = { x: e.clientX, y: e.clientY };
     };
-    const handleMouseUp = () => { isDragging = false; };
-    const handleWheel = (e) => {
+    const onUp = (e) => {
+      dragging = false;
+      domElem.releasePointerCapture?.(e.pointerId);
+      domElem.style.cursor = "grab";
+    };
+    const onWheel = (e) => {
       e.preventDefault();
-      const cam = cameraRef.current;
-      if (!cam) return;
-      const direction = cam.position.clone().sub(targetRef.current);
-      const distanciaActual = direction.length();
-      const nuevaDistancia = THREE.MathUtils.clamp(distanciaActual + e.deltaY * 0.004, 1.2, 14);
-      direction.setLength(nuevaDistancia);
-      cam.position.copy(targetRef.current).add(direction);
-      cam.lookAt(targetRef.current);
+      const direction = camera.position.clone().sub(targetRef.current);
+      const nueva = THREE.MathUtils.clamp(direction.length() + e.deltaY * 0.004, 1.2, 14);
+      direction.setLength(nueva);
+      camera.position.copy(targetRef.current).add(direction);
+      camera.lookAt(targetRef.current);
     };
-    const handleResize = () => {
+    const onLost = (e) => { e.preventDefault(); setErrorGL(true); };
+    const onRestored = () => setErrorGL(false);
+
+    domElem.addEventListener("pointerdown", onDown);
+    domElem.addEventListener("pointermove", onMove);
+    domElem.addEventListener("pointerup", onUp);
+    domElem.addEventListener("pointercancel", onUp);
+    domElem.addEventListener("wheel", onWheel, { passive: false });
+    domElem.addEventListener("webglcontextlost", onLost);
+    domElem.addEventListener("webglcontextrestored", onRestored);
+
+    // Se adapta al contenedor (no solo a la ventana)
+    const ro = new ResizeObserver(() => {
       const w = currentMount.clientWidth;
       const h = currentMount.clientHeight;
+      if (!w || !h) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-    };
-
-    const domElem = renderer.domElement;
-    domElem.addEventListener("mousedown", handleMouseDown);
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
-    window.addEventListener("resize", handleResize);
-    domElem.addEventListener("wheel", handleWheel, { passive: false });
+    });
+    ro.observe(currentMount);
 
     let animationFrameId;
     const clock = new THREE.Clock();
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
-      const dt = clock.getDelta();
+      const dt = Math.min(clock.getDelta(), 0.1);
       const t = clock.elapsedTime;
-
       flameSystemsRef.current.forEach((s) => s.update(dt, t));
       smokeSystemsRef.current.forEach((s) => s.update(dt, t));
-
       actualizarVisibilidadParedes(habitacion, camera);
       renderer.render(scene, camera);
     };
@@ -680,12 +751,15 @@ function HUDVectorialScanner({ selLoc }) {
 
     return () => {
       cancelAnimationFrame(animationFrameId);
-      domElem.removeEventListener("mousedown", handleMouseDown);
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-      window.removeEventListener("resize", handleResize);
-      domElem.removeEventListener("wheel", handleWheel);
-      if (currentMount.contains(domElem)) currentMount.removeChild(domElem);
+      ro.disconnect();
+      domElem.removeEventListener("pointerdown", onDown);
+      domElem.removeEventListener("pointermove", onMove);
+      domElem.removeEventListener("pointerup", onUp);
+      domElem.removeEventListener("pointercancel", onUp);
+      domElem.removeEventListener("wheel", onWheel);
+      domElem.removeEventListener("webglcontextlost", onLost);
+      domElem.removeEventListener("webglcontextrestored", onRestored);
+      if (domElem.parentNode === currentMount) currentMount.removeChild(domElem);
 
       scene.traverse((o) => {
         o.geometry?.dispose?.();
@@ -694,10 +768,13 @@ function HUDVectorialScanner({ selLoc }) {
       });
       flameSystemsRef.current = [];
       smokeSystemsRef.current = [];
+      markersGroupRef.current = null;
       renderer.dispose();
+      renderer.forceContextLoss?.();   // libera el contexto WebGL (el navegador tiene un límite)
     };
-  }, [selLoc?.location_id]);
+  }, []);
 
+  // ---------- Fuego y humo ----------
   useEffect(() => {
     const markersGroup = markersGroupRef.current;
     if (!markersGroup) return;
@@ -710,11 +787,11 @@ function HUDVectorialScanner({ selLoc }) {
     smokeSystemsRef.current = [];
 
     detecciones.forEach((d) => {
-      const xPos = (d.x_m ?? 1.8) - 1.75;
-      const zPos = (d.y_m ?? 2.0) - 2.0;
+      // Dentro de la sala: una coordenada fuera de rango no saca la llama del cuarto
+      const xPos = THREE.MathUtils.clamp(d.x_m, 0, SALA.W) - SALA.W / 2;
+      const zPos = THREE.MathUtils.clamp(d.y_m, 0, SALA.D) - SALA.D / 2;
 
       if (d.class_id === 0) {
-        const mf = selLoc?.modelo_fisico;
         const sistema = crearFuegoRealista(xPos, zPos, mf?.Q_kW ?? 5, mf?.H_llama_m ?? 0, mf?.ancho_real_m ?? 0);
         markersGroup.add(sistema.group);
         flameSystemsRef.current.push(sistema);
@@ -724,9 +801,39 @@ function HUDVectorialScanner({ selLoc }) {
         smokeSystemsRef.current.push(sistema);
       }
     });
-  }, [detsKey, Q_kW, H_llama, anchoReal, selLoc?.location_id]);
+  }, [detsKey, Qkey, Hkey, Akey]);
 
-  const estiloSinDato = sinDatos ? { color: COLOR_SIN_DATO } : undefined;
+  // ---------- Textos de estado ----------
+  const mensajeEstado = !selLoc
+    ? "Selecciona una unidad"
+    : sinDatos
+      ? "Sin señal de cámaras ni sensores"
+      : !camaraEnLinea
+        ? "Cámara sin conexión: no hay detecciones en 3D"
+        : hayFuego
+          ? null
+          : humos > 0
+            ? "Humo detectado, sin fuego activo"
+            : "Espacio estable, sin fuego activo";
+  const estadoApagado = !selLoc || sinDatos || !camaraEnLinea;
+
+  const sev = hayModelo
+    ? clasificarSeveridad(Q_kW ?? 0)
+    : { label: "Fuego detectado", color: "#f97316" };
+
+  const estiloSinDato = { color: COLOR_SIN_DATO };
+  const sinMetricas = sinDatos || !hayModelo;
+
+  const asetTxt = sinDatos || !evac
+    ? "—"
+    : evac.ASET_min != null
+      ? `${evac.ASET_min} min`
+      : evac.evacuacion_segura === false ? "Sin estimar" : "Seguro";
+  const asetColor = sinDatos || !evac
+    ? COLOR_SIN_DATO
+    : evac.ASET_min != null
+      ? (evac.ASET_min < 2 ? "#ef4444" : "#22c55e")
+      : evac.evacuacion_segura === false ? "#fbbf24" : "#22c55e";
 
   return (
     <div className="ra-hud-container">
@@ -737,32 +844,36 @@ function HUDVectorialScanner({ selLoc }) {
       </div>
 
       <div
-        ref={mountRef}
         className="ra-hud-viewport"
         style={{
           width: "100%",
           height: "460px",
-          cursor: "grab",
           position: "relative",
+          overflow: "hidden",
           filter: sinDatos ? "grayscale(1) brightness(0.75)" : "none",
         }}
       >
+        {/* El canvas vive en su propio contenedor; los avisos van encima */}
+        <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
+
         <div className="ra-cam-status-badge">Arrastra para girar, rueda del mouse para acercar</div>
         <div className="ra-hud-overlay-status">
           <i
             className={`ra-dot ${camaraEnLinea ? "on" : ""}`}
             style={camaraEnLinea ? undefined : { background: COLOR_SIN_DATO }}
           />
-          {camaraEnLinea ? "Cámara calibrada" : "Cámara sin conexión"}
+          {camaraEnLinea ? "Cámara en línea" : "Cámara sin conexión"}
         </div>
 
-        {!hayFuego && (
-          <div className="ra-hud-empty">
-            <span>
-              {sinDatos
-                ? "Sin señal de cámaras ni sensores"
-                : "Espacio estable, sin fuego activo"}
-            </span>
+        {errorGL && (
+          <div className="ra-hud-empty" style={{ borderColor: "rgba(239,68,68,0.4)", maxWidth: 320 }}>
+            <span>El visor 3D no está disponible (WebGL desactivado o perdido). Recarga la página.</span>
+          </div>
+        )}
+
+        {!errorGL && mensajeEstado && (
+          <div className="ra-hud-empty" style={estadoApagado ? { borderColor: "rgba(100,116,139,0.4)" } : undefined}>
+            <span>{mensajeEstado}</span>
           </div>
         )}
 
@@ -779,15 +890,16 @@ function HUDVectorialScanner({ selLoc }) {
             </div>
             <div className="ra-hud-info-panel">
               <dl>
+                <div><dt>Sala</dt><dd>referencial</dd></div>
                 <div><dt>Ancho</dt><dd>3.5 m</dd></div>
                 <div><dt>Largo</dt><dd>4.0 m</dd></div>
                 <div><dt>Alto</dt><dd>2.5 m</dd></div>
                 <div><dt>Focos</dt><dd>{focos}</dd></div>
               </dl>
             </div>
-            <div className="ra-hud-severity" style={{ "--sev-color": clasificarSeveridad(Q_kW).color }}>
+            <div className="ra-hud-severity" style={{ "--sev-color": sev.color }}>
               <i />
-              {clasificarSeveridad(Q_kW).label}
+              {sev.label}
             </div>
           </>
         )}
@@ -797,35 +909,25 @@ function HUDVectorialScanner({ selLoc }) {
         <div className="ra-hud-metrics-grid">
           <div className="ra-hud-metric-card">
             <small>Potencia térmica (Q)</small>
-            <strong style={sinDatos ? estiloSinDato : (Q_kW > 10 ? { color: "#ef4444" } : undefined)}>
-              {sinDatos ? "—" : `${Q_kW} kW`}
+            <strong style={sinMetricas ? estiloSinDato : (Q_kW > 10 ? { color: "#ef4444" } : undefined)}>
+              {sinMetricas ? "—" : `${Q_kW ?? 0} kW`}
             </strong>
           </div>
           <div className="ra-hud-metric-card">
             <small>Altura estimada 3D</small>
-            <strong style={estiloSinDato}>
-              {sinDatos ? "—" : H_llama > 0 ? `${H_llama} m` : "0.0 m"}
+            <strong style={sinMetricas ? estiloSinDato : undefined}>
+              {sinMetricas ? "—" : H_llama > 0 ? `${H_llama} m` : "0.0 m"}
             </strong>
           </div>
           <div className="ra-hud-metric-card">
             <small>Ancho base real</small>
-            <strong style={estiloSinDato}>
-              {sinDatos ? "—" : `${(anchoReal * 100).toFixed(1)} cm`}
+            <strong style={sinMetricas ? estiloSinDato : undefined}>
+              {sinMetricas || anchoReal == null ? "—" : `${(anchoReal * 100).toFixed(1)} cm`}
             </strong>
           </div>
           <div className="ra-hud-metric-card">
             <small>Margen evacuación (ASET)</small>
-            <strong
-              style={sinDatos
-                ? estiloSinDato
-                : { color: (selLoc.evacuacion?.ASET_min ?? 99) < 2 ? "#ef4444" : "#22c55e" }}
-            >
-              {sinDatos
-                ? "—"
-                : selLoc.evacuacion?.ASET_min != null
-                  ? `${selLoc.evacuacion.ASET_min} min`
-                  : selLoc.evacuacion?.evacuacion_segura === false ? "Sin estimar" : "Seguro"}
-            </strong>
+            <strong style={{ color: asetColor }}>{asetTxt}</strong>
           </div>
         </div>
       )}
@@ -953,6 +1055,12 @@ export function RiskSuperAdmin({ token }) {
 
   const esGlobal = selLoc?.isGlobal;
 
+
+  const infoPorLoc = useMemo(
+    () => new Map(liveData.map((d) => [d.location_id, infoResidencia(d, d.location_id)])),
+    [liveData]
+  );
+
   const histFiltrado = useMemo(() => historial.filter((h) => {
     if (!esGlobal && selLoc?.location_id && h.location_id !== selLoc.location_id) return false;
     if (filtros.nivel && h.nivel !== filtros.nivel) return false;
@@ -964,6 +1072,12 @@ export function RiskSuperAdmin({ token }) {
   const paginatedHist = histFiltrado.slice((histPage - 1) * histPageSize, histPage * histPageSize);
   const criticos = liveData.filter((d) => nivelVisible(d) === "CRITICAL").length;
   const sinConexion = liveData.filter(residenciaSinDatos).length;
+  const esDepartamento = (d) => String(d.location_id || "").split("-").length >= 4;
+  const totalDeptos = liveData.filter(esDepartamento).length;
+  const totalCasas = liveData.length - totalDeptos;
+  const totalEdificios = new Set(
+    liveData.filter(esDepartamento).map((d) => d.location_id.split("-").slice(0, -1).join("-"))
+  ).size;
 
   useEffect(() => { setHistPage(1); }, [selLoc?.location_id]);
 
@@ -984,14 +1098,13 @@ export function RiskSuperAdmin({ token }) {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "32px" }}>
-          <BannerKPI icon={Building2} valor={liveData.length} label="Edificios" color="#d8b4fe" />
+          <BannerKPI icon={Home} valor={liveData.length} label="Residencias en Total" color="#d8b4fe" />
           <SeparadorKPI />
-          <BannerKPI
-            icon={AlertTriangle}
-            valor={criticos}
-            label="Alertas críticas"
-            color={criticos > 0 ? "#ef4444" : "#22c55e"}
-          />
+          <BannerKPI icon={Building2} valor={totalEdificios} label={`Edificios (${totalDeptos} dptos.)`} color="#d8b4fe" />
+          <SeparadorKPI />
+          <BannerKPI icon={Home} valor={totalCasas} label="Casas independientes" color="#d8b4fe" />
+          <SeparadorKPI />
+          <BannerKPI icon={AlertTriangle} valor={criticos} label="Alertas críticas" color={criticos > 0 ? "#ef4444" : "#22c55e"} />
           <SeparadorKPI />
           <BannerKPI icon={WifiOff} valor={sinConexion} label="Sin conexión" color={COLOR_SIN_DATO} />
         </div>
@@ -1055,7 +1168,7 @@ export function RiskSuperAdmin({ token }) {
             <span>Mostrando:</span>
             <span className="ra-scope-badge">
               {esGlobal ? <FiGlobe size={12} /> : null}
-              {esGlobal ? "Global — todas las unidades" : (selLoc?.location_id || "Selecciona una unidad")}
+              {esGlobal ? "Global — todas las unidades" : (selLoc ? nombreResidencia(selLoc) : "Selecciona una unidad")}
             </span>
           </div>
 
@@ -1121,7 +1234,23 @@ export function RiskSuperAdmin({ token }) {
                   ) : paginatedHist.map((h, i) => (
                     <tr key={i}>
                       <td><FechaHora ts={h.timestamp} /></td>
-                      <td style={{ fontWeight: 500, color: "var(--text)" }}>{h.location_id}</td>
+                      <td title={h.location_id}>
+                        {(() => {
+                          const info = infoPorLoc.get(h.location_id) || infoResidencia(null, h.location_id);
+                          return (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 2, lineHeight: 1.3 }}>
+                              <span style={{ fontWeight: 600, color: "var(--text)" }}>{info.nombre}</span>
+                              {(info.depto || info.ubicacion) && (
+                                <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                                  {[info.depto ? `Dpto. ${info.depto}` : null, info.ubicacion]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </td>
                       <td>{h.residente || "—"}</td>
                       <td><NivelBadge nivel={h.nivel} /></td>
                       <td style={{ color: NIVEL_COLOR[h.nivel] }}>{(h.score || 0).toFixed(1)}</td>

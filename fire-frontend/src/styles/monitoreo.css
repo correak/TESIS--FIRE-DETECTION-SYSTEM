@@ -1266,6 +1266,13 @@
     background: #dc2626;
 }
 
+.mn-cell-sub.mn-ellipsis {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 260px;
+}
+
 @media (max-width: 1024px) {
     .monitor-page>div[style*="gridTemplateColumns: 1fr 380px"] {
         grid-template-columns: 1fr !important;

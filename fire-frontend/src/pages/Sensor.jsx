@@ -1,11 +1,11 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import {
-    LineChart, Line, XAxis, YAxis, Tooltip,
-    ResponsiveContainer, CartesianGrid, Legend,
+    ComposedChart, Area, XAxis, YAxis, Tooltip,
+    ResponsiveContainer, CartesianGrid, ReferenceLine,
 } from "recharts";
+import { FiInbox } from "react-icons/fi";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
-
 import { FaFire } from "react-icons/fa";
 import { RiFileExcel2Fill, RiFireFill } from "react-icons/ri";
 import { IoAddOutline, IoWaterOutline } from "react-icons/io5";
@@ -23,6 +23,7 @@ import ModalEditSensor from "../components/modal/ModalEditSensor";
 import ModalDeleteUser from "../components/modal/ModalDeleteUser";
 import ModalMessage from "../components/modal/ModalMessage";
 import ModalSimulador from "../components/modal/ModalSimulador";
+import { AXIS, CURSOR_LINE, DOT, areaGrad, CustomTooltip, Vacio } from "../components/chartStyle";
 import "../styles/sensor.css";
 
 const API = import.meta.env.VITE_API_URL;
@@ -123,6 +124,17 @@ function calcularNivel(valor, umbral) {
     return "LOW";
 }
 
+function parseUbicacion(d) {
+    const id = d.location_id || "";
+    const m = id.match(/^(.+-\d+)-(\d+)$/);
+    return {
+        location_id: id,
+        grupo: m ? m[1] : id,
+        depto: m ? m[2] : null,
+        nombre: d.nombre_lugar && d.nombre_lugar !== id ? d.nombre_lugar : null,
+    };
+}
+
 function filtrarComplejo(lista, esLocal) {
     if (!esLocal) return lista;
     const userData = JSON.parse(localStorage.getItem("userData") || "{}");
@@ -157,7 +169,7 @@ const formatearHistorial = (hist) =>
                 hora = `${p.hour}:${p.minute}:${p.second}`;
             }
         }
-        return { ...h, hora, fecha, fechaISO };
+        return { ...h, hora, fecha, fechaISO, full: fecha !== "—" ? `${fecha} ${hora}` : "" };
     });
 
 function cardsDeSensores(sensores) {
@@ -475,6 +487,11 @@ const ChipsSensores = ({ sensores, grande = false }) => (
 );
 
 function GraficaHistorial({ titulo, selectorIzq, opciones, valor, onChange, data, lineas, offline = false }) {
+    // Con una sola línea mostramos su umbral "Alto" como referencia
+    const cfg = lineas.length === 1 ? CARDS_FULL.find((c) => c.key === lineas[0].key) : null;
+    const umbral = cfg?.umbral?.high;
+    const maxVal = Math.max(0, ...data.flatMap((d) => lineas.map((l) => Number(d[l.key]) || 0)));
+    const mostrarUmbral = umbral != null && maxVal >= umbral * 0.5;
     return (
         <div className="sen-grafica-card">
             <div className="sen-grafica-header">
@@ -488,42 +505,72 @@ function GraficaHistorial({ titulo, selectorIzq, opciones, valor, onChange, data
                         : <option value="">Sin sensores</option>}
                 </select>
             </div>
+
             <div style={{
-                position: "relative",
                 opacity: offline ? 0.35 : 1,
                 filter: offline ? "grayscale(1)" : "none",
                 transition: "opacity 0.3s",
             }}>
-                <ResponsiveContainer width="100%" height={180}>
-                    <LineChart data={data} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#2f3c50" vertical={false} />
-                        <XAxis
-                            dataKey="hora"
-                            tickFormatter={(val) => {
-                                if (!val || val === "—") return "";
-                                const p = val.split(":");
-                                return `${p[0]}:${p[1]}`;
-                            }}
-                            tick={{ fontSize: 10, fill: "#a2a9b4" }}
-                            interval="preserveStartEnd"
-                            axisLine={{ stroke: "#22242c" }}
-                            tickLine={false}
-                        />
-                        <YAxis tick={{ fontSize: 10, fill: "#a2a9b4" }} domain={["auto", "auto"]} axisLine={false} tickLine={false} />
-                        <Tooltip
-                            contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 12 }}
-                            labelStyle={{ color: "#94a3b8" }}
-                            cursor={{ stroke: "#22242c", strokeWidth: 1 }}
-                        />
-                        <Legend wrapperStyle={{ fontSize: 11 }} />
-                        {lineas.map(({ key, label, color }) => (
-                            <Line key={key} type="monotone" dataKey={key} name={label}
-                                stroke={color} strokeWidth={2} dot={false} isAnimationActive={false}
-                                activeDot={{ r: 4, fill: color, stroke: "#111216", strokeWidth: 2 }} />
-                        ))}
-                    </LineChart>
-                </ResponsiveContainer>
+                {data.length < 2 || lineas.length === 0
+                    ? <Vacio alto={200} texto="Aún no hay lecturas para esta gráfica." />
+                    : (
+                        <ResponsiveContainer width="100%" height={200}>
+                            <ComposedChart data={data} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+                                <defs>
+                                    {lineas.map(({ key, color }) => (
+                                        <Fragment key={key}>{areaGrad(`gSen-${key}`, color, lineas.length > 1 ? 0.28 : 0.45)}</Fragment>
+                                    ))}
+                                </defs>
+
+                                <CartesianGrid stroke="rgba(255,255,255,0.05)" strokeDasharray="3 6" vertical={false} />
+                                <XAxis
+                                    dataKey="hora"
+                                    {...AXIS}
+                                    minTickGap={30}
+                                    tickFormatter={(v) => (!v || v === "—" ? "" : v.split(":").slice(0, 2).join(":"))}
+                                />
+                                <YAxis {...AXIS} domain={[0, (max) => Math.ceil(Math.max(max, mostrarUmbral ? umbral : 0) * 1.1)]} />
+                                <Tooltip content={<CustomTooltip />} cursor={CURSOR_LINE} />
+
+                                {mostrarUmbral && (
+                                    <ReferenceLine
+                                        y={umbral}
+                                        stroke="#ef4444"
+                                        strokeDasharray="4 4"
+                                        label={{ value: `Alto ${umbral}${cfg.unidad}`, fill: "#ef4444", fontSize: 10, position: "insideTopRight" }}
+                                    />
+                                )}
+
+                                {lineas.map(({ key, label, color }) => (
+                                    <Area
+                                        key={key}
+                                        type="monotone"
+                                        dataKey={key}
+                                        name={label}
+                                        stroke={color}
+                                        strokeWidth={2.5}
+                                        fill={`url(#gSen-${key})`}
+                                        isAnimationActive={false}
+                                        activeDot={DOT(color)}
+                                    />
+                                ))}
+                            </ComposedChart>
+                        </ResponsiveContainer>
+                    )}
             </div>
+
+            {/* Leyenda propia (reemplaza <Legend /> de recharts) */}
+            {lineas.length > 1 && !offline && data.length >= 2 && (
+                <div style={{ display: "flex", justifyContent: "center", gap: 14, flexWrap: "wrap", fontSize: 11, color: "#cbd5e1", marginTop: 6 }}>
+                    {lineas.map(({ key, label, color }) => (
+                        <span key={key} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                            <i style={{ width: 8, height: 8, borderRadius: "50%", background: color, display: "inline-block" }} />
+                            {label}
+                        </span>
+                    ))}
+                </div>
+            )}
+
             {offline && (
                 <p style={{ margin: "8px 0 0", textAlign: "center", fontSize: 12, fontWeight: 700, color: "#cbd5e1" }}>
                     Sin transmisión de sensores. Se muestra el historial hasta la última conexión.
@@ -629,7 +676,7 @@ function CardSensor({ card, valor }) {
     );
 }
 
-function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal }) {
+function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal, residenciaDe }) {
     const loc = liveData.find((l) => l.location_id === disp.location_id);
     const offline = sensorOffline(loc);
     const verificando = sensorVerificando(loc);
@@ -652,7 +699,7 @@ function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal }) {
                 <div className="sen-drawer-header">
                     <div>
                         <p className="sen-drawer-titulo">{disp.nombre}</p>
-                        <p className="sen-drawer-sub">{disp.location_id}</p>
+                        <p className="sen-drawer-sub">{residenciaDe ? residenciaDe(disp.location_id) : disp.location_id}</p>
                     </div>
                     <button className="sen-drawer-close" onClick={onClose}>✕</button>
                 </div>
@@ -833,7 +880,6 @@ function useSensoresData(token, esLocal) {
 function SensorAdmin({ token, esLocal }) {
     const userData = JSON.parse(localStorage.getItem("userData") || "{}");
     const { liveData, historialMap, dispositivos, cargando } = useSensoresData(token, esLocal);
-
     const [modalAbierto, setModalAbierto] = useState(false);
     const [exitoRegistro, setExitoRegistro] = useState(false);
     const [graficaKey, setGraficaKey] = useState("");
@@ -843,6 +889,68 @@ function SensorAdmin({ token, esLocal }) {
     const [pagina, setPagina] = useState(1);
     const [filasPorPagina, setFilasPorPagina] = useState(20);
     const [filtros, setFiltros] = useState(FILTROS_VACIOS);
+    const [lugar, setLugar] = useState("");
+    const [depto, setDepto] = useState("");
+
+    const ubicaciones = useMemo(
+        () => liveData.filter((d) => d.location_id).map(parseUbicacion),
+        [liveData]
+    );
+
+    const lugares = useMemo(() => {
+        const mapa = new Map();
+        ubicaciones.forEach((u) => {
+            const actual = mapa.get(u.grupo);
+            if (!actual) mapa.set(u.grupo, { grupo: u.grupo, nombre: u.nombre || u.grupo });
+            else if (u.nombre && actual.nombre === u.grupo) actual.nombre = u.nombre;
+        });
+        return [...mapa.values()];
+    }, [ubicaciones]);
+
+    const deptos = useMemo(
+        () => ubicaciones
+            .filter((u) => u.grupo === lugar && u.depto)
+            .map((u) => u.depto)
+            .sort((a, b) => Number(a) - Number(b)),
+        [ubicaciones, lugar]
+    );
+
+    const ubicPorId = useMemo(
+        () => new Map(ubicaciones.map((u) => [u.location_id, u])),
+        [ubicaciones]
+    );
+    const nombrePorGrupo = useMemo(
+        () => new Map(lugares.map((l) => [l.grupo, l.nombre])),
+        [lugares]
+    );
+
+    const residenciaDe = (id) => {
+        const u = ubicPorId.get(id);
+        if (!u) return id || "—";
+        const nombre = nombrePorGrupo.get(u.grupo)
+            || (esLocal && userData?.vivienda?.nombre_lugar)
+            || u.grupo;
+        return u.depto ? `${nombre} · Dep. ${u.depto}` : nombre;
+    };
+
+    // valores por defecto
+    useEffect(() => {
+        if (esLocal || !lugares.length) return;
+        if (!lugares.some((l) => l.grupo === lugar)) setLugar(lugares[0].grupo);
+    }, [esLocal, lugares, lugar]);
+
+    useEffect(() => {
+        if (esLocal) return;
+        if (!deptos.length) { if (depto) setDepto(""); return; }
+        if (!deptos.includes(depto)) setDepto(deptos[0]);
+    }, [esLocal, deptos, depto]);
+
+    // del par lugar + depto sale el location_id que usa la gráfica
+    useEffect(() => {
+        if (esLocal) return;
+        const u = ubicaciones.find((x) => x.grupo === lugar && (x.depto ?? "") === depto);
+        if (u) setGraficaLoc(u.location_id);
+    }, [esLocal, ubicaciones, lugar, depto]);
 
     const cambiarTab = (key) => { setTab(key); setFiltros(FILTROS_VACIOS); setPagina(1); };
     useEffect(() => { setPagina(1); }, [filtros]);
@@ -941,15 +1049,30 @@ function SensorAdmin({ token, esLocal }) {
             { label: "Críticos", val: stats.criticos, color: "#ef4444", icon: <RiFireFill size={20} color="#a855f7" /> },
         ];
 
-    const selectorResidencia = (
-        <select className="sen-filtro-select" style={{ width: "auto", fontSize: 12 }}
-            value={graficaLoc} onChange={(e) => setGraficaLoc(e.target.value)}>
+    const selectorResidencia = esLocal ? (
+        <select className="sen-grafica-select" value={graficaLoc} onChange={(e) => setGraficaLoc(e.target.value)}>
             {liveData.map((d) => (
                 <option key={d.location_id} value={d.location_id}>
-                    {esLocal ? `Dep. N° ${d.location_id.split("-").pop()}` : d.location_id}
+                    Dep. N° {d.location_id.split("-").pop()}
                 </option>
             ))}
         </select>
+    ) : (
+        <>
+            <select className="sen-grafica-select" value={lugar} onChange={(e) => setLugar(e.target.value)}>
+                {lugares.map((l) => <option key={l.grupo} value={l.grupo}>{l.nombre}</option>)}
+            </select>
+            <select
+                className="sen-grafica-select"
+                value={depto}
+                disabled={deptos.length === 0}
+                onChange={(e) => setDepto(e.target.value)}
+            >
+                {deptos.length === 0
+                    ? <option value="">Sin departamentos</option>
+                    : deptos.map((n) => <option key={n} value={n}>Dep. {n}</option>)}
+            </select>
+        </>
     );
 
     const tabs = esLocal
@@ -1007,7 +1130,7 @@ function SensorAdmin({ token, esLocal }) {
                                     <label className="sen-filtro-label">Residencia</label>
                                     <select className="sen-filtro-select" value={filtros.locationId} onChange={setFiltro("locationId")}>
                                         <option value="">Todas</option>
-                                        {locations.map((l) => <option key={l} value={l}>{l}</option>)}
+                                        {locations.map((l) => <option key={l} value={l}>{residenciaDe(l)}</option>)}
                                     </select>
                                 </div>
                                 <div className="sen-filtro-field">
@@ -1040,7 +1163,7 @@ function SensorAdmin({ token, esLocal }) {
                                             {dispositivosFiltrados.map((d, i) => (
                                                 <tr key={d._id || i} className="sen-fila-clickeable" onClick={() => setDrawerDisp(d)}>
                                                     <td style={{ color: "#e2e8f0", fontWeight: 500 }}>{d.nombre}</td>
-                                                    <td style={{ color: "#818cf8" }}>{d.location_id}</td>
+                                                    <td style={{ color: "#c2c2c5" }}>{residenciaDe(d.location_id)}</td>
                                                     <td style={{ color: "#94a3b8" }}>{d.ubicacion_fisica || "—"}</td>
                                                     {!esLocal && (
                                                         <td style={{ color: "#64748b", fontFamily: "monospace", fontSize: 11 }}>{d.mac_address || "—"}</td>
@@ -1073,7 +1196,7 @@ function SensorAdmin({ token, esLocal }) {
                                     <label className="sen-filtro-label">Residencia</label>
                                     <select className="sen-filtro-select" value={filtros.locationId} onChange={setFiltro("locationId")}>
                                         <option value="">Todas</option>
-                                        {locations.map((l) => <option key={l} value={l}>{l}</option>)}
+                                        {locations.map((l) => <option key={l} value={l}>{residenciaDe(l)}</option>)}
                                     </select>
                                 </div>
                                 <div className="sen-filtro-field">
@@ -1125,7 +1248,7 @@ function SensorAdmin({ token, esLocal }) {
                                                         <td style={{ color: esLocal ? "#64748b" : undefined }}>{d.fecha}</td>
                                                         <td style={{ color: esLocal ? "#64748b" : undefined }}>{d.hora}</td>
                                                         <td style={{ color: "#e2e8f0" }}>{d.residente}</td>
-                                                        <td style={{ color: "#818cf8" }}>{d.location_id}</td>
+                                                       <td style={{ color: "#ccccd1" }}>{residenciaDe(d.location_id)}</td>
                                                         {!esLocal && <td style={{ color: "#818cf8" }}>{disp?.nombre || "—"}</td>}
                                                         <td style={{ color: d.humo > 300 ? "#f97316" : "#94a3b8" }}>{d.humo}</td>
                                                         <td style={{ color: d.gas > 200 ? "#eab308" : "#94a3b8" }}>{d.gas}</td>
@@ -1180,6 +1303,7 @@ function SensorAdmin({ token, esLocal }) {
                     liveData={liveData}
                     historialMap={historialMap}
                     esLocal={esLocal}
+                    residenciaDe={residenciaDe}
                     onClose={() => setDrawerDisp(null)}
                 />
             )}

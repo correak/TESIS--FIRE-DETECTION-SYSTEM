@@ -322,13 +322,11 @@
     background: #141a29;
 }
 
-/* ---------- Gráfica (panel como "Detecciones Recientes") ---------- */
-
 .sen-grafica-card {
-    background: #25263f;
+    background: #141a29;
+    border: none;
     border-radius: 8px;
-    overflow: hidden;
-    padding: 0 16px 16px;
+    padding: 18px 20px;
     margin-bottom: 1.25rem;
 }
 
@@ -345,25 +343,39 @@
 }
 
 .sen-grafica-titulo {
-    font-size: 13px;
-    font-weight: 700;
-    color: #fff;
-    margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+  margin: 0;
 }
 
 .sen-grafica-select {
-    background: #2d2f4d;
+    background: #0a0d14;
     border: none;
     border-radius: 6px;
-    padding: 6px 12px;
-    color: #e2e8f0;
-    font-size: 13px;
-    cursor: pointer;
+    color: #f1f5f9;
+    font-size: 12px;
+    font-family: inherit;
+    padding: 6px 10px;
     outline: none;
-    min-width: 140px;
+    color-scheme: dark;
 }
 
-/* ---------- Tablas ---------- */
+.sen-grafica-select:focus {
+    box-shadow: 0 0 0 1px #9436f1;
+}
+
+.sen-grafica-select option,
+.sen-filtro-select option,
+.sen-pag-select option {
+    background: #101520;
+    color: #f1f5f9;
+}
+
+.sen-grafica-select:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
 
 .sen-tabla-card {
     background: #202135;

@@ -123,15 +123,28 @@ async def eliminar_camara(
     current_user: dict = Depends(get_current_user),
 ):
     if current_user["role"] != "user":
-        raise HTTPException(
-            status_code=403, detail="Sin permiso para eliminar cámaras")
+        raise HTTPException(status_code=403, detail="Sin permiso para eliminar cámaras")
+
+    # Guardar nombre y ubicación en el historial antes de borrar
+    try:
+        cam = await db.cameras.find_one(
+            {"_id": ObjectId(camera_id), "user_id": str(current_user["_id"])}
+        )
+    except Exception:
+        cam = None
+    if cam:
+        await db.detecciones_camara.update_many(
+            {"camera_id": camera_id},
+            {"$set": {
+                "nombre_camara": cam.get("nombre"),
+                "ubicacion_camara": cam.get("ubicacion"),
+            }},
+        )
 
     ok = await delete_camera(camera_id, user_id=str(current_user["_id"]))
     if not ok:
-        raise HTTPException(
-            status_code=404, detail="Cámara no encontrada o no te pertenece")
+        raise HTTPException(status_code=404, detail="Cámara no encontrada o no te pertenece")
     return {"msg": "Cámara eliminada"}
-
 
 @router.post("/detect/stream")
 async def detect_stream(
@@ -574,6 +587,8 @@ async def monitor_live(request: Request, current_user: dict = Depends(get_curren
                 "lat":       vivienda.get("lat"),
                 "lng":       vivienda.get("lng"),
                 "direccion": vivienda.get("direccion"),
+                "referencia":   vivienda.get("referencia"),
+                "departamento": vivienda.get("departamento"),
                 "fase":      fusion.get("fase", "SIN_FUEGO") if fusion else "SIN_FUEGO",
                 "evacuacion": fusion.get("evacuacion", {}) if fusion else {},
                 "factores": {
@@ -744,7 +759,7 @@ async def historial_tabla(
         loc_id = current_user.get("vivienda", {}).get("location_id")
         if not loc_id:
             return {"data": [], "total": 0, "pages": 1, "total_fuego": 0, "total_humo": 0}
-        match_base = {"location_id": {"$regex": f"^{loc_id}"}}
+        match_base = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
     else:
         raise HTTPException(status_code=403, detail="Sin acceso")
 
@@ -773,32 +788,53 @@ async def historial_tabla(
 
     riesgos = await db.detecciones_riesgo.aggregate(pipeline_agrupado).to_list(50)
 
+    usuarios = await db.users.find(
+        {"role": "user"},
+        {"nombre": 1, "apellido": 1, "vivienda.location_id": 1},
+    ).to_list(None)
+
+    nombre_por_id, nombre_por_loc = {}, {}
+    for u in usuarios:
+        nombre = f"{u.get('nombre', '')} {u.get('apellido', '')}".strip()
+        if not nombre:
+            continue
+        nombre_por_id[str(u["_id"])] = nombre
+        loc = (u.get("vivienda") or {}).get("location_id")
+        if loc:
+            nombre_por_loc[loc] = nombre
+
+    locs = list({r.get("location_id") for r in riesgos if r.get("location_id")})
+    camaras_loc = await db.cameras.find({"location_id": {"$in": locs}}).to_list(None) if locs else []
+    camaras_por_loc: dict = {}
+    for c in camaras_loc:
+        camaras_por_loc.setdefault(c.get("location_id"), []).append(c)
+
     async def enriquecer(r):
         ts = r.get("timestamp")
+        loc = r.get("location_id")
 
-        cam_doc_coro = db.detecciones_camara.find_one(
-            {
-                "location_id": r.get("location_id"),
-                "timestamp": {
-                    "$gte": ts - timedelta(seconds=5),
-                    "$lte": ts + timedelta(seconds=5),
-                }
-            },
-            sort=[("timestamp", -1)]
-        ) if ts else asyncio.sleep(0)
-
-        user_coro = db.users.find_one(
-            {"_id": ObjectId(r["user_id"])}
-        ) if r.get("user_id") else asyncio.sleep(0)
-
-        cam_doc, user = await asyncio.gather(cam_doc_coro, user_coro)
+        cam_doc = None
+        if ts:
+            cam_doc = await db.detecciones_camara.find_one(
+                {
+                    "location_id": loc,
+                    "timestamp": {
+                        "$gte": ts - timedelta(seconds=5),
+                        "$lte": ts + timedelta(seconds=5),
+                    }
+                },
+                sort=[("timestamp", -1)]
+            )
 
         cam = None
-        if cam_doc and cam_doc.get("camera_id"):
+        camera_id_doc = cam_doc.get("camera_id") if cam_doc else None
+        if camera_id_doc:
             try:
-                cam = await db.cameras.find_one({"_id": ObjectId(cam_doc["camera_id"])})
+                cam = await db.cameras.find_one({"_id": ObjectId(camera_id_doc)})
             except Exception:
-                pass
+                cam = None
+        elif camaras_por_loc.get(loc):
+            cam = camaras_por_loc[loc][0]
 
         video_id = None
         tiene_video = False
@@ -808,14 +844,14 @@ async def historial_tabla(
 
         if ts and (fuego_count > 0 or humo_count > 0):
             ev = await db.evidencias_video.find_one({
-                "location_id": r.get("location_id"),
+                "location_id": loc,
                 "started_at":  {"$lte": ts + timedelta(seconds=30)},
                 "ended_at":    {"$gte": ts - timedelta(seconds=30)},
             })
             if not ev:
                 ev = await db.evidencias_video.find_one(
                     {
-                        "location_id": r.get("location_id"),
+                        "location_id": loc,
                         "started_at":  {"$lte": ts + timedelta(seconds=60)},
                     },
                     sort=[("started_at", -1)]
@@ -824,15 +860,13 @@ async def historial_tabla(
                 video_id = str(ev["_id"])
                 tiene_video = True
 
-        nombre_usuario = "—"
-        if user and not isinstance(user, type(None)):
-            nombre_usuario = f"{user.get('nombre', '')} {user.get('apellido', '')}".strip(
-            )
+        nombre_usuario = (
+            nombre_por_id.get(str(r.get("user_id") or ""))
+            or (nombre_por_id.get(str(cam_doc.get("user_id") or "")) if cam_doc else None)
+            or nombre_por_loc.get(loc)
+            or "—"
+        )
 
-        # Nombre y ubicación de la cámara:
-        # 1) si la cámara aún existe, se usa el dato actual (por si fue renombrada)
-        # 2) si fue eliminada, se usa el dato guardado dentro de la detección
-        # 3) si tampoco está (detecciones antiguas), se muestra "Cámara eliminada"
         nombre_camara = (
             (cam.get("nombre") if cam else None)
             or (cam_doc.get("nombre_camara") if cam_doc else None)
@@ -844,28 +878,36 @@ async def historial_tabla(
             or "—"
         )
 
+        if camera_id_doc:
+            camera_id_final = str(camera_id_doc)
+        elif cam:
+            camera_id_final = str(cam["_id"])
+        else:
+            camera_id_final = "—"
+
         return {
             "id":               str(r["_id"]),
-            "location_id":      r.get("location_id", "—"),
-            "camera_id":        str(cam_doc.get("camera_id", "")) if cam_doc else "—",
+            "location_id":      loc or "—",
+            "camera_id":        camera_id_final,
             "nombre_camara":    nombre_camara,
             "ubicacion_camara": ubicacion_camara,
             "residente":        nombre_usuario,
-            "tipo_camara":      cam_doc.get("tipo_camara", "rgb").upper() if cam_doc else "RGB",
+            "tipo_camara":      (cam_doc.get("tipo_camara") or (cam.get("tipo") if cam else None) or "rgb").upper() if (cam_doc or cam) else "RGB",
             "activa":           cam.get("activa", True) if cam else True,
             "fuego":            cam_doc.get("fuego", 0) if cam_doc else 0,
             "humo":             cam_doc.get("humo", 0) if cam_doc else 0,
-            "confianza":        round(cam_doc.get("confianza_max", 0) * 100) if cam_doc else 0,
+            "confianza":        round((cam_doc.get("confianza_max", 0) or 0) * 100) if cam_doc else 0,
             "nivel":            r.get("nivel", "LOW"),
             "score":            r.get("score", 0),
             "tiene_evidencia":  cam_doc.get("frame_b64") is not None if cam_doc else False,
             "tiene_video":      tiene_video,
             "video_id":         video_id,
-            # La hora se convierte a Lima (antes salía en UTC, 5 horas adelantada)
+            "fecha": ts.astimezone(TZ_LIMA).strftime("%d/%m/%Y") if ts else "—",
             "hora":             _hora_lima(r.get("timestamp")),
             "timestamp":        str(r.get("timestamp", "")),
             "url_stream":       cam.get("url_stream", None) if cam else None,
             "frame_b64":        cam_doc.get("frame_b64", None) if cam_doc else None,
+            "eliminada": cam is None,
         }
 
     resultado = list(await asyncio.gather(*[enriquecer(r) for r in riesgos]))
@@ -880,7 +922,6 @@ async def historial_tabla(
         "total_fuego": total_fuego,
         "total_humo":  total_humo,
     }
-
 
 @router.get("/alertas/recientes")
 async def alertas_recientes(current_user: dict = Depends(get_current_user)):
