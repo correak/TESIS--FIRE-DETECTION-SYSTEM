@@ -25,7 +25,7 @@ import EditCameraModal from "../components/modal/EditCameraModal";
 import AddCameraModal from "../components/modal/AddCameraModal";
 import ModalAviso from "../components/modal/ModalAviso";
 import * as XLSX from "xlsx-js-style";
-import { urlSnapshotProxy } from "../utils/camUrl.js";
+import { urlSnapshotProxy, urlStreamProxy } from "../utils/camUrl.js";
 
 const estadoCache = {};
 
@@ -394,17 +394,16 @@ function StreamModal({ cam, onClose, paused, onTogglePause, riskData, showBoxes,
                     ) : (
                         <img
                             src={cam.videoUrl}
-                            alt="stream"
+                            alt="stream en vivo"
                             style={{
                                 display: "block", width: "100%", height: "100%", objectFit: "cover",
+                                position: "absolute", top: 0, left: 0,
                                 filter: cam.filtroTermico
                                     ? "hue-rotate(270deg) saturate(4) contrast(1.5) brightness(0.9)"
                                     : "none"
                             }}
-                            onError={(e) => { e.target.style.display = "none"; }}
                         />
                     )}
-
                     {showBoxes && cam.status === "online" && cam.detections?.map((d, i) => {
                         const [x1, y1, x2, y2] = d.box || [0, 0, 0, 0];
                         const frameW = frameDims?.w || 1920;
@@ -1252,8 +1251,8 @@ function VistaResidente() {
                 id: c.id, name: c.nombre, zone: c.location_id,
                 ubicacion: c.ubicacion || "",
                 ip: c.url_stream || "local",
-                videoUrl: c.video_url,
-                snapshotUrl: c.snapshot_url,
+                videoUrl: c.url_stream ? urlStreamProxy(c.url_stream) : null,
+                snapshotUrl: c.url_stream ? urlSnapshotProxy(c.url_stream) : null,
                 type: c.tipo === "rgb" ? "RGB" : "Térmica",
                 isLocal: !c.url_stream,
                 status: c.url_stream ? (estadoCache[c.id] ?? "online") : "online",
@@ -1320,9 +1319,9 @@ function VistaResidente() {
                 }
 
                 setCameras(prev => prev.map(c =>
-                    c.id === selected.id ? { ...c, detections: detecciones, status: "online" } : c
+                    c.id === selected.id ? { ...c, detections: detecciones } : c
                 ));
-                setStreamCamera(prev => prev?.id === selected.id ? { ...prev, detections: detecciones, status: "online" } : prev);
+                setStreamCamera(prev => prev?.id === selected.id ? { ...prev, detections: detecciones } : prev);
 
                 if (detecciones.length > 0) {
                     const nuevasAlertas = detecciones.map(d => ({
@@ -1340,9 +1339,8 @@ function VistaResidente() {
                 console.error(`Error detectando stream (${fallos}/3):`, err.response?.status, err.response?.data);
                 if (fallos >= 3) {
                     setCameras(prev => prev.map(c =>
-                        c.id === selected.id ? { ...c, status: "offline", detections: [] } : c
+                        c.id === selected.id ? { ...c, detections: [] } : c
                     ));
-                    setStreamCamera(prev => prev?.id === selected.id ? { ...prev, status: "offline" } : prev);
                     setRiskData(null);
                 }
             } finally {
@@ -1386,7 +1384,6 @@ function VistaResidente() {
             canvas.toBlob(async (blob) => {
                 if (!blob || ws.readyState !== WebSocket.OPEN) return;
                 ws.send(await blob.arrayBuffer());
-                ws.send(await blob.arrayBuffer());
             }, "image/jpeg", 0.7);
         }, 2000);
         return () => { clearInterval(interval); ws.close(); };
@@ -1397,55 +1394,34 @@ function VistaResidente() {
     }, [streamCamera?.status]);
 
     useEffect(() => {
-        const ipCams = cameras.filter(c => !c.isLocal);
-        if (ipCams.length === 0) return;
+        if (!ipCamKey) return;
         let cancelado = false;
-        const fallos = {};
 
-        const probar = (cam) => new Promise(resolve => {
-            if (!cam.snapshotUrl) { resolve(false); return; }
-            const img = new Image();
-            const t = setTimeout(() => { img.src = ""; resolve(false); }, 8000);
-            img.onload = () => { clearTimeout(t); resolve(true); };
-            img.onerror = () => { clearTimeout(t); resolve(false); };
-            const sep = cam.snapshotUrl.includes("?") ? "&" : "?";
-            img.src = `${cam.snapshotUrl}${sep}t=${Date.now()}`;
-        });
-
-        const verificar = async () => {
+        const sincronizar = async () => {
             if (document.hidden) return;
-            const resultados = await Promise.all(ipCams.map(async c => [c.id, await probar(c)]));
-            if (cancelado) return;
+            try {
+                const res = await obtenerCamarasUsuario();
+                if (cancelado) return;
+                const activas = new Map(res.data.map(c => [c.id, !!c.activa]));
 
-            const nuevos = {};
-            resultados.forEach(([id, ok]) => {
-                fallos[id] = ok ? 0 : (fallos[id] || 0) + 1;
-                if (ok) nuevos[id] = "online";
-                else if (fallos[id] >= 3) nuevos[id] = "offline";
-            });
-            Object.assign(estadoCache, nuevos);
-
-            setCameras(prev => prev.map(c => {
-                const st = nuevos[c.id];
-                if (!st) return c;
-                return { ...c, status: st, ...(st === "offline" ? { detections: [] } : {}) };
-            }));
-            setStreamCamera(prev => {
-                const st = prev && nuevos[prev.id];
-                return st ? { ...prev, status: st } : prev;
-            });
+                setCameras(prev => prev.map(c => {
+                    if (c.isLocal || !activas.has(c.id)) return c;
+                    const st = activas.get(c.id) ? "online" : "offline";
+                    estadoCache[c.id] = st;
+                    return { ...c, status: st, ...(st === "offline" ? { detections: [] } : {}) };
+                }));
+                setStreamCamera(prev => {
+                    if (!prev || !activas.has(prev.id)) return prev;
+                    return { ...prev, status: activas.get(prev.id) ? "online" : "offline" };
+                });
+            } catch (err) {
+                console.error("Error sincronizando estado:", err);
+            }
         };
 
-        const alVolver = () => { if (!document.hidden) verificar(); };
-        document.addEventListener("visibilitychange", alVolver);
-
-        verificar();
-        const interval = setInterval(verificar, 5000);
-        return () => {
-            cancelado = true;
-            clearInterval(interval);
-            document.removeEventListener("visibilitychange", alVolver);
-        };
+        sincronizar();
+        const interval = setInterval(sincronizar, 5000);
+        return () => { cancelado = true; clearInterval(interval); };
     }, [ipCamKey]);
 
     const handleAdd = async (cam) => {

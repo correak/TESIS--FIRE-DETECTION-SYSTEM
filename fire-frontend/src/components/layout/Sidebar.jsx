@@ -5,7 +5,9 @@ import { GrNext } from "react-icons/gr";
 import { 
     RiSettingsLine, 
     RiNotificationFill, 
-    RiLogoutCircleRLine,
+    RiLogoutCircleRLine
+} from "react-icons/ri";
+import { 
     BiSolidWebcam,
     BiSupport,
     BiLineChart
@@ -13,7 +15,6 @@ import {
 import { MdSpaceDashboard, MdSensors } from "react-icons/md";
 import { FaMapLocationDot } from "react-icons/fa6";
 import { BsBarChart } from "react-icons/bs";
-
 import { getRole, removeToken, getNombre } from "../../utils/auth";
 import logo from "../../assets/images/firesy_icon2.png";
 import logoIcon from "../../assets/images/flint_ver4.png";
