@@ -14,6 +14,7 @@ router = APIRouter(prefix="/alertas", tags=["Alertas"])
 # Posibles nombres del campo donde se guarda la imagen de la alerta
 FRAME_KEYS = ["frame_b64", "frame", "imagen_b64", "imagen", "image", "snapshot", "foto", "evidencia"]
 
+TZ_LIMA = timezone(timedelta(hours=-5))
 
 def extraer_frame(a: dict):
     """Devuelve el frame en base64 (string) sin importar cómo se guardó."""
@@ -412,12 +413,6 @@ async def resolver_alerta(alerta_id: str, data: dict, current_user: dict = Depen
     )
     return {"msg": "Alerta marcada como resuelta exitosamente"}
 
-
-# ─────────────────────────────────────────────────────────────
-# RUTA CON PARÁMETRO: SIEMPRE AL FINAL
-# Si va antes, atrapa /historial y /activas/count y devuelve 400.
-# ─────────────────────────────────────────────────────────────
-
 @router.get("/{alerta_id}")
 async def obtener_alerta(alerta_id: str, current_user: dict = Depends(get_current_user)):
     try:
@@ -441,3 +436,31 @@ async def obtener_alerta(alerta_id: str, current_user: dict = Depends(get_curren
         raise HTTPException(status_code=403, detail="Sin acceso")
 
     return {"_id": str(alerta["_id"]), "frame_b64": extraer_frame(alerta)}
+
+@router.get("/por-hora/hoy")
+async def alertas_enviadas_por_hora(current_user: dict = Depends(get_current_user)):
+    role = current_user["role"]
+    if role == "superadmin":
+        match = {}
+    elif role == "adminlocal":
+        loc_id = current_user.get("vivienda", {}).get("location_id", "")
+        if not loc_id:
+            return [{"hora": f"{h:02d}h", "alertas": 0} for h in range(24)]
+        match = {"location_id": {"$regex": f"^{loc_id}"}}
+    else:
+        raise HTTPException(status_code=403, detail="Sin acceso")
+
+    # Inicio del día en Lima, convertido a UTC (así se guarda en Mongo)
+    ahora_lima = datetime.now(TZ_LIMA)
+    inicio_utc = ahora_lima.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+    pipeline = [
+        {"$match": {**match, "enviado": True, "timestamp": {"$gte": inicio_utc}}},
+        {"$group": {
+            "_id": {"$hour": {"date": "$timestamp", "timezone": "America/Lima"}},
+            "total": {"$sum": 1},
+        }},
+    ]
+    docs = await db.alerts_send.aggregate(pipeline).to_list(24)
+    por_hora = {d["_id"]: d["total"] for d in docs}
+    return [{"hora": f"{h:02d}h", "alertas": por_hora.get(h, 0)} for h in range(24)]

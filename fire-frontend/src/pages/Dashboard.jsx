@@ -1422,6 +1422,7 @@ export default function Dashboard() {
     const [residencias, setResidencias] = useState([]);
     const [alertas, setAlertas] = useState([]);
     const [rankingEdificios, setRankingEdificios] = useState([]);
+    const [alertasHoy, setAlertasHoy] = useState([]);
     const [deteccionesRecientes, setDeteccionesRecientes] = useState([]);
     const [cargando, setCargando] = useState(true);
     const [welcome, setWelcome] = useState(null);
@@ -1453,7 +1454,8 @@ export default function Dashboard() {
                         .catch(() => []);
                 }
                 if (role === "superadmin") {
-                    tasks.ranking = apiFetch("/monitoreo/edificios/ranking");
+                    tasks.ranking = apiFetch("/monitoreo/edificios/ranking").catch(() => []);
+                    tasks.alertasHoy = apiFetch("/alertas/por-hora/hoy").catch(() => []);
                 }
                 if (role === "user") {
                     tasks.alertas = apiFetch("/alertas/historial?page=1&limit=5");
@@ -1471,6 +1473,7 @@ export default function Dashboard() {
                 }
                 if (role === "superadmin") {
                     setRankingEdificios(Array.isArray(results.ranking) ? results.ranking : []);
+                    setAlertasHoy(Array.isArray(results.alertasHoy) ? results.alertasHoy : []);
                 }
                 if (role === "user") {
                     setAlertas(results.alertas?.data || []);
@@ -1539,7 +1542,7 @@ export default function Dashboard() {
     const lectura = (v) => (sensoresOffline || v == null ? null : v);
 
     const datosSemana = alertasPorDia(deteccionesRecientes);
-    const datosHoy = alertasPorHora(deteccionesRecientes);
+    const datosHoy = alertasHoy.length === 24 ? alertasHoy : alertasPorHora([]);
 
     const tituloEstadoUser = sinDatosUser
         ? "Sin datos de tus dispositivos"
@@ -1610,8 +1613,7 @@ export default function Dashboard() {
                         metricas={[
                             { label: "Cámaras online", val: `${camarasOnline}/${totalCamaras}`, Icon: MdVideocam },
                             { label: "Nivel global", val: sinDatosGlobal ? "—" : nivelGeneral, Icon: MdShield },
-                            { label: "Edificios", val: totalEdificios, Icon: MdApartment },
-                            { label: "Residencias", val: totalResidencias, Icon: MdHome },
+                            { label: "Residencias Totales", val: totalResidencias, Icon: MdHome },
                             { label: "Alertas críticas", val: criticasTotal, Icon: RiFireFill },
                             { label: "Dispositivos offline", val: offlineCountGlobal, Icon: MdWifiOff },
                         ]}
@@ -1633,7 +1635,7 @@ export default function Dashboard() {
                                 </Panel>
                             </div>
 
-                            <Panel title="Edificios: ranking de riesgo">
+                            <Panel title="Edificios: ranking de riesgo (Tiempo real)">
                                 <RankingEdificios data={rankingEdificios} />
                             </Panel>
 
@@ -1691,8 +1693,6 @@ export default function Dashboard() {
                             { label: "Cámaras", val: `${camarasOnline}/${totalCamaras}`, Icon: MdVideocam },
                             { label: "Alertas activas", val: alertasActivas, Icon: MdNotificationsActive },
                             { label: "Nivel zona", val: sinDatosGlobal ? "—" : nivelGeneral, Icon: MdShield },
-                            { label: "Seguras", val: segurasCount, Icon: MdCheckCircle },
-                            { label: "En atención", val: atencionCount, Icon: MdWarning },
                             { label: "Críticas", val: criticasCount, Icon: RiFireFill },
                         ]}
                     />

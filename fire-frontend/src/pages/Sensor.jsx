@@ -995,6 +995,18 @@ function SensorAdmin({ token, esLocal }) {
     const histGrafica = historialMap[graficaLoc] || [];
     const graficaOffline = sensorOffline(liveData.find((d) => d.location_id === graficaLoc));
     const locations = useMemo(() => [...new Set(liveData.map((d) => d.location_id).filter(Boolean))], [liveData]);
+    const etiquetaFiltro = (id) => {
+        const u = ubicPorId.get(id);
+        return esLocal && u?.depto ? `Dep. ${u.depto}` : residenciaDe(id);
+    };
+
+    const locationsFiltro = useMemo(
+        () => esLocal
+            ? [...locations].sort((a, b) =>
+                Number(ubicPorId.get(a)?.depto || 0) - Number(ubicPorId.get(b)?.depto || 0))
+            : locations,
+        [esLocal, locations, ubicPorId]
+    );
 
     const estaOnline = (locationId) => !sensorOffline(liveData.find((l) => l.location_id === locationId));
     const estaVerificando = (locationId) => sensorVerificando(liveData.find((l) => l.location_id === locationId));
@@ -1150,10 +1162,10 @@ function SensorAdmin({ token, esLocal }) {
                                         value={filtros.residente} onChange={setFiltro("residente")} />
                                 </div>
                                 <div className="sen-filtro-field">
-                                    <label className="sen-filtro-label">Residencia</label>
+                                    <label className="sen-filtro-label">{esLocal ? "Departamento" : "Residencia"}</label>
                                     <select className="sen-filtro-select" value={filtros.locationId} onChange={setFiltro("locationId")}>
-                                        <option value="">Todas</option>
-                                        {locations.map((l) => <option key={l} value={l}>{residenciaDe(l)}</option>)}
+                                        <option value="">{esLocal ? "Todos" : "Todas"}</option>
+                                        {locationsFiltro.map((l) => <option key={l} value={l}>{etiquetaFiltro(l)}</option>)}
                                     </select>
                                 </div>
                                 <div className="sen-filtro-field">
