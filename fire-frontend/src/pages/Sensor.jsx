@@ -11,7 +11,7 @@ import { RiFileExcel2Fill, RiFireFill } from "react-icons/ri";
 import { IoAddOutline, IoWaterOutline } from "react-icons/io5";
 import {
     MdOutlineCleaningServices, MdAir, MdOutlineDevicesOther, MdWifi, MdWifiOff,
-    MdSensors, MdEdit, MdDeleteOutline, MdScience, MdVisibility,
+    MdSensors, MdEdit, MdDeleteOutline, MdScience, MdVisibility, MdKeyboardArrowRight,
 } from "react-icons/md";
 import { TbWind } from "react-icons/tb";
 import { WiThermometer } from "react-icons/wi";
@@ -25,6 +25,7 @@ import ModalMessage from "../components/modal/ModalMessage";
 import ModalSimulador from "../components/modal/ModalSimulador";
 import { AXIS, CURSOR_LINE, DOT, areaGrad, CustomTooltip, Vacio } from "../components/chartStyle";
 import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
 
 import "../styles/sensor.css";
 
@@ -75,7 +76,7 @@ const SENSOR_KEYS_MAP = {
 const TIPOS_CON_GRAFICA = Object.keys(SENSOR_KEYS_MAP);
 const DEVICE_INFO_MOCK = { señal: "Excelente", firmware: "v1.2.0", latencia: "80 ms" };
 const OPCIONES_FILAS = [10, 20, 50];
-const FILTROS_VACIOS = { residente: "", locationId: "", nivel: "", fechaDesde: "", fechaHasta: "" };
+const FILTROS_VACIOS = { residente: "", lugar: "", depto: "", nivel: "", fechaDesde: "", fechaHasta: "" };
 
 const UMBRALES_EXCEL = {
     humo: [300, "FFF97316"],
@@ -127,15 +128,16 @@ function calcularNivel(valor, umbral) {
     return "LOW";
 }
 
+const deptoDe = (d) => {
+    if (d.departamento != null && d.departamento !== "") return String(d.departamento);
+    const m = (d.location_id || "").match(/DPTO[-_]?(\w+)$/i);
+    return m ? m[1] : null;
+};
+
 function parseUbicacion(d) {
     const id = d.location_id || "";
-    const m = id.match(/^(.+-\d+)-(\d+)$/);
-    return {
-        location_id: id,
-        grupo: m ? m[1] : id,
-        depto: m ? m[2] : null,
-        nombre: d.nombre_lugar && d.nombre_lugar !== id ? d.nombre_lugar : null,
-    };
+    const nombre = d.nombre_lugar && d.nombre_lugar !== id ? d.nombre_lugar : id;
+    return { location_id: id, grupo: nombre, nombre, depto: deptoDe(d) };
 }
 
 function filtrarComplejo(lista, esLocal) {
@@ -489,7 +491,67 @@ const ChipsSensores = ({ sensores, grande = false }) => (
     </div>
 );
 
-function GraficaHistorial({ titulo, selectorIzq, opciones, valor, onChange, data, lineas, offline = false }) {
+function InfoVivienda({ loc, depto, disp }) {
+    if (!loc) return null;
+
+    const emoji = loc.tipo === "complejo" ? "🏢" : "🏡";
+    const tipo = loc.tipo ? loc.tipo.charAt(0).toUpperCase() + loc.tipo.slice(1) : null;
+
+    const datos = [
+        { label: "Residente", valor: loc.residente },
+        depto && { label: "Departamento", valor: `N° ${depto}` },
+        { label: "Dirección", valor: loc.direccion },
+        loc.referencia && { label: "Referencia", valor: loc.referencia },
+        tipo && { label: "Tipo", valor: tipo },
+        { label: "Dispositivo", valor: disp?.nombre },
+    ].filter(Boolean);
+
+    return (
+        <div style={{ marginBottom: "1.25rem" }}>
+            <p style={{ margin: "0 0 8px 2px", color: "#e9d5ff", fontWeight: 600, fontSize: 15 }}>
+                {loc.nombre_lugar || "Vivienda"}
+            </p>
+
+            <div style={{
+                display: "flex", alignItems: "center", gap: 18,
+                padding: "14px 20px", borderRadius: 12,
+                background: "rgba(168,85,247,0.08)", border: "1px solid rgba(168,85,247,0.35)",
+            }}>
+                <span style={{ fontSize: 28, lineHeight: 1, flexShrink: 0 }} role="img" aria-label="Vivienda">
+                    {emoji}
+                </span>
+
+                <div style={{
+                    flex: 1, minWidth: 0, display: "grid", gap: "10px 24px",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                }}>
+                    {datos.map(({ label, valor }) => (
+                        <div key={label} style={{ minWidth: 0 }}>
+                            <p style={{ margin: 0, color: "#a2a9b4", fontSize: 11 }}>{label}</p>
+                            <p style={{ margin: "2px 0 0", color: "#e2e8f0", fontSize: 13, fontWeight: 600 }}>
+                                {valor || "—"}
+                            </p>
+                        </div>
+                    ))}
+                </div>
+
+                <Link
+                    to="/mapa"
+                    state={{ location_id: loc.location_id }}
+                    style={{
+                        flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 6,
+                        fontSize: 13, fontWeight: 600, color: "#ffffff", textDecoration: "none",
+                    }}
+                >
+                    Ver mapa
+                    <MdKeyboardArrowRight size={18} color="rgba(255,255,255,0.45)" />
+                </Link>
+            </div>
+        </div>
+    );
+}
+
+function GraficaHistorial({ titulo, selectorIzq, opciones, valor, onChange, data, lineas, offline = false, info = null }) {
     // Con una sola línea mostramos su umbral "Alto" como referencia
     const cfg = lineas.length === 1 ? CARDS_FULL.find((c) => c.key === lineas[0].key) : null;
     const umbral = cfg?.umbral?.high;
@@ -508,7 +570,6 @@ function GraficaHistorial({ titulo, selectorIzq, opciones, valor, onChange, data
                         : <option value="">Sin sensores</option>}
                 </select>
             </div>
-
             <div style={{
                 opacity: offline ? 0.35 : 1,
                 filter: offline ? "grayscale(1)" : "none",
@@ -904,6 +965,7 @@ function useSensoresData(token, esLocal) {
 function SensorAdmin({ token, esLocal }) {
     const userData = JSON.parse(localStorage.getItem("userData") || "{}");
     const { liveData, historialMap, dispositivos, cargando } = useSensoresData(token, esLocal);
+    useEffect(() => { console.log("LIVE[0]:", liveData[0]); }, [liveData]);
     const [modalAbierto, setModalAbierto] = useState(false);
     const [exitoRegistro, setExitoRegistro] = useState(false);
     const [graficaKey, setGraficaKey] = useState("");
@@ -915,52 +977,37 @@ function SensorAdmin({ token, esLocal }) {
     const [filtros, setFiltros] = useState(FILTROS_VACIOS);
     const [lugar, setLugar] = useState("");
     const [depto, setDepto] = useState("");
+    const locGrafica = liveData.find((d) => d.location_id === graficaLoc);
 
     const ubicaciones = useMemo(
         () => liveData.filter((d) => d.location_id).map(parseUbicacion),
         [liveData]
     );
 
-    const lugares = useMemo(() => {
-        const mapa = new Map();
-        ubicaciones.forEach((u) => {
-            const actual = mapa.get(u.grupo);
-            if (!actual) mapa.set(u.grupo, { grupo: u.grupo, nombre: u.nombre || u.grupo });
-            else if (u.nombre && actual.nombre === u.grupo) actual.nombre = u.nombre;
-        });
-        return [...mapa.values()];
-    }, [ubicaciones]);
+    const ubicPorId = useMemo(
+        () => new Map(ubicaciones.map((u) => [u.location_id, u])),
+        [ubicaciones]
+    );
+
+    const lugares = useMemo(() => [...new Set(ubicaciones.map((u) => u.grupo))], [ubicaciones]);
 
     const deptos = useMemo(
         () => ubicaciones
             .filter((u) => u.grupo === lugar && u.depto)
             .map((u) => u.depto)
-            .sort((a, b) => Number(a) - Number(b)),
+            .sort((a, b) => a.localeCompare(b, "es", { numeric: true })),
         [ubicaciones, lugar]
-    );
-
-    const ubicPorId = useMemo(
-        () => new Map(ubicaciones.map((u) => [u.location_id, u])),
-        [ubicaciones]
-    );
-    const nombrePorGrupo = useMemo(
-        () => new Map(lugares.map((l) => [l.grupo, l.nombre])),
-        [lugares]
     );
 
     const residenciaDe = (id) => {
         const u = ubicPorId.get(id);
         if (!u) return id || "—";
-        const nombre = nombrePorGrupo.get(u.grupo)
-            || (esLocal && userData?.vivienda?.nombre_lugar)
-            || u.grupo;
-        return u.depto ? `${nombre} · Dep. ${u.depto}` : nombre;
+        return u.depto ? `${u.nombre} · Dep. ${u.depto}` : u.nombre;
     };
 
-    // valores por defecto
     useEffect(() => {
         if (esLocal || !lugares.length) return;
-        if (!lugares.some((l) => l.grupo === lugar)) setLugar(lugares[0].grupo);
+        if (!lugares.includes(lugar)) setLugar(lugares[0]);
     }, [esLocal, lugares, lugar]);
 
     useEffect(() => {
@@ -969,7 +1016,6 @@ function SensorAdmin({ token, esLocal }) {
         if (!deptos.includes(depto)) setDepto(deptos[0]);
     }, [esLocal, deptos, depto]);
 
-    // del par lugar + depto sale el location_id que usa la gráfica
     useEffect(() => {
         if (esLocal) return;
         const u = ubicaciones.find((x) => x.grupo === lugar && (x.depto ?? "") === depto);
@@ -995,18 +1041,62 @@ function SensorAdmin({ token, esLocal }) {
     const lineasActivas = SENSOR_KEYS_MAP[graficaKey] || [];
     const histGrafica = historialMap[graficaLoc] || [];
     const graficaOffline = sensorOffline(liveData.find((d) => d.location_id === graficaLoc));
-    const locations = useMemo(() => [...new Set(liveData.map((d) => d.location_id).filter(Boolean))], [liveData]);
-    const etiquetaFiltro = (id) => {
+    const locations = useMemo(
+        () => [...new Set(liveData.map((d) => d.location_id).filter(Boolean))],
+        [liveData]
+    );
+
+    const setFiltro = (k) => (e) => setFiltros((f) => ({ ...f, [k]: e.target.value }));
+    const limpiar = () => setFiltros(FILTROS_VACIOS);
+
+    const deptosFiltro = useMemo(() => {
+        const set = new Set(
+            ubicaciones
+                .filter((u) => u.depto && (esLocal || u.grupo === filtros.lugar))
+                .map((u) => u.depto)
+        );
+        return [...set].sort((a, b) => a.localeCompare(b, "es", { numeric: true }));
+    }, [ubicaciones, esLocal, filtros.lugar]);
+
+    const coincideUbicacion = (id) => {
         const u = ubicPorId.get(id);
-        return esLocal && u?.depto ? `Dep. ${u.depto}` : residenciaDe(id);
+        if (filtros.lugar && u?.grupo !== filtros.lugar) return false;
+        if (filtros.depto && u?.depto !== filtros.depto) return false;
+        return true;
     };
 
-    const locationsFiltro = useMemo(
-        () => esLocal
-            ? [...locations].sort((a, b) =>
-                Number(ubicPorId.get(a)?.depto || 0) - Number(ubicPorId.get(b)?.depto || 0))
-            : locations,
-        [esLocal, locations, ubicPorId]
+    const camposResidencia = (
+        <>
+            {!esLocal && (
+                <div className="sen-filtro-field">
+                    <label className="sen-filtro-label">Residencia</label>
+                    <select
+                        className="sen-filtro-select"
+                        value={filtros.lugar}
+                        onChange={(e) => setFiltros((f) => ({ ...f, lugar: e.target.value, depto: "" }))}
+                    >
+                        <option value="">Todas</option>
+                        {lugares.map((l) => <option key={l} value={l}>{l}</option>)}
+                    </select>
+                </div>
+            )}
+            <div className="sen-filtro-field">
+                <label className="sen-filtro-label">Departamento</label>
+                <select
+                    className="sen-filtro-select"
+                    value={filtros.depto}
+                    disabled={deptosFiltro.length === 0}
+                    onChange={setFiltro("depto")}
+                >
+                    <option value="">
+                        {deptosFiltro.length > 0
+                            ? "Todos"
+                            : (esLocal || filtros.lugar ? "Sin departamentos" : "Elige una residencia")}
+                    </option>
+                    {deptosFiltro.map((n) => <option key={n} value={n}>Dep. {n}</option>)}
+                </select>
+            </div>
+        </>
     );
 
     const estaOnline = (locationId) => !sensorOffline(liveData.find((l) => l.location_id === locationId));
@@ -1036,28 +1126,28 @@ function SensorAdmin({ token, esLocal }) {
             .filter((r) => {
                 if (tab !== "historial") return true;
                 if (filtros.residente && !norm(r.residente).includes(norm(filtros.residente))) return false;
-                if (filtros.locationId && r.location_id !== filtros.locationId) return false;
+                if (!coincideUbicacion(r.location_id)) return false;
                 if (filtros.nivel && (r.nivel || "LOW") !== filtros.nivel) return false;
                 if (filtros.fechaDesde && (!r.fechaISO || r.fechaISO < filtros.fechaDesde)) return false;
                 if (filtros.fechaHasta && (!r.fechaISO || r.fechaISO > filtros.fechaHasta)) return false;
                 return true;
             })
             .sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
-    }, [liveData, historialMap, filtros, tab]);
+    }, [liveData, historialMap, filtros, tab, ubicPorId]);
 
     const totalPaginas = Math.max(1, Math.ceil(historialFiltrado.length / filasPorPagina));
     const historialPaginado = historialFiltrado.slice((pagina - 1) * filasPorPagina, pagina * filasPorPagina);
 
     const dispositivosFiltrados = useMemo(() => dispositivos.filter((d) => {
         if (filtros.residente && !norm(d.nombre).includes(norm(filtros.residente))) return false;
-        if (filtros.locationId && d.location_id !== filtros.locationId) return false;
+        if (!coincideUbicacion(d.location_id)) return false;
         if (filtros.nivel) {
             const online = !sensorOffline(liveData.find((l) => l.location_id === d.location_id));
             if (filtros.nivel === "online" && !online) return false;
             if (filtros.nivel === "offline" && online) return false;
         }
         return true;
-    }), [dispositivos, liveData, filtros]);
+    }), [dispositivos, liveData, filtros, ubicPorId]);
 
     const exportar = () => exportarExcelHistorial({
         filas: historialFiltrado,
@@ -1069,9 +1159,6 @@ function SensorAdmin({ token, esLocal }) {
             : "REPORTE DE HISTORIAL DE SENSORES IoT",
         archivo: `Reporte_Sensores${esLocal ? "_Complejo" : ""}_${Date.now()}.xlsx`,
     });
-
-    const setFiltro = (k) => (e) => setFiltros((f) => ({ ...f, [k]: e.target.value }));
-    const limpiar = () => setFiltros(FILTROS_VACIOS);
 
     const metricas = esLocal
         ? [
@@ -1088,16 +1175,18 @@ function SensorAdmin({ token, esLocal }) {
 
     const selectorResidencia = esLocal ? (
         <select className="sen-grafica-select" value={graficaLoc} onChange={(e) => setGraficaLoc(e.target.value)}>
-            {liveData.map((d) => (
-                <option key={d.location_id} value={d.location_id}>
-                    Dep. N° {d.location_id.split("-").pop()}
-                </option>
-            ))}
+            {[...ubicaciones]
+                .sort((a, b) => (a.depto || "").localeCompare(b.depto || "", "es", { numeric: true }))
+                .map((u) => (
+                    <option key={u.location_id} value={u.location_id}>
+                        {u.depto ? `Dep. N° ${u.depto}` : u.nombre}
+                    </option>
+                ))}
         </select>
     ) : (
         <>
             <select className="sen-grafica-select" value={lugar} onChange={(e) => setLugar(e.target.value)}>
-                {lugares.map((l) => <option key={l.grupo} value={l.grupo}>{l.nombre}</option>)}
+                {lugares.map((l) => <option key={l} value={l}>{l}</option>)}
             </select>
             <select
                 className="sen-grafica-select"
@@ -1111,7 +1200,6 @@ function SensorAdmin({ token, esLocal }) {
             </select>
         </>
     );
-
     const tabs = esLocal
         ? [{ key: "dispositivos", label: "Dispositivos del complejo" }, { key: "historial", label: "Historial de eventos" }]
         : [{ key: "historial", label: "Historial" }, { key: "dispositivos", label: "Dispositivos registrados" }];
@@ -1142,6 +1230,14 @@ function SensorAdmin({ token, esLocal }) {
 
                     <ResumenCards stats={stats} />
 
+                    {!esLocal && (
+                        <InfoVivienda
+                            loc={locGrafica}
+                            depto={ubicPorId.get(graficaLoc)?.depto}
+                            disp={dispGrafica}
+                        />
+                    )}
+
                     <GraficaHistorial
                         titulo={esLocal ? "Detalle por residencia" : "Historial de lecturas"}
                         selectorIzq={selectorResidencia}
@@ -1163,13 +1259,9 @@ function SensorAdmin({ token, esLocal }) {
                                     <input className="sen-filtro-input" placeholder="Buscar dispositivo..."
                                         value={filtros.residente} onChange={setFiltro("residente")} />
                                 </div>
-                                <div className="sen-filtro-field">
-                                    <label className="sen-filtro-label">{esLocal ? "Departamento" : "Residencia"}</label>
-                                    <select className="sen-filtro-select" value={filtros.locationId} onChange={setFiltro("locationId")}>
-                                        <option value="">{esLocal ? "Todos" : "Todas"}</option>
-                                        {locationsFiltro.map((l) => <option key={l} value={l}>{etiquetaFiltro(l)}</option>)}
-                                    </select>
-                                </div>
+
+                                {camposResidencia}
+
                                 <div className="sen-filtro-field">
                                     <label className="sen-filtro-label">Estado</label>
                                     <select className="sen-filtro-select" value={filtros.nivel} onChange={setFiltro("nivel")}>
@@ -1229,13 +1321,9 @@ function SensorAdmin({ token, esLocal }) {
                                     <input className="sen-filtro-input" placeholder="Buscar por nombre..."
                                         value={filtros.residente} onChange={setFiltro("residente")} />
                                 </div>
-                                <div className="sen-filtro-field">
-                                    <label className="sen-filtro-label">Residencia</label>
-                                    <select className="sen-filtro-select" value={filtros.locationId} onChange={setFiltro("locationId")}>
-                                        <option value="">Todas</option>
-                                        {locationsFiltro.map((l) => <option key={l} value={l}>{etiquetaFiltro(l)}</option>)}
-                                    </select>
-                                </div>
+
+                                {camposResidencia}
+
                                 <div className="sen-filtro-field">
                                     <label className="sen-filtro-label">Nivel de riesgo</label>
                                     <select className="sen-filtro-select" value={filtros.nivel} onChange={setFiltro("nivel")}>

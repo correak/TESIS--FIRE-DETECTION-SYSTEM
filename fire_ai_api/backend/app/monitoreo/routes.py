@@ -137,7 +137,7 @@ async def eliminar_camara(
 
 @router.post("/detect/stream")
 async def detect_stream(
-    stream_url:   str = Query(default=""),   
+    stream_url:   str = Query(default=""),
     location_id:  str = Query(default="test"),
     tipo_camara:  str = Query(default="rgb"),
     camera_id:    str = Query(default=""),
@@ -145,7 +145,7 @@ async def detect_stream(
     current_user: dict = Depends(get_current_user)
 ):
     loop = asyncio.get_event_loop()
-
+ 
     cam_doc = None
     if camera_id:
         try:
@@ -156,16 +156,16 @@ async def detect_stream(
             pass
     if not cam_doc:
         raise HTTPException(status_code=404, detail="Cámara no encontrada")
-
+ 
     url_frame = url_frame_interna(cam_doc)
     if not url_frame:
         raise HTTPException(status_code=400, detail="La cámara no tiene IP")
-
+ 
     clave = camera_id
     if clave in _camaras_ocupadas:
         raise HTTPException(status_code=429, detail="La cámara aún responde la petición anterior")
     _camaras_ocupadas.add(clave)
-
+ 
     def leer_frame():
         try:
             r = requests.get(url_frame, timeout=4,
@@ -177,7 +177,7 @@ async def detect_stream(
             return False, None
         finally:
             _camaras_ocupadas.discard(clave)
-
+ 
     try:
         ret, frame = await asyncio.wait_for(
             loop.run_in_executor(_pool_camaras, leer_frame),
@@ -185,13 +185,13 @@ async def detect_stream(
         )
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Cámara no responde (timeout)")
-
+ 
     if not ret:
         raise HTTPException(status_code=400, detail="No se pudo leer el stream")
-
+ 
     _, buffer = cv2.imencode(".jpg", frame)
     frame_b64 = base64.b64encode(buffer).decode("utf-8")
-
+ 
     if tipo_camara == "thermal":
         det_rgb = []
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -200,21 +200,21 @@ async def detect_stream(
     else:
         det_rgb = await loop.run_in_executor(None, rgb_detector.predict, frame)
         det_thermal = []
-
+ 
     fused = wbf_fusion(
         [d["box"] for d in det_rgb],     [d["confidence"] for d in det_rgb],
         [d["box"] for d in det_thermal], [d["confidence"] for d in det_thermal],
         classes_rgb=[d["class_id"] for d in det_rgb],
         classes_thermal=[d["class_id"] for d in det_thermal],
     )
-
+ 
     doc = await db.sensores.find_one({"location_id": location_id}, sort=[("timestamp", -1)])
     sensores_test = Sensores(
         humo=doc.get("humo", 0) if doc else 0,
         gas=doc.get("gas", 0) if doc else 0,
         temperatura=doc.get("temperatura", 25) if doc else 25,
     )
-
+ 
     risk = calcular_risk_score(
         fused,
         sensores_test,
@@ -225,21 +225,21 @@ async def detect_stream(
     )
     nivel = risk["nivel"]
     now = datetime.now(timezone.utc)
-
+ 
     hay_alerta = nivel in ("HIGH", "CRITICAL")
-
+ 
     if hay_alerta:
         _silencio_contador[location_id] = 0
         if not recorder.is_recording(location_id):
             recorder.start(location_id, frame.shape, stream_url=url_frame)
-
+ 
         recorder.write(location_id, frame, fused)
         print(f"[RECORDER] Escribiendo frame: {location_id}")
     elif recorder.is_recording(location_id):
         _silencio_contador[location_id] = _silencio_contador.get(location_id, 0) + 1
         print(f"[RECORDER] Silencio {_silencio_contador[location_id]}/10")
         recorder.write(location_id, frame, [])
-
+ 
     metricas_rgb = {
         "total_detecciones": len(det_rgb),
         "confianza_max":     round(max((d["confidence"] for d in det_rgb), default=0), 3),
@@ -248,7 +248,7 @@ async def detect_stream(
         "fuego":             len([d for d in det_rgb if d["class_id"] == 0]),
         "humo":              len([d for d in det_rgb if d["class_id"] == 1]),
     }
-
+ 
     metricas_thermal = {
         "total_detecciones": len(det_thermal),
         "confianza_max":     round(max((d["confidence"] for d in det_thermal), default=0), 3),
@@ -257,18 +257,21 @@ async def detect_stream(
         "fuego":             len([d for d in det_thermal if d["class_id"] == 0]),
         "humo":              len([d for d in det_thermal if d["class_id"] == 1]),
     }
-
+ 
     metricas_fusion = {
         "total_detecciones": len(fused),
         "confianza_max":     round(max((d["confidence"] for d in fused), default=0), 3),
         "confianza_prom":    round(sum(d["confidence"] for d in fused) / len(fused), 3) if fused else 0,
     }
-
-    conf_max = metricas_rgb["confianza_max"] if tipo_camara == "rgb" else metricas_thermal["confianza_max"]
-
+ 
+    metricas_activas = metricas_rgb if tipo_camara == "rgb" else metricas_thermal
+    conf_max = metricas_activas["confianza_max"]
+    fuego_count = metricas_activas["fuego"]
+    humo_count = metricas_activas["humo"]
+ 
     frame_para_guardar = frame_b64 if conf_max >= 0.4 else (
         frame_b64 if random.random() < 0.1 else None)
-
+ 
     cam_info = cam_doc
 
     await db.detecciones_camara.insert_one({
@@ -278,47 +281,49 @@ async def detect_stream(
         "nombre_camara":     cam_info.get("nombre"),
         "ubicacion_camara":  cam_info.get("ubicacion"),
         "tipo_camara":       tipo_camara,
-        "total_detecciones": metricas_rgb["total_detecciones"] if tipo_camara == "rgb" else metricas_thermal["total_detecciones"],
-        "confianza_max":     metricas_rgb["confianza_max"] if tipo_camara == "rgb" else metricas_thermal["confianza_max"],
-        "confianza_prom":    metricas_rgb["confianza_prom"] if tipo_camara == "rgb" else metricas_thermal["confianza_prom"],
-        "boxes":             metricas_rgb["boxes"] if tipo_camara == "rgb" else metricas_thermal["boxes"],
-        "fuego":             metricas_rgb["fuego"] if tipo_camara == "rgb" else metricas_thermal["fuego"],
-        "humo":              metricas_rgb["humo"] if tipo_camara == "rgb" else metricas_thermal["humo"],
+        "total_detecciones": metricas_activas["total_detecciones"],
+        "confianza_max":     metricas_activas["confianza_max"],
+        "confianza_prom":    metricas_activas["confianza_prom"],
+        "boxes":             metricas_activas["boxes"],
+        "fuego":             fuego_count,
+        "humo":              humo_count,
         "raw_detections":    risk.get("raw_detections", fused),
         "timestamp":         now,
         "frame_b64":         frame_para_guardar,
     })
 
     await db.detecciones_fusion.insert_one({
-        "user_id":            current_user["_id"],
-        "location_id":        location_id,
-        "score":              risk["score"],
-        "score_base":         risk.get("score_base", 0),
-        "nivel":              risk["nivel"],
-        "fase":               risk.get("fase", "INDETERMINADO"),
-        "area_relativa":      risk.get("modelo_fisico", {}).get("area_relativa", 0),
-        "evacuacion":         risk.get("evacuacion", {}),
-        "modelo_fisico":      risk.get("modelo_fisico", {}),
-        "factor_fisico":      risk.get("factores", {}).get("fisico", 1.0),
-        "factor_tendencia":   risk.get("factores", {}).get("tendencia", 1.0),
-        "factor_area":        risk.get("factores", {}).get("area", 1.0),
-        "factor_velocidad":   risk.get("factores", {}).get("velocidad", 1.0),
-        "factor_correlacion": risk.get("factores", {}).get("correlacion", 0.5),
-        "detecciones":        risk["detecciones"],
-        "sensores":           sensores_test.model_dump(),
-        "timestamp":          now,
+        "user_id":           current_user["_id"],
+        "location_id":       location_id,
+        "camera_id":         camera_id,
+        "tipo_camara":       tipo_camara,
+        "total_detecciones": metricas_fusion["total_detecciones"],
+        "confianza_max":     metricas_fusion["confianza_max"],
+        "confianza_prom":    metricas_fusion["confianza_prom"],
+        "detecciones":       fused,
+        "timestamp":         now,
     })
 
     await db.detecciones_riesgo.insert_one({
-        "user_id":     current_user["_id"],
-        "location_id": location_id,
-        "score":       risk["score"],
-        "nivel":       risk["nivel"],
-        "detecciones": risk["detecciones"],
-        "sensores":    sensores_test.model_dump(),
-        "timestamp":   now,
+        "user_id":        current_user["_id"],
+        "location_id":    location_id,
+        "score":          risk["score"],
+        "score_base":     risk.get("score_base", 0),
+        "nivel":          risk["nivel"],
+        "fase":           risk.get("fase", "SIN_FUEGO"),
+        "risk_breakdown": risk.get("risk_breakdown", {}),
+        "factores":       risk.get("factores", {}),
+        "modelo_fisico":  risk.get("modelo_fisico", {}),
+        "evacuacion":     risk.get("evacuacion", {}),
+        "experts":        risk.get("experts", []),
+        "votos_altos":    risk.get("votos_altos", 0),
+        "detecciones":    risk["detecciones"],
+        "fuego":          fuego_count,
+        "humo":           humo_count,
+        "sensores":       sensores_test.model_dump(),
+        "timestamp":      now,
     })
-
+ 
     if not hay_alerta and _silencio_contador.get(location_id, 0) >= 10 and recorder.is_recording(location_id):
         _silencio_contador[location_id] = 0
         print(f"[RECORDER] Guardando video: {location_id}")
@@ -329,19 +334,17 @@ async def detect_stream(
             score=risk["score"],
             camera_id=camera_id,
         )
-
+ 
     if nivel in ("MEDIUM", "HIGH", "CRITICAL"):
         user_doc = await db.users.find_one({"_id": current_user["_id"]})
         telefono = user_doc.get("telefono", "") if user_doc else ""
         residente = user_doc.get("nombre", "") if user_doc else ""
-
-        fuego_count = metricas_rgb["fuego"] if tipo_camara == "rgb" else metricas_thermal["fuego"]
-        humo_count = metricas_rgb["humo"] if tipo_camara == "rgb" else metricas_thermal["humo"]
+ 
         sensor_principal = "fuego" if fuego_count > 0 else "humo"
         valor_principal = round(risk["score"], 1)
-
+ 
         print(f"[ALERTA] nivel={nivel}, score={risk['score']}, residente={residente}, location={location_id}")
-
+ 
         await disparar_alerta_hibrida(
             phone=telefono,
             sensor=sensor_principal,
@@ -356,14 +359,183 @@ async def detect_stream(
             residente=residente,
             frame_b64=frame_b64,
         )
-
+ 
     return {
         "detecciones":  fused,
         "risk":         risk,
         "frame_width":  frame.shape[1],
         "frame_height": frame.shape[0],
     }
+ 
+ 
+@router.get("/monitor/live")
+async def monitor_live(request: Request, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] not in ("superadmin", "adminlocal"):
+        raise HTTPException(status_code=403, detail="Sin acceso")
+    try:
+        role = current_user["role"]
+        prefijo = None
+        if role == "adminlocal":
+            vivienda_admin = current_user.get("vivienda") or {}
+            prefijo = vivienda_admin.get("location_id")
+            if not prefijo:
+                return []
+ 
+        users = await db.users.find({"role": "user"}).to_list(None)
+ 
+        ahora = datetime.now(timezone.utc)
+        hace_30s = ahora - timedelta(seconds=30)
+        VENTANA_SENSOR_SEGUNDOS = 45
+ 
+        async def procesar_usuario(user):
+            vivienda = user.get("vivienda") or {}
+            loc_id = vivienda.get("location_id")
+ 
+            if not loc_id:
+                return None
+            if prefijo and not loc_id.startswith(prefijo):
+                return None
+ 
+            riesgo, ultima_det, camaras_docs, ev, sensores_doc = await asyncio.gather(
+                db.detecciones_riesgo.find_one(
+                    {"location_id": loc_id, "timestamp": {"$gte": hace_30s}}, sort=[("timestamp", -1)]),
+                db.detecciones_camara.find_one(
+                    {"location_id": loc_id, "timestamp": {"$gte": hace_30s}}, sort=[("timestamp", -1)]),
+                db.cameras.find({"user_id": str(user["_id"])}).to_list(20),
+                db.evidencias_video.find_one(
+                    {"location_id": loc_id}, sort=[("ended_at", -1)]),
+                db.sensores.find_one(
+                    {"location_id": loc_id}, sort=[("timestamp", -1)]),
+            )
+ 
+            async def ultima_ts_camara(c):
+                d = await db.detecciones_camara.find_one(
+                    {"camera_id": str(c["_id"])},
+                    sort=[("timestamp", -1)],
+                    projection={"timestamp": 1},
+                )
+                ts = d.get("timestamp") if d else None
+                if ts and ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                return ts
+ 
+            ultimas = await asyncio.gather(*[ultima_ts_camara(c) for c in camaras_docs])
+ 
+            refs = [_ref(c, ts) for c, ts in zip(camaras_docs, ultimas)]
+ 
+            nivel = riesgo.get("nivel", "LOW") if riesgo else "LOW"
+            score = riesgo.get("score", 0) if riesgo else 0
+ 
+            frame_b64 = None
+            ultimo_video = None
+            if nivel in ("HIGH", "CRITICAL"):
+                if ev:
+                    ultimo_video = str(ev["_id"])
+                if ultima_det:
+                    frame_b64 = ultima_det.get("frame_b64")
+ 
+            validas = [t for t in refs if t]
+            ultima_conexion_camara = (
+                max(validas).astimezone(TZ_LIMA).strftime("%d/%m/%Y %H:%M:%S")
+                if validas else None
+            )
+ 
+            esp32_activo = False
+            ultima_conexion_esp32 = None
+            segundos_desde_ultimo_envio = None
+            if sensores_doc and sensores_doc.get("timestamp"):
+                ts_sensor = sensores_doc["timestamp"]
+                if ts_sensor.tzinfo is None:
+                    ts_sensor = ts_sensor.replace(tzinfo=timezone.utc)
+                segundos_desde_ultimo_envio = (
+                    ahora - ts_sensor).total_seconds()
+                esp32_activo = segundos_desde_ultimo_envio < VENTANA_SENSOR_SEGUNDOS
+                ultima_conexion_esp32 = ts_sensor.astimezone(
+                    TZ_LIMA).strftime("%d/%m/%Y %H:%M:%S")
+ 
 
+            factores = (riesgo.get("factores") if riesgo else None) or {}
+ 
+            return {
+                "user_id":         str(user["_id"]),
+                "residente":       f"{user.get('nombre', '')} {user.get('apellido', '')}".strip(),
+                "location_id":     loc_id,
+                "tipo":            vivienda.get("tipo", "casa"),
+                "nombre_lugar":    vivienda.get("nombre_lugar", loc_id),
+                "nivel":           nivel,
+                "score":           score,
+                "frame_b64":       frame_b64,
+                "ultimo_video_id": ultimo_video,
+                "boxes":           ultima_det.get("boxes", []) if ultima_det else [],
+                "raw_detections":  ultima_det.get("raw_detections", []) if ultima_det else [],
+                "fuego":           ultima_det.get("fuego", 0) if ultima_det else 0,
+                "humo":            ultima_det.get("humo", 0) if ultima_det else 0,
+                "confianza":       round((ultima_det.get("confianza_max", 0) or 0) * 100) if ultima_det else 0,
+                "ultima_conexion": ultima_conexion_camara,
+                "esp32_activo":                esp32_activo,
+                "ultima_conexion_esp32":       ultima_conexion_esp32,
+                "segundos_desde_ultimo_envio": segundos_desde_ultimo_envio,
+                "camaras": [con_proxy({
+                    "id":              str(c["_id"]),
+                    "nombre":          c.get("nombre", "—"),
+                    "tipo":            c.get("tipo", "rgb").upper(),
+                    "ubicacion":       c.get("ubicacion", "—"),
+                    "activa":          _camara_activa(c, ts, ahora),
+                    "ultima_conexion": ref.astimezone(TZ_LIMA).strftime("%d/%m/%Y %H:%M:%S") if ref else None,
+                    "url_stream":      c.get("url_stream"),
+                }, request) for c, ts, ref in zip(camaras_docs, ultimas, refs)],
+ 
+                "lat":       vivienda.get("lat"),
+                "lng":       vivienda.get("lng"),
+                "direccion": vivienda.get("direccion"),
+                "referencia":   vivienda.get("referencia"),
+                "departamento": vivienda.get("departamento"),
+                "fase":      riesgo.get("fase", "SIN_FUEGO") if riesgo else "SIN_FUEGO",
+                "evacuacion": riesgo.get("evacuacion", {}) if riesgo else {},
+                "factores": {
+                    "tendencia": factores.get("tendencia", 0),
+                    "area":      factores.get("area", 0),
+                    "velocidad": factores.get("velocidad", 0),
+                    "fisico":    factores.get("fisico", 0),
+                },
+                "risk_breakdown": riesgo.get("risk_breakdown", {}) if riesgo else {},
+                "experts":        riesgo.get("experts", []) if riesgo else [],
+                "votos_altos":    riesgo.get("votos_altos") if riesgo else None,
+                "sensores": {
+                    "humo":        sensores_doc.get("humo", 0) if sensores_doc else 0,
+                    "gas":         sensores_doc.get("gas", 0) if sensores_doc else 0,
+                    "temperatura": sensores_doc.get("temperatura", 0) if sensores_doc else 0,
+                    "co":          sensores_doc.get("co", 0) if sensores_doc else 0,
+                    "humedad":     sensores_doc.get("humedad", 0) if sensores_doc else 0,
+                },
+                "modelo_fisico": (riesgo.get("modelo_fisico") if riesgo else None) or MODELO_FISICO_VACIO,
+            }
+ 
+        resultados = await asyncio.gather(*[procesar_usuario(u) for u in users])
+        resultado = [r for r in resultados if r is not None]
+ 
+        sin_ubicacion = [
+            str(u["_id"]) for u in users
+            if not (u.get("vivienda") or {}).get("location_id")
+        ]
+        print(
+            f"[LIVE] residentes={len(users)} | devueltos={len(resultado)} | "
+            f"sin location_id={len(sin_ubicacion)} {sin_ubicacion[:10]}"
+        )
+ 
+        resultado.sort(
+            key=lambda x: {"CRITICAL": 4, "HIGH": 3,
+                           "MEDIUM": 2, "LOW": 1}.get(x["nivel"], 0),
+            reverse=True,
+        )
+        return resultado
+ 
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+ 
+ 
 @router.get("/deteccion/ultima/{location_id}")
 async def ultima_deteccion(location_id: str):
     doc = await db.detecciones.find_one(
@@ -1053,18 +1225,19 @@ async def historial_analisis(
         match = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
     else:
         raise HTTPException(status_code=403, detail="Sin acceso")
+ 
 
-    docs = await db.detecciones_fusion.find(match)\
+    docs = await db.detecciones_riesgo.find(match)\
         .sort("timestamp", -1)\
         .skip((page - 1) * limit)\
         .limit(limit)\
         .to_list(limit)
-
+ 
     usuarios = await db.users.find(
         {"role": "user"},
         {"nombre": 1, "apellido": 1, "vivienda.location_id": 1},
     ).to_list(None)
-
+ 
     nombre_por_id, nombre_por_loc = {}, {}
     for u in usuarios:
         nombre = f"{u.get('nombre', '')} {u.get('apellido', '')}".strip()
@@ -1074,11 +1247,16 @@ async def historial_analisis(
         loc = (u.get("vivienda") or {}).get("location_id")
         if loc:
             nombre_por_loc[loc] = nombre
-
+ 
     resultado = []
     for d in docs:
         ts = d.get("timestamp")
         dets = d.get("detecciones")
+        factores = d.get("factores") or {}
+        modelo = d.get("modelo_fisico") or {}
+        experts = d.get("experts") or []
+        top = max(experts, key=lambda e: e.get("p_fire", 0), default=None)
+        evac = d.get("evacuacion") or {}
         residente = (
             nombre_por_id.get(str(d.get("user_id") or ""))
             or nombre_por_loc.get(d.get("location_id"))
@@ -1092,19 +1270,22 @@ async def historial_analisis(
             "score_base":   round(d.get("score_base", 0), 1),
             "nivel":        d.get("nivel", "LOW"),
             "fase":         d.get("fase", "SIN_FUEGO"),
-            "fuego":        _contar_clase(dets, 0),
-            "humo":         _contar_clase(dets, 1),
-            "pct_flashover": d.get("modelo_fisico", {}).get("pct_flashover", 0),
-            "t_flashover_min": d.get("modelo_fisico", {}).get("t_flashover_min", 0),
-            "Q_kW":         d.get("modelo_fisico", {}).get("Q_kW", 0),
-            "urgencia":     d.get("evacuacion", {}).get("urgencia", "—"),
-            "ASET_min":     d.get("evacuacion", {}).get("ASET_min", 0),
-            "evacuacion_segura": d.get("evacuacion", {}).get("evacuacion_segura", True),
-            "factor_tendencia": d.get("factor_tendencia", 1.0),
-            "factor_fisico":    d.get("factor_fisico", 1.0),
-        })
 
-    total = await db.detecciones_fusion.count_documents(match)
+            "fuego":        d.get("fuego", _contar_clase(dets, 0)),
+            "humo":         d.get("humo", _contar_clase(dets, 1)),
+            "pct_flashover": modelo.get("pct_flashover", 0),
+            "t_flashover_min": modelo.get("t_flashover_min", 0),
+            "Q_kW":         modelo.get("Q_kW", 0),
+            "urgencia":     evac.get("urgencia", "—"),
+            "ASET_min":     evac.get("ASET_min"),
+            "evacuacion_segura": evac.get("evacuacion_segura", True),
+            "factor_tendencia": factores.get("tendencia", 0),
+            "factor_fisico":    factores.get("fisico", 0),
+            "risk_breakdown":   d.get("risk_breakdown", {}),
+            "top_expert": {"name": top["name"], "confidence": top.get("p_fire", 0)} if top else None,
+        })
+ 
+    total = await db.detecciones_riesgo.count_documents(match)
     return {"data": resultado, "total": total}
 
 @router.get("/historial/analisis/stats")
@@ -1116,31 +1297,37 @@ async def analisis_stats(current_user: dict = Depends(get_current_user)):
         loc_id = current_user.get("vivienda", {}).get("location_id") or ""
         match = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
 
-    docs = await db.detecciones_fusion.find(match).sort("timestamp", -1).limit(200).to_list(200)
+    docs = await db.detecciones_riesgo.find(match).sort("timestamp", -1).limit(200).to_list(200)
 
     niveles = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
-    fases = {"SIN_FUEGO": 0, "IGNICION": 0,
-             "CRECIMIENTO": 0, "FLASHOVER": 0, "DECAY": 0}
+    fases = {
+        "SIN_FUEGO": 0,
+        "IGNICION": 0,
+        "CRECIMIENTO": 0,
+        "ESTABLE": 0,
+        "FLASHOVER": 0,
+        "DECAY": 0,
+    }
     scores = []
     hrr_serie = []
 
     for d in docs[:50]:
-        niveles[d.get("nivel", "LOW")] = niveles.get(
-            d.get("nivel", "LOW"), 0) + 1
-        fases[d.get("fase", "SIN_FUEGO")] = fases.get(
-            d.get("fase", "SIN_FUEGO"), 0) + 1
+        nivel = d.get("nivel", "LOW")
+        fase = d.get("fase", "SIN_FUEGO")
+        niveles[nivel] = niveles.get(nivel, 0) + 1
+        fases[fase] = fases.get(fase, 0) + 1
         scores.append(d.get("score", 0))
 
     for d in reversed(docs[:20]):
-        hrr_serie.append(d.get("modelo_fisico", {}).get("Q_kW", 0))
+        hrr_serie.append((d.get("modelo_fisico") or {}).get("Q_kW", 0))
 
     return {
-        "total_eventos":     len(docs),
-        "score_promedio":    round(sum(scores)/len(scores), 1) if scores else 0,
-        "hrr_max":           max((d.get("modelo_fisico", {}).get("Q_kW", 0) for d in docs), default=0),
-        "niveles":           niveles,
-        "fases":             fases,
-        "hrr_serie":         hrr_serie,
+        "total_eventos": len(docs),
+        "score_promedio": round(sum(scores) / len(scores), 1) if scores else 0,
+        "hrr_max": max(((d.get("modelo_fisico") or {}).get("Q_kW", 0) for d in docs), default=0),
+        "niveles": niveles,
+        "fases": fases,
+        "hrr_serie": hrr_serie,
     }
 
 @router.get("/alertas/por-hora")

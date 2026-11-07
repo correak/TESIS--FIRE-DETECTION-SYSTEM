@@ -112,6 +112,17 @@ function LocalCameraStream({ facingMode = "user", paused }) {
     );
 }
 
+const ETIQUETA_NIVEL = {
+    CRITICAL: "Crítico",
+    HIGH: "Alto",
+    MEDIUM: "Medio",
+    LOW: "Bajo",
+    SAFE: "Seguro",
+    SIN_DATOS: "Sin datos",
+};
+
+const etiquetaNivel = (n) => ETIQUETA_NIVEL[n] || n;
+
 function CameraCard({ cam, onEdit, onTogglePause, paused, onViewStream, riskData, oculto }) {
     const hasDetections = cam.detections?.length > 0;
     const maxConf = hasDetections ? Math.max(...cam.detections.map(d => d.conf)) : 0;
@@ -539,6 +550,20 @@ const ROLE_META = {
     superadmin: { label: "Super Admin", icon: adminGlobalBannerIcon },
 };
 
+const FILTROS_LIVE_VACIOS = { texto: "", lugar: "", depto: "", estado: "", nivel: "" };
+const FILTROS_HIST_VACIOS = { texto: "", lugar: "", depto: "", tipo: "", estado: "" };
+
+const norm = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+const lugarDe = (r) =>
+    r?.nombre_lugar && r.nombre_lugar !== r.location_id ? r.nombre_lugar : (r?.location_id || "");
+
+const deptoDe = (r) => {
+    if (r?.departamento != null && r.departamento !== "") return String(r.departamento);
+    const m = (r?.location_id || "").match(/DPTO[-_]?(\w+)$/i);
+    return m ? m[1] : null;
+};
+
 const getDpto = (location_id) => location_id?.split("-").at(-1) ?? location_id;
 
 const formatoOracion = (txt) =>
@@ -768,12 +793,11 @@ function LiveFrameModal({ residente, onClose }) {
     );
 }
 
-function ResidenteRows({ residente, onVerEnVivo }) {
-    const canView = ["HIGH", "CRITICAL"].includes(residente.nivel);
+function FilaCamara({ residente, cam, onVerEnVivo }) {
     const nivel = nivelVisible(residente);
-    if (!residente.camaras?.length) return null;
+    const canView = ["HIGH", "CRITICAL"].includes(nivel);
 
-    return residente.camaras.map(cam => (
+    return (
         <tr key={cam.id}>
             <td>
                 <div className="mn-cam-cell">
@@ -822,9 +846,9 @@ function ResidenteRows({ residente, onVerEnVivo }) {
 
             <td>
                 {nivel === "SIN_DATOS" ? (
-                    <span className="mn-badge" style={ESTILO_BADGE_SIN_DATOS}>SIN DATOS</span>
+                    <span className="mn-badge" style={ESTILO_BADGE_SIN_DATOS}>{etiquetaNivel(nivel)}</span>
                 ) : (
-                    <span className={`mn-badge ${nivel}`}>{nivel}</span>
+                    <span className={`mn-badge ${nivel}`}>{etiquetaNivel(nivel)}</span>
                 )}
             </td>
 
@@ -842,7 +866,7 @@ function ResidenteRows({ residente, onVerEnVivo }) {
                 </button>
             </td>
         </tr>
-    ));
+    );
 }
 
 function HistorialDetecciones() {
@@ -854,14 +878,16 @@ function HistorialDetecciones() {
     const [modalData, setModalData] = useState(null);
     const [historial, setHistorial] = useState([]);
     const [loadingHist, setLoadingHist] = useState(true);
-    const [filtroResidente, setFiltroResidente] = useState("Todos");
-    const [filtroTipo, setFiltroTipo] = useState("Todos");
     const [streamRow, setStreamRow] = useState(null);
     const [page, setPage] = useState(1);
     const [rowsPerPage, setRowsPerPage] = useState(10);
     const [vistaActiva, setVistaActiva] = useState("monitor");
     const [showExportMenu, setShowExportMenu] = useState(false);
     const [aviso, setAviso] = useState(null);
+    const [filtrosLive, setFiltrosLive] = useState(FILTROS_LIVE_VACIOS);
+    const [pageLive, setPageLive] = useState(1);
+    const [rowsLive, setRowsLive] = useState(10);
+    const [filtrosHist, setFiltrosHist] = useState(FILTROS_HIST_VACIOS);
 
     const cargarLive = async () => {
         if (document.hidden || servidorCaido()) return;
@@ -964,26 +990,48 @@ function HistorialDetecciones() {
         };
     });
 
+    const setFiltroHist = (k, v) => {
+        setFiltrosHist(f => ({ ...f, [k]: v, ...(k === "lugar" ? { depto: "" } : {}) }));
+        setPage(1);
+    };
+
+    const rDe = (d) => residentes.find(x => x.location_id === d.location_id);
+
+    const lugaresHist = [...new Set(residentes.map(lugarDe))]
+        .sort((a, b) => a.localeCompare(b, "es"));
+
+    const deptosHist = [...new Set(
+        residentes
+            .filter(r => isAdminLocal || lugarDe(r) === filtrosHist.lugar)
+            .map(deptoDe)
+            .filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b, "es", { numeric: true }));
+
     const filtrados = historialEnriquecido.filter(d => {
-        if (filtroResidente !== "Todos" && d.residente !== filtroResidente) return false;
-        if (filtroTipo !== "Todos" && d.tipo_camara !== filtroTipo) return false;
+        const f = filtrosHist;
+        const r = rDe(d) || { location_id: d.location_id };
+
+        if (f.texto) {
+            const pajar = norm(`${d.residente} ${d.nombre_camara} ${d.ubicacion_camara || ""}`);
+            if (!pajar.includes(norm(f.texto))) return false;
+        }
+        if (f.lugar && lugarDe(r) !== f.lugar) return false;
+        if (f.depto && deptoDe(r) !== f.depto) return false;
+        if (f.tipo && d.tipo_camara !== f.tipo) return false;
+        if (f.estado === "online" && !camaraEnLinea(d)) return false;
+        if (f.estado === "offline" && camaraEnLinea(d)) return false;
         return true;
     });
+    console.log("hist:", historialEnriquecido.slice(0, 5).map(d => d.location_id));
+    console.log("live:", residentes.slice(0, 5).map(r => [r.location_id, r.nombre_lugar]));
 
     const handleExportarExcel = (scope) => {
         let data;
         let sufijo;
 
-        if (scope === "residente") {
-            if (filtroResidente === "Todos") {
-                setAviso(
-                    "Para exportar el reporte de un residente, primero elígelo en el filtro «Residente» " +
-                    "(arriba de la tabla) y luego vuelve a exportar."
-                );
-                return;
-            }
+        if (scope === "filtrado") {
             data = filtrados;
-            sufijo = `_${filtroResidente.replace(/\s+/g, "_")}`;
+            sufijo = "_filtrado";
         } else if (scope === "edificio") {
             data = historialEnriquecido;
             sufijo = "_mi_edificio";
@@ -1052,8 +1100,6 @@ function HistorialDetecciones() {
         }
     };
 
-    const residentes_unico = [...new Set(historialEnriquecido.map(d => d.residente).filter(r => r && r !== "—"))];
-
     const calculatedTotalPages = Math.ceil(filtrados.length / rowsPerPage) || 1;
     const startIndex = (page - 1) * rowsPerPage;
     const paginatedData = filtrados.slice(startIndex, startIndex + rowsPerPage);
@@ -1062,9 +1108,39 @@ function HistorialDetecciones() {
     const camarasOnlineCount = residentes.reduce((acc, r) => acc + (r.camaras?.filter(c => c.activa).length || 0), 0);
     const camarasOfflineCount = totalCamarasCount - camarasOnlineCount;
 
-    const handleFiltroResidente = (valor) => { setFiltroResidente(valor); setPage(1); };
-    const handleFiltroTipo = (valor) => { setFiltroTipo(valor); setPage(1); };
-    const handleLimpiarFiltros = () => { setFiltroResidente("Todos"); setFiltroTipo("Todos"); setPage(1); };
+    const setFiltroLive = (k, v) => {
+        setFiltrosLive(f => ({ ...f, [k]: v, ...(k === "lugar" ? { depto: "" } : {}) }));
+        setPageLive(1);
+    };
+
+    const lugaresLive = [...new Set(residentes.map(lugarDe))].sort((a, b) => a.localeCompare(b, "es"));
+
+    const deptosLive = [...new Set(
+        residentes
+            .filter(r => isAdminLocal || lugarDe(r) === filtrosLive.lugar)
+            .map(deptoDe)
+            .filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b, "es", { numeric: true }));
+
+    const filasLive = residentes
+        .flatMap(r => (r.camaras || []).map(cam => ({ r, cam })))
+        .filter(({ r, cam }) => {
+            const f = filtrosLive;
+            if (f.texto) {
+                const pajar = norm(`${r.residente} ${cam.nombre} ${cam.ubicacion || ""}`);
+                if (!pajar.includes(norm(f.texto))) return false;
+            }
+            if (f.lugar && lugarDe(r) !== f.lugar) return false;
+            if (f.depto && deptoDe(r) !== f.depto) return false;
+            if (f.estado === "online" && !cam.activa) return false;
+            if (f.estado === "offline" && cam.activa) return false;
+            if (f.nivel && nivelVisible(r) !== f.nivel) return false;
+            return true;
+        });
+
+    const pagesLive = Math.ceil(filasLive.length / rowsLive) || 1;
+    const pageLiveSegura = Math.min(pageLive, pagesLive);
+    const filasLivePagina = filasLive.slice((pageLiveSegura - 1) * rowsLive, pageLiveSegura * rowsLive);
 
     return (
         <div className={`mn-page ${isAdminLocal ? "mn-local" : ""}`}>
@@ -1098,16 +1174,21 @@ function HistorialDetecciones() {
                             {showExportMenu && (
                                 <div className="mn-menu" style={{ position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 50 }}>
                                     {isAdminLocal ? (
-                                        <button onClick={() => { handleExportarExcel("edificio"); setShowExportMenu(false); }}>
-                                            Reporte de mi edificio
-                                        </button>
+                                        <>
+                                            <button onClick={() => { handleExportarExcel("edificio"); setShowExportMenu(false); }}>
+                                                Reporte de mi edificio
+                                            </button>
+                                            <button onClick={() => { handleExportarExcel("filtrado"); setShowExportMenu(false); }}>
+                                                Reporte según filtros actuales
+                                            </button>
+                                        </>
                                     ) : (
                                         <>
                                             <button onClick={() => { handleExportarExcel("global"); setShowExportMenu(false); }}>
                                                 Reporte global (todos los edificios)
                                             </button>
-                                            <button onClick={() => { handleExportarExcel("residente"); setShowExportMenu(false); }}>
-                                                Reporte del residente filtrado
+                                            <button onClick={() => { handleExportarExcel("filtrado"); setShowExportMenu(false); }}>
+                                                Reporte según filtros actuales
                                             </button>
                                         </>
                                     )}
@@ -1123,22 +1204,97 @@ function HistorialDetecciones() {
                 loadingLive && residentes.length === 0 ? (
                     <Cargando />
                 ) : (
-                    <div className="mn-tabla-card">
-                        <div className="mn-tabla-wrap">
-                            <table className="mn-tabla">
-                                <thead>
-                                    <tr>
-                                        {["Cámara", "Residente / Ubicación", "Tipo", "Estado", "Nivel", "Última conexión", "Acción"].map(h => <th key={h}>{h}</th>)}
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {residentes.length === 0
-                                        ? <EmptyRow colSpan={7} text="Sin cámaras registradas" />
-                                        : residentes.map(r => <ResidenteRows key={r.location_id} residente={r} onVerEnVivo={setModalData} />)}
-                                </tbody>
-                            </table>
+                    <>
+                        <div className="mn-filter-bar">
+                            <div className="mn-field">
+                                <label>Buscar</label>
+                                <input className="mn-input" placeholder="Residente o cámara..."
+                                    value={filtrosLive.texto}
+                                    onChange={e => setFiltroLive("texto", e.target.value)} />
+                            </div>
+
+                            {!isAdminLocal && (
+                                <div className="mn-field">
+                                    <label>Residencia</label>
+                                    <select className="mn-input" value={filtrosLive.lugar}
+                                        onChange={e => setFiltroLive("lugar", e.target.value)}>
+                                        <option value="">Todas</option>
+                                        {lugaresLive.map(l => <option key={l} value={l}>{l}</option>)}
+                                    </select>
+                                </div>
+                            )}
+
+                            <div className="mn-field">
+                                <label>Departamento</label>
+                                <select className="mn-input" value={filtrosLive.depto}
+                                    disabled={deptosLive.length === 0}
+                                    onChange={e => setFiltroLive("depto", e.target.value)}>
+                                    <option value="">
+                                        {deptosLive.length > 0
+                                            ? "Todos"
+                                            : (isAdminLocal || filtrosLive.lugar ? "Sin departamentos" : "Elige una residencia")}
+                                    </option>
+                                    {deptosLive.map(n => <option key={n} value={n}>Dep. {n}</option>)}
+                                </select>
+                            </div>
+
+                            <div className="mn-field">
+                                <label>Estado</label>
+                                <select className="mn-input" value={filtrosLive.estado}
+                                    onChange={e => setFiltroLive("estado", e.target.value)}>
+                                    <option value="">Todos</option>
+                                    <option value="online">Online</option>
+                                    <option value="offline">Offline</option>
+                                </select>
+                            </div>
+
+                            <div className="mn-field">
+                                <label>Nivel</label>
+                                <select className="mn-input" value={filtrosLive.nivel}
+                                    onChange={e => setFiltroLive("nivel", e.target.value)}>
+                                    <option value="">Todos</option>
+                                    <option value="CRITICAL">Crítico</option>
+                                    <option value="HIGH">Alto</option>
+                                    <option value="MEDIUM">Medio</option>
+                                    <option value="LOW">Bajo</option>
+                                    <option value="SIN_DATOS">Sin datos</option>
+                                </select>
+                            </div>
+
+                            <button className="mn-btn-primary"
+                                onClick={() => { setFiltrosLive(FILTROS_LIVE_VACIOS); setPageLive(1); }}>
+                                Limpiar filtros
+                            </button>
                         </div>
-                    </div>
+
+                        <div className="mn-tabla-card">
+                            <div className="mn-tabla-wrap">
+                                <table className="mn-tabla">
+                                    <thead>
+                                        <tr>
+                                            {["Cámara", "Residente / Ubicación", "Tipo", "Estado", "Nivel", "Última conexión", "Acción"].map(h => <th key={h}>{h}</th>)}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {filasLive.length === 0
+                                            ? <EmptyRow colSpan={7} text={residentes.length === 0 ? "Sin cámaras registradas" : "Sin resultados con esos filtros"} />
+                                            : filasLivePagina.map(({ r, cam }) => (
+                                                <FilaCamara key={`${r.location_id}-${cam.id}`} residente={r} cam={cam} onVerEnVivo={setModalData} />
+                                            ))}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            {filasLive.length > 0 && (
+                                <Paginador
+                                    page={pageLiveSegura} pages={pagesLive} total={filasLive.length}
+                                    rowsPerPage={rowsLive}
+                                    onPageChange={setPageLive}
+                                    onRowsPerPageChange={n => { setRowsLive(n); setPageLive(1); }}
+                                />
+                            )}
+                        </div>
+                    </>
                 )
             )}
 
@@ -1146,21 +1302,61 @@ function HistorialDetecciones() {
                 <>
                     <div className="mn-filter-bar">
                         <div className="mn-field">
-                            <label>Residente</label>
-                            <select className="mn-input" value={filtroResidente} onChange={e => handleFiltroResidente(e.target.value)}>
-                                <option value="Todos">Todos los residentes</option>
-                                {residentes_unico.map(r => <option key={r} value={r}>{r}</option>)}
+                            <label>Buscar</label>
+                            <input className="mn-input" placeholder="Residente o cámara..."
+                                value={filtrosHist.texto}
+                                onChange={e => setFiltroHist("texto", e.target.value)} />
+                        </div>
+
+                        {!isAdminLocal && (
+                            <div className="mn-field">
+                                <label>Residencia</label>
+                                <select className="mn-input" value={filtrosHist.lugar}
+                                    onChange={e => setFiltroHist("lugar", e.target.value)}>
+                                    <option value="">Todas</option>
+                                    {lugaresHist.map(l => <option key={l} value={l}>{l}</option>)}
+                                </select>
+                            </div>
+                        )}
+
+                        <div className="mn-field">
+                            <label>Departamento</label>
+                            <select className="mn-input" value={filtrosHist.depto}
+                                disabled={deptosHist.length === 0}
+                                onChange={e => setFiltroHist("depto", e.target.value)}>
+                                <option value="">
+                                    {deptosHist.length > 0
+                                        ? "Todos"
+                                        : (isAdminLocal || filtrosHist.lugar ? "Sin departamentos" : "Elige una residencia")}
+                                </option>
+                                {deptosHist.map(n => <option key={n} value={n}>Dep. {n}</option>)}
                             </select>
                         </div>
+
                         <div className="mn-field">
                             <label>Tipo de cámara</label>
-                            <select className="mn-input" value={filtroTipo} onChange={e => handleFiltroTipo(e.target.value)}>
-                                <option value="Todos">Todos los tipos</option>
-                                <option>RGB</option>
-                                <option>Térmica</option>
+                            <select className="mn-input" value={filtrosHist.tipo}
+                                onChange={e => setFiltroHist("tipo", e.target.value)}>
+                                <option value="">Todos</option>
+                                <option value="RGB">RGB</option>
+                                <option value="Térmica">Térmica</option>
                             </select>
                         </div>
-                        <button className="mn-btn-primary" onClick={handleLimpiarFiltros}>Limpiar filtros</button>
+
+                        <div className="mn-field">
+                            <label>Estado</label>
+                            <select className="mn-input" value={filtrosHist.estado}
+                                onChange={e => setFiltroHist("estado", e.target.value)}>
+                                <option value="">Todos</option>
+                                <option value="online">En línea</option>
+                                <option value="offline">Offline</option>
+                            </select>
+                        </div>
+
+                        <button className="mn-btn-primary"
+                            onClick={() => { setFiltrosHist(FILTROS_HIST_VACIOS); setPage(1); }}>
+                            Limpiar filtros
+                        </button>
                     </div>
 
                     {loadingHist ? (

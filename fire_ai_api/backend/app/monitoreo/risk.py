@@ -55,7 +55,6 @@ THRESHOLDS = {
     "humedad":     {"riesgo": 30.0},
 }
 
-# FIX: "aire" ahora sí se usa en expert_sensors (antes 0.20 de peso muerto).
 PESOS_SENSORES = {
     "humo": 0.30,
     "gas": 0.25,
@@ -63,21 +62,16 @@ PESOS_SENSORES = {
     "temperatura": 0.30,
 }
 
-# Umbral único de "voto alto" — antes convivían dos criterios distintos
-# (_nivel_desde_p usaba 0.50 para HIGH, votos_altos usaba 0.55).
 UMBRAL_HIGH = 0.50
 
 VENTANA_HISTORIAL = 30
 _historiales: dict[str, deque] = {}
-
-# Historial de Q_kW por locación, para poder derivar t_flashover_min de una
-# tendencia real en vez de una constante fija.
 _historiales_hrr: dict[str, deque] = {}
 
 Q_FLASHOVER_KW = 500.0
 
 # ---------------------------------------------------------------------
-# ARQUITECTURA DEL RISK SCORE (revisión: aditiva, no multiplicativa)
+# ARQUITECTURA DEL RISK SCORE (aditiva, no multiplicativa)
 #
 #        7 EXPERTOS → CONSENSO BAYESIANO → P(fire)  [score_base]
 #                              │
@@ -89,13 +83,11 @@ Q_FLASHOVER_KW = 500.0
 #                              ↓
 #                       RISK SCORE (0–100)
 #
-# Nota metodológica: esta es una combinación lineal ponderada de
-# sub-índices normalizados (0-100), NO la definición clásica de riesgo
-# como Probabilidad × Consecuencia. Se elige así deliberadamente para
-# que la severidad (que depende de una estimación geométrica del HRR
-# con validez condicionada — ver docstring de expert_hrr_homografia)
-# tenga un techo de influencia acotado (30%) en vez de poder amplificar
-# multiplicativamente el score completo.
+# Nota metodológica: combinación lineal ponderada de sub-índices
+# normalizados (0-100), NO la definición clásica de riesgo como
+# Probabilidad × Consecuencia. La severidad (que depende de una
+# estimación geométrica del HRR con validez condicionada) tiene un techo
+# de influencia acotado (30%).
 # ---------------------------------------------------------------------
 PESOS_RISK_SCORE = {
     "probabilidad": 0.50,
@@ -103,16 +95,12 @@ PESOS_RISK_SCORE = {
     "dinamica": 0.20,
 }
 
-# Escalas de referencia para normalizar variables auxiliares crudas a un
-# sub-índice 0-100. Son supuestos declarados, no medidos; documentar en
-# el paper y recalibrar si se dispone de datos empíricos propios.
-REF_AREA_RELATIVA_MAX = 0.30      # área de bbox de fuego que se considera "máxima" (30% del frame)
-REF_DELTA_TENDENCIA_MAX = 50.0    # delta_5 de score que se considera "máximo" crecimiento de tendencia
-REF_TASA_HRR_MAX_KW = 20.0        # kW/muestra de crecimiento de HRR que se considera "máxima" velocidad
+REF_AREA_RELATIVA_MAX = 0.30
+REF_DELTA_TENDENCIA_MAX = 50.0
+REF_TASA_HRR_MAX_KW = 20.0
 
 
 def _normalizar(valor: float, referencia_max: float) -> float:
-    """Escala linealmente [0, referencia_max] -> [0, 100], con clip a los bordes."""
     if referencia_max <= 0:
         return 0.0
     return float(np.clip((valor / referencia_max) * 100.0, 0.0, 100.0))
@@ -139,21 +127,9 @@ class ExpertResult:
     reason: str
     ancho_real_m: Optional[float] = None
     Q_kW: Optional[float] = None
-    # NUEVO: campo dedicado para la fase, separado del texto libre de "reason".
-    # Antes expert_phase solo dejaba la fase enterrada dentro de un string
-    # (f"Fase: {fase}, Δ={delta:.1f}") y calcular_risk_score nunca la leía,
-    # así que "fase" jamás llegaba al dict de salida ni al router.
     fase: Optional[str] = None
-    # NUEVO: área relativa numérica real del bounding box de fuego más
-    # grande, para poder exponerla en modelo_fisico en vez del 0.02 fijo.
     area_relativa: Optional[float] = None
-    # NUEVO: delta de score en los últimos 5 frames, expuesto por
-    # expert_temporal para poder derivar factor_tendencia real.
     delta_5: Optional[float] = None
-    # NUEVO: True si el geometry-check de expert_hrr_homografia detecta que
-    # el bbox probablemente no cumple las condiciones de validez de la
-    # correlación Q=1.9*D^2.5 (ver docstring). Se usa para descontar el
-    # peso de la severidad basada en HRR, no para ocultar el estimado.
     baja_confianza_geometrica: bool = False
 
 
@@ -173,9 +149,7 @@ def pixel_a_metros(u: float, v: float) -> tuple[float, float]:
 def _box_a_relativo(box, frame_w: int, frame_h: int):
     """
     Normaliza una bbox a formato relativo [0,1], sin importar si llegó en
-    píxeles absolutos o ya normalizada. construir_raw_detections() ya hacía
-    esta detección; se centraliza aquí para que expert_area y
-    expert_hrr_homografia dejen de asumir ciegamente que siempre es [0,1].
+    píxeles absolutos o ya normalizada.
     """
     x_min, y_min, x_max, y_max = box
     if x_max <= 1.0 and y_max <= 1.0:
@@ -213,14 +187,14 @@ def expert_vision(fused: list, tipo_camara: str = "rgb") -> ExpertResult:
         return ExpertResult("Vision", 0.02, 0.95, "LOW", "Sin detecciones visuales")
 
     fuego_dets = [d for d in fused if d.get("class_id") == 0]
-    humo_dets  = [d for d in fused if d.get("class_id") == 1]
+    humo_dets = [d for d in fused if d.get("class_id") == 1]
 
     if not fuego_dets and not humo_dets:
         return ExpertResult("Vision", 0.02, 0.90, "LOW", "Detecciones sin clasificar")
 
     conf_max = max((d["confidence"] for d in fused), default=0)
-    n_fuego  = len(fuego_dets)
-    n_humo   = len(humo_dets)
+    n_fuego = len(fuego_dets)
+    n_humo = len(humo_dets)
 
     p_base = conf_max * 0.7
     confidence = 0.75
@@ -233,10 +207,6 @@ def expert_vision(fused: list, tipo_camara: str = "rgb") -> ExpertResult:
 
 
 def expert_sensors(sensores: Sensores) -> ExpertResult:
-    # FIX: se incorpora "aire" al cálculo real (antes tenía peso presupuestado
-    # pero nunca entraba en p_parciales).
-    # NOTA: asumo Sensores.aire existe; si tu schema aún no lo tiene, agrégalo
-    # allá y pásalo al construir Sensores(...) en el router.
     valor_aire = getattr(sensores, "aire", BASELINE["aire"])
 
     p_parciales = {
@@ -257,11 +227,8 @@ def expert_temporal(historial: deque) -> ExpertResult:
     scores = list(historial)
     delta_5 = scores[-1] - scores[-5]
     p_fire = 0.80 if delta_5 > 20 else 0.05
-    # FIX: delta_5 ahora se expone en el resultado (antes vivía solo dentro
-    # de esta función, así que "factores.tendencia" en la salida final nunca
-    # podía calcularse a partir de él y quedaba hardcodeado en 1.0).
     return ExpertResult("Temporal", round(p_fire, 3), 0.80, _nivel_desde_p(p_fire),
-                         f"Delta: {delta_5:.1f}", delta_5=round(float(delta_5), 2))
+                        f"Delta: {delta_5:.1f}", delta_5=round(float(delta_5), 2))
 
 
 def expert_area(fused: list, frame_w: int, frame_h: int) -> ExpertResult:
@@ -269,7 +236,6 @@ def expert_area(fused: list, frame_w: int, frame_h: int) -> ExpertResult:
     if not fuego_dets:
         return ExpertResult("Area", 0.02, 0.90, "LOW", "Sin fuego", area_relativa=0.0)
 
-    # FIX: usar boxes normalizadas de forma consistente, sin asumir [0,1].
     areas = []
     for d in fuego_dets:
         x1, y1, x2, y2 = _box_a_relativo(d["box"], frame_w, frame_h)
@@ -278,7 +244,7 @@ def expert_area(fused: list, frame_w: int, frame_h: int) -> ExpertResult:
 
     p_fire = 0.90 if area_max > 0.05 else 0.20
     return ExpertResult("Area", round(p_fire, 3), 0.80, _nivel_desde_p(p_fire),
-                         f"Área max: {area_max:.3f}", area_relativa=round(float(area_max), 4))
+                        f"Área max: {area_max:.3f}", area_relativa=round(float(area_max), 4))
 
 
 def expert_hrr_homografia(fused: list, frame_w: int = 1280, frame_h: int = 720) -> ExpertResult:
@@ -297,11 +263,10 @@ def expert_hrr_homografia(fused: list, frame_w: int = 1280, frame_h: int = 720) 
         (buoyancy-driven), no fuegos incipientes ni brasas en decaimiento.
       - Base de fuego aproximadamente circular/axisimétrica.
       - Régimen fuel-controlled (bien ventilado), no ventilation-limited.
-      - D_m = diámetro real de base del fuego — NO el ancho de un bounding
+      - D_m = diámetro real de base del fuego, NO el ancho de un bounding
         box 2D, que mezcla base + altura de llama + resplandor detectado,
         y que además solo es geométricamente correcto si el objeto detectado
-        está sobre el plano z=0 de la homografía (fuego a nivel de suelo,
-        cámara no muy oblicua).
+        está sobre el plano z=0 de la homografía.
 
     Fuera de estas condiciones, Q_kW debe tratarse como un ESTIMADO DE ORDEN
     DE MAGNITUD / indicador relativo de severidad, no como una potencia
@@ -313,7 +278,6 @@ def expert_hrr_homografia(fused: list, frame_w: int = 1280, frame_h: int = 720) 
     if not fuego_dets:
         return ExpertResult("HRR", 0.02, 0.85, "LOW", "Sin fuego, HRR=0 kW", 0.0, 0.0)
 
-    # FIX: usar frame_w/frame_h reales en vez de 1280/720 hardcodeados.
     def area_rel(d):
         x1, y1, x2, y2 = _box_a_relativo(d["box"], frame_w, frame_h)
         return (x2 - x1) * (y2 - y1)
@@ -328,11 +292,6 @@ def expert_hrr_homografia(fused: list, frame_w: int = 1280, frame_h: int = 720) 
     D_m = ancho_real_m
     Q_kW = round(float(1.9 * (D_m ** 2.5)), 2) if D_m > 0 else 0.0
 
-    # FIX: flag de confiabilidad geométrica. Señales de que las asunciones
-    # de la homografía / relación bbox-diámetro probablemente NO se cumplen:
-    # bbox muy alargado (aspect ratio extremo -> probablemente no es una
-    # base circular sino llama+humo vertical), o bbox muy cerca del borde
-    # del frame (ángulo oblicuo, mayor error de proyección de perspectiva).
     ancho_px = x2 - x1
     alto_px = y2 - y1
     aspect_ratio = (ancho_px / alto_px) if alto_px > 0 else 0.0
@@ -360,13 +319,6 @@ def expert_hrr_homografia(fused: list, frame_w: int = 1280, frame_h: int = 720) 
     )
 
 
-# FIX: vocabulario de fase unificado con el resto del sistema
-# (SIN_FUEGO / IGNICION / CRECIMIENTO / ESTABLE / DECAY / FLASHOVER), que es
-# lo que ya esperan /historial/analisis y /historial/analisis/stats.
-# Se agrega ESTABLE: un score >=30 sin caída significativa (|delta|<=5) no
-# implica necesariamente decaimiento — puede ser un incendio meseta que ni
-# crece ni se apaga. Antes cualquier delta<=0 en ese rango se etiquetaba
-# como DECAY, lo cual sobre-interpretaba ruido de medición como tendencia.
 def expert_phase(historial: deque, sensores: Sensores, pct_proximidad_flashover: float) -> ExpertResult:
     if len(historial) < 5:
         return ExpertResult("Phase", 0.05, 0.30, "LOW", "Historial insuficiente", fase="SIN_FUEGO")
@@ -392,7 +344,7 @@ def expert_phase(historial: deque, sensores: Sensores, pct_proximidad_flashover:
         p_phase, fase = 0.02, "SIN_FUEGO"
 
     return ExpertResult("Phase", p_phase, 0.80, _nivel_desde_p(p_phase),
-                         f"Fase: {fase}, Δ={delta:.1f}", fase=fase)
+                        f"Fase: {fase}, Δ={delta:.1f}", fase=fase)
 
 
 def expert_correlation(sensores: Sensores, fused: list) -> ExpertResult:
@@ -433,8 +385,6 @@ def consensus_engine(expert_results: list[ExpertResult]) -> dict:
         "p_fire": round(p_post, 4),
         "consensus": round(p_post * 100, 1),
         "votes": {e.name: e.level for e in expert_results},
-        # FIX: mismo umbral (UMBRAL_HIGH) que usa _nivel_desde_p para "HIGH",
-        # antes eran 0.50 vs 0.55 en dos sitios distintos.
         "votos_altos": sum(e.p_fire >= UMBRAL_HIGH for e in expert_results),
     }
 
@@ -443,10 +393,8 @@ def calcular_risk_score(fused: list, sensores: Sensores, location_id: str = "def
     """
     intervalo_muestreo_s: segundos reales entre llamadas consecutivas a esta
     función para la misma location_id (cadencia real de tu pipeline de
-    captura — /detect/stream, websocket, etc). Se usa para convertir
-    "muestras restantes hasta flashover" en minutos reales. Antes se
-    asumía implícitamente 1 muestra/segundo, lo cual es una suposición
-    arbitraria si tu pipeline real captura a otra frecuencia.
+    captura). Se usa para convertir "muestras restantes hasta flashover"
+    en minutos reales.
     """
     historial = _get_historial(location_id)
     historial_hrr = _get_historial_hrr(location_id)
@@ -471,9 +419,6 @@ def calcular_risk_score(fused: list, sensores: Sensores, location_id: str = "def
     historial_hrr.append(Q_kW)
     score_base = round(consensus["p_fire"] * 100, 2)
 
-    # t_flashover_min derivado de la pendiente reciente de Q_kW, escalado
-    # por la cadencia REAL de muestreo (intervalo_muestreo_s), no una
-    # suposición implícita de 1 muestra/segundo.
     t_flashover_min = None
     tasa_kw_por_muestra = 0.0
     if len(historial_hrr) >= 2 and Q_kW > 0:
@@ -490,39 +435,19 @@ def calcular_risk_score(fused: list, sensores: Sensores, location_id: str = "def
                     (muestras_restantes * intervalo_muestreo_s) / 60.0, 2
                 )
 
-    # ------------------------------------------------------------------
-    # REVISIÓN: arquitectura aditiva (Probabilidad 50% / Severidad 30% /
-    # Dinámica 20%), reemplazando el esquema multiplicativo anterior.
-    # Los 4 factores (tendencia, area, velocidad, fisico) se conservan pero
-    # ahora como VARIABLES AUXILIARES EXPLICATIVAS con sus valores crudos
-    # (no como multiplicadores ~1.0) — se exponen en "factores" para
-    # trazabilidad/explicabilidad, y se agregan en sub-índices normalizados
-    # (severidad, dinamica) que sí entran en la fórmula ponderada.
-    # ------------------------------------------------------------------
-
     delta_5 = exp_temporal.delta_5 or 0.0
     area_rel = exp_area.area_relativa or 0.0
 
-    # --- Severidad (30%): "qué tan grave sería si el consenso está en lo
-    # correcto" — combina extensión visual del fuego (area) y proximidad al
-    # umbral térmico crítico (pct_flashover, derivado del HRR estimado).
-    # Si la geometría del HRR es de baja confianza (ver expert_hrr_homografia),
-    # se reduce a la mitad su contribución a la severidad en vez de
-    # descartarla, dejando trazabilidad de que el número es menos confiable.
     sev_area = _normalizar(area_rel, REF_AREA_RELATIVA_MAX)
-    sev_fisico = pct_flashover  # ya está en escala 0-100
+    sev_fisico = pct_flashover
     if exp_hrr.baja_confianza_geometrica:
         sev_fisico *= 0.5
     severidad = float(np.clip((sev_area + sev_fisico) / 2.0, 0.0, 100.0))
 
-    # --- Dinámica (20%): "qué tan rápido está evolucionando" — combina
-    # tendencia del score de consenso (delta_5) y velocidad de crecimiento
-    # del HRR estimado (tasa_kw_por_muestra).
     din_tendencia = _normalizar(max(delta_5, 0.0), REF_DELTA_TENDENCIA_MAX)
     din_velocidad = _normalizar(max(tasa_kw_por_muestra, 0.0), REF_TASA_HRR_MAX_KW)
     dinamica = float(np.clip((din_tendencia + din_velocidad) / 2.0, 0.0, 100.0))
 
-    # --- Risk Score final: combinación lineal ponderada, no producto.
     score = round(float(np.clip(
         PESOS_RISK_SCORE["probabilidad"] * score_base +
         PESOS_RISK_SCORE["severidad"] * severidad +
@@ -530,9 +455,6 @@ def calcular_risk_score(fused: list, sensores: Sensores, location_id: str = "def
         0.0, 100.0
     )), 2)
 
-    # "nivel" se deriva del score final (ya incorpora severidad y dinámica),
-    # no del score_base solo — si no, un score elevado por severidad podía
-    # quedar reportado con un nivel más bajo del que le correspondía.
     nivel_final = _nivel_desde_p(score / 100.0)
 
     return {
@@ -542,36 +464,34 @@ def calcular_risk_score(fused: list, sensores: Sensores, location_id: str = "def
         "fase": exp_phase.fase or "SIN_FUEGO",
         "detecciones": len(fused),
         "raw_detections": raw_dets,
-        "experts": [{"name": e.name, "level": e.level, "confidence": e.confidence, "reason": e.reason} for e in experts],
+        "experts": [
+            {
+                "name": e.name,
+                "level": e.level,
+                "confidence": e.confidence,
+                "p_fire": e.p_fire,
+                "reason": e.reason,
+            }
+            for e in experts
+        ],
         "modelo_fisico": {
             "Q_kW": Q_kW,
-            # Deja explícito en el propio payload (no solo en docstring) que
-            # Q_kW no es una medición directa de potencia térmica, sino una
-            # estimación derivada de geometría bajo supuestos condicionados
-            # (ver docstring de expert_hrr_homografia). Esto protege
-            # metodológicamente la interpretación de este campo en el paper
-            # y en cualquier consumidor downstream (frontend, alertas, etc).
             "Q_interpretacion": "estimado_relativo",
             "area_relativa": area_rel,
+            "ancho_real_m": exp_hrr.ancho_real_m or 0,
             "H_llama_m": round(0.166 * (Q_kW ** 0.4), 2) if Q_kW > 0 else 0,
             "pct_flashover": pct_flashover,
             "t_flashover_min": t_flashover_min,
             "Q_flashover_kW": Q_FLASHOVER_KW,
-            # NUEVO: trazabilidad explícita de la limitación discutida sobre
-            # la validez geométrica del estimado de HRR.
             "hrr_baja_confianza_geometrica": exp_hrr.baja_confianza_geometrica,
         },
         "evacuacion": calcular_evacuacion(nivel_final, Q_kW, t_flashover_min, pct_flashover),
-        # Variables auxiliares/explicativas crudas (NO multiplicadores).
-        # Sirven para que un humano (o el paper) entienda por qué severidad
-        # y dinámica dieron el valor que dieron.
         "factores": {
-            "tendencia": round(delta_5, 2),               # delta de score, últimos 5 frames
-            "area": round(area_rel, 4),                    # área relativa del bbox de fuego
-            "velocidad": round(tasa_kw_por_muestra, 2),     # kW de crecimiento por muestra
-            "fisico": round(pct_flashover, 1),              # % hacia flashover (desde Q_kW)
+            "tendencia": round(delta_5, 2),
+            "area": round(area_rel, 4),
+            "velocidad": round(tasa_kw_por_muestra, 2),
+            "fisico": round(pct_flashover, 1),
         },
-        # Sub-índices normalizados (0-100) que sí alimentan la fórmula ponderada.
         "risk_breakdown": {
             "probabilidad": score_base,
             "severidad": round(severidad, 2),

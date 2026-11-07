@@ -17,6 +17,7 @@ import { useState, useEffect, useRef } from "react";
 import PoliticaPrivacidad from "../pages/PoliticaPrivacidad";
 import EliminarDatos from "../pages/EliminarDatos";
 
+
 const PrivateRoute = ({ children, roles }) => {
     const token = getToken();
     const role = getRole();
