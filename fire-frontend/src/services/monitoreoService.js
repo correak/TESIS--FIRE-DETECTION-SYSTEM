@@ -1,5 +1,6 @@
 import API from "./api_fire";
 
+
 // Cámaras
 export const registrarCamara = (data) => API.post("/monitoreo/cameras", data);
 export const obtenerCamaras = (locationId) => API.get(`/monitoreo/cameras/${locationId}`);
@@ -15,10 +16,8 @@ export const detectarImagen = (formData) => API.post("/monitoreo/detect/image", 
 export const detectarStream = (streamUrl, locationId, tipo = "rgb", cameraId = "") =>
     API.post(`/monitoreo/detect/stream?stream_url=${encodeURIComponent(streamUrl)}&location_id=${locationId}&tipo_camara=${tipo}&camera_id=${cameraId}`);
 
-// Historial
-
 export const obtenerHistorial = (params) =>
-    api.get("/monitoreo/historial/tabla", { params });
+    API.get("/monitoreo/historial/tabla", { params });
 
 // Monitor en vivo
 export const obtenerMonitorLive = () => API.get("/monitoreo/monitor/live");

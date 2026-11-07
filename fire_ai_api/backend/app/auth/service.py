@@ -3,6 +3,7 @@ from bson import ObjectId
 from app.database.mongo import users_collection, sync_to_atlas
 from app.auth.security import verify_password, create_access_token, hash_password
 from app.auth.schemas import RoleEnum, LocationTypeEnum, UserRegister
+from datetime import datetime, timezone
 
 def validar_vivienda(role, vivienda):
     if role in [RoleEnum.USER, RoleEnum.ADMINLOCAL]:
@@ -42,7 +43,8 @@ async def login_user(data):
         "telefono": user.get("telefono"),
         "dni": user.get("dni"),
         "vivienda": user.get("vivienda"),
-        "perfil_completo": perfil_completo
+        "perfil_completo": perfil_completo,
+        "fecha_registro": user.get("fecha_registro"),
     }
 
 # registro
@@ -50,7 +52,8 @@ async def create_user(data: UserRegister):
     user_dict = data.model_dump()
     user_dict["password"] = hash_password(data.password)
     user_dict["role"] = data.role.value
-    user_dict["perfil_completo"] = True  
+    user_dict["perfil_completo"] = True
+    user_dict["fecha_registro"] = datetime.now(timezone.utc)  
 
     if user_dict.get("vivienda") and data.vivienda.tipo:
         user_dict["vivienda"]["tipo"] = data.vivienda.tipo.value

@@ -61,11 +61,13 @@ async def _get_sensor_autorizado(sensor_id: str, current_user: dict) -> dict:
 
 @router.post("/registrar")
 async def registrar_sensor(data: SensorRegistro, current_user: dict = Depends(get_current_user)):
-    location_id = (current_user.get("vivienda") or {}).get("location_id")
+    location_id = data.location_id or (current_user.get("vivienda") or {}).get("location_id")
     if not location_id:
         raise HTTPException(status_code=400, detail="El usuario no tiene vivienda asignada")
+    if not puede_ver_location(current_user, location_id):
+        raise HTTPException(status_code=403, detail="Sin acceso")
 
-    tipo = data.tipo.strip().upper()   
+    tipo = data.tipo.strip().upper()
     if not tipo:
         raise HTTPException(status_code=400, detail="El tipo de sensor es obligatorio")
 
@@ -76,26 +78,30 @@ async def registrar_sensor(data: SensorRegistro, current_user: dict = Depends(ge
     if existe:
         raise HTTPException(status_code=409, detail="Ese sensor ya está registrado")
 
+    filtro_disp = {"location_id": location_id, "tipo": {"$regex": "^esp32$", "$options": "i"}}
+    if data.dispositivo_id:
+        filtro_disp = {"_id": _oid(data.dispositivo_id), "location_id": location_id}
+    disp = await db.dispositivos_iot.find_one(filtro_disp)
+
     doc = {
         "nombre":         data.nombre,
         "tipo":           tipo,
         "parametro":      data.parametro,
         "location_id":    location_id,
+        "dispositivo_id": str(disp["_id"]) if disp else None,   
         "user_id":        str(current_user["_id"]),
         "activo":         True,
         "fecha_registro": datetime.now(timezone.utc),
     }
     try:
         result = await db.sensores_registrados.insert_one(doc)
-    except DuplicateKeyError:   
+    except DuplicateKeyError:
         raise HTTPException(status_code=409, detail="Ese sensor ya está registrado")
     doc["_id"] = str(result.inserted_id)
 
-    res = await db.dispositivos_iot.update_one(
-        {"location_id": location_id, "tipo": {"$regex": "^esp32$", "$options": "i"}},
-        {"$addToSet": {"sensores": tipo}},
-    )
-    doc["dispositivo_asociado"] = res.matched_count > 0
+    if disp:
+        await db.dispositivos_iot.update_one({"_id": disp["_id"]}, {"$addToSet": {"sensores": tipo}})
+    doc["dispositivo_asociado"] = disp is not None
     return doc
 
 @router.get("/registrados")

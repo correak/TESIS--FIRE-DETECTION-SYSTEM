@@ -124,7 +124,8 @@ async def google_login(data: dict):
                 "password": None,
                 "role": "user",
                 "auth_provider": "google",
-                "perfil_completo": False
+                "perfil_completo": False,
+                "fecha_registro": datetime.now(timezone.utc),
             }
             result = await users_collection.insert_one(new_user)
             user = await users_collection.find_one({"_id": result.inserted_id})
@@ -146,7 +147,8 @@ async def google_login(data: dict):
             "telefono": user.get("telefono"),
             "vivienda": user.get("vivienda"),
             "_id": str(user["_id"]),
-            "perfil_completo": user.get("perfil_completo", False)
+            "perfil_completo": user.get("perfil_completo", False),
+            "fecha_registro": user.get("fecha_registro"),
         }
 
     except HTTPException:
@@ -212,7 +214,8 @@ async def facebook_login(data: dict):
                 "password": None,
                 "role": "user",
                 "auth_provider": "facebook",
-                "perfil_completo": False
+                "perfil_completo": False,
+                "fecha_registro": datetime.now(timezone.utc),
             }
             result = await users_collection.insert_one(new_user)
             user = await users_collection.find_one({"_id": result.inserted_id})
@@ -234,7 +237,8 @@ async def facebook_login(data: dict):
             "telefono": user.get("telefono"),
             "vivienda": user.get("vivienda"),
             "_id": str(user["_id"]),
-            "perfil_completo": user.get("perfil_completo", False)
+            "perfil_completo": user.get("perfil_completo", False),
+            "fecha_registro": user.get("fecha_registro"),
         }
 
     except HTTPException:
@@ -289,7 +293,8 @@ async def apple_login(data: dict):
                 "password": None,
                 "role": "user",
                 "auth_provider": "apple",
-                "perfil_completo": False
+                "perfil_completo": False,
+                "fecha_registro": datetime.now(timezone.utc),
             }
             result = await users_collection.insert_one(new_user)
             user = await users_collection.find_one({"_id": result.inserted_id})
@@ -311,7 +316,8 @@ async def apple_login(data: dict):
             "telefono": user.get("telefono"),
             "vivienda": user.get("vivienda"),
             "_id": str(user["_id"]),
-            "perfil_completo": user.get("perfil_completo", False)
+            "perfil_completo": user.get("perfil_completo", False),
+            "fecha_registro": user.get("fecha_registro")
         }
 
     except HTTPException:
@@ -340,6 +346,7 @@ async def register(data: UserRegister):
             "vivienda": user.get("vivienda"),
             "_id": str(user["_id"]),
             "perfil_completo": user.get("perfil_completo", True),
+            "fecha_registro": user.get("fecha_registro"), 
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

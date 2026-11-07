@@ -5,12 +5,12 @@ import "../../styles/addsensor.css";
 const SENSORES_OPCIONES = ["MQ-2", "MQ-7", "MQ-135", "DS18B20", "DHT22", "DHT11"];
 
 const TIPOS_SENSOR = [
-    { value: "MQ-2", label: "MQ-2 — Humo y Gas Combustible" },
-    { value: "MQ-7", label: "MQ-7 — Monóxido de Carbono (CO)" },
-    { value: "MQ-135", label: "MQ-135 — Calidad del Aire (CO₂)" },
-    { value: "DS18B20", label: "DS18B20 — Temperatura" },
-    { value: "DHT22", label: "DHT22 — Temperatura y Humedad" },
-    { value: "DHT11", label: "DHT11 — Temperatura y Humedad" },
+    { value: "MQ-2", label: "MQ-2: Humo y Gas Combustible" },
+    { value: "MQ-7", label: "MQ-7: Monóxido de Carbono (CO)" },
+    { value: "MQ-135", label: "MQ-135: Calidad del Aire (CO₂)" },
+    { value: "DS18B20", label: "DS18B20: Temperatura" },
+    { value: "DHT22", label: "DHT22: Temperatura y Humedad" },
+    { value: "DHT11", label: "DHT11: Temperatura y Humedad" },
 ];
 
 const PARAMETROS = {

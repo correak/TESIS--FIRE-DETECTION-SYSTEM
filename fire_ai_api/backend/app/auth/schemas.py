@@ -120,6 +120,8 @@ class SensorRegistro(BaseModel):
     nombre: str | None = None
     tipo: str = Field(min_length=1, max_length=40)
     parametro: str | None = None
+    location_id: str | None = None
+    dispositivo_id: str | None = None 
 
 class SensorActualizar(BaseModel):
     nombre: str | None = None

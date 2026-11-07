@@ -32,8 +32,8 @@ import { useToastGlobal } from "../components/ui/ToastContext";
 import WelcomeBanner from "../components/ui/WelcomeBanner";
 import { obtenerHistorial } from "../services/monitoreoService";
 import { AXIS, CURSOR_LINE, DOT, areaGrad, CustomTooltip, Vacio } from "../components/chartStyle";
+import { MdKeyboardArrowDown } from "react-icons/md";
 
-/* Niveles: mismos colores que .al-nivel--* de Alertas */
 const NIVEL_COLOR = {
     CRITICAL: "#f32424", HIGH: "#fd6b02", MEDIUM: "#f5b411",
     LOW: "#33d303", NORMAL: "#33d303",
@@ -139,10 +139,10 @@ function extraerEdificio(location_id) {
 
 function extraerPiso(location_id) {
     if (!location_id) return "—";
-    const numero = location_id.split("-").at(-1);
-    if (!numero || !/^\d+$/.test(numero)) return "—";
-    if (numero.length <= 2) return "1";
-    return String(parseInt(numero.slice(0, -2), 10));
+    const ultimo = location_id.split("-").at(-1) || "";
+    const m = ultimo.match(/^[A-Za-z]*(\d{3,4})$/);
+    if (!m) return "—";
+    return String(parseInt(m[1].slice(0, -2), 10));
 }
 
 function etiquetaConEdificio(r) {
@@ -615,13 +615,16 @@ function SensorHeatGrid({ residencias, limite = 12, mostrarEdificio = false }) {
 }
 
 function DispositivosOffline({ residencias }) {
+    const navigate = useNavigate();
+    const porVivienda = localStorage.getItem("role") === "adminlocal";
+
     const offline = useMemo(() => {
         const lista = [];
         (residencias || []).forEach(r => {
             (r.camaras || []).forEach(c => {
-                if (!c.activa) lista.push({ tipo: "camara", nombre: c.nombre || "Cámara", depto: r.location_id });
+                if (!c.activa) lista.push({ tipo: "camara", depto: r.location_id });
             });
-            if (sensorOffline(r)) lista.push({ tipo: "sensor", nombre: "Sensor ESP32", depto: r.location_id });
+            if (sensorOffline(r)) lista.push({ tipo: "sensor", depto: r.location_id });
         });
         return lista;
     }, [residencias]);
@@ -635,48 +638,64 @@ function DispositivosOffline({ residencias }) {
         );
     }
 
-    const UMBRAL_AGRUPAR = 8;
+    const nSensores = offline.filter(d => d.tipo === "sensor").length;
+    const nCamaras = offline.length - nSensores;
 
-    if (offline.length > UMBRAL_AGRUPAR) {
-        const porPiso = {};
-        offline.forEach(d => {
-            const piso = extraerPiso(d.depto);
-            porPiso[piso] = (porPiso[piso] || 0) + 1;
-        });
-        const pisos = Object.entries(porPiso).sort((a, b) => {
-            const na = Number(a[0]), nb = Number(b[0]);
-            return Number.isNaN(na) || Number.isNaN(nb) ? a[0].localeCompare(b[0]) : na - nb;
-        });
-        return (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <span style={{ fontSize: 11, color: "#f32424", fontWeight: 700 }}>{offline.length} dispositivos offline</span>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {pisos.map(([piso, count]) => (
-                        <span key={piso} style={{
-                            fontSize: 10, fontWeight: 700, color: "#f32424",
-                            background: "rgba(53,10,10,0.47)",
-                            borderRadius: 4, padding: "4px 8px",
-                        }}>
-                            Piso {piso}: {count}
-                        </span>
-                    ))}
-                </div>
-            </div>
-        );
-    }
+    const claveDe = (loc) => (porVivienda ? (loc?.split("-").at(-1) || loc || "—") : extraerEdificio(loc));
+    const grupos = {};
+    offline.forEach(d => {
+        const k = claveDe(d.depto);
+        grupos[k] = (grupos[k] || 0) + 1;
+    });
+    const filas = Object.entries(grupos).sort((a, b) =>
+        b[1] - a[1] || a[0].localeCompare(b[0], "es", { numeric: true })
+    );
+
+    const tarjeta = { flex: 1, background: BG_INNER, borderRadius: "var(--radius-sm)", padding: "10px 12px" };
 
     return (
-        <div style={{ display: "flex", flexDirection: "column" }}>
-            {offline.map((d, i) => (
-                <div key={i} style={{
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
-                    padding: "9px 2px",
-                    borderBottom: i < offline.length - 1 ? "1px solid rgba(255,255,255,0.04)" : "none",
-                }}>
-                    <span style={{ fontSize: 12, color: "#e2e8f0", fontWeight: 600 }}>{d.nombre}</span>
-                    <span style={{ fontSize: 11, color: "#8f96a3" }}>{d.depto}</span>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                <span style={{ fontSize: 28, fontWeight: 800, color: "#f32424", lineHeight: 1 }}>{offline.length}</span>
+                <span style={{ fontSize: 12, color: "#94a3b8" }}>sin conexión</span>
+            </div>
+
+            <div style={{ display: "flex", gap: 8 }}>
+                <div style={tarjeta}>
+                    <span style={{ fontSize: 11, color: "#8f96a3", display: "flex", alignItems: "center", gap: 6 }}>
+                        Sensores
+                    </span>
+                    <span style={{ fontSize: 16, fontWeight: 700, color: nSensores ? "#f87171" : "#e2e8f0" }}>{nSensores}</span>
                 </div>
-            ))}
+                <div style={tarjeta}>
+                    <span style={{ fontSize: 11, color: "#8f96a3", display: "flex", alignItems: "center", gap: 6 }}>
+                        Cámaras
+                    </span>
+                    <span style={{ fontSize: 16, fontWeight: 700, color: nCamaras ? "#f87171" : "#e2e8f0" }}>{nCamaras}</span>
+                </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflowY: "auto" }}>
+                {filas.map(([nombre, total]) => (
+                    <button
+                        key={nombre}
+                        onClick={() => navigate("/reportes")}
+                        onMouseEnter={e => { e.currentTarget.style.background = BG_HOVER; }}
+                        onMouseLeave={e => { e.currentTarget.style.background = BG_INNER; }}
+                        style={{
+                            width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
+                            gap: 8, padding: "12px", background: BG_INNER, border: "none",
+                            borderRadius: "var(--radius-sm)", cursor: "pointer", color: "#e2e8f0",
+                            transition: "background 0.15s",
+                        }}
+                    >
+                        <span style={{ fontSize: 12, fontWeight: 700 }}>
+                            {porVivienda ? `Dpto. ${nombre.replace(/^DPTO[-_]?/i, "")}` : nombre}
+                        </span>
+                        <span style={{ fontSize: 11, color: "#f87171", fontWeight: 700 }}>{total} offline</span>
+                    </button>
+                ))}
+            </div>
         </div>
     );
 }
