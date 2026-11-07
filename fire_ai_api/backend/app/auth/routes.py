@@ -559,10 +559,24 @@ async def get_dispositivos_report(current_user: dict = Depends(get_current_user)
     cursor = db.dispositivos_iot.find(query)
     dispositivos = await cursor.to_list(length=500)
 
+    locs = list({d.get("location_id") for d in dispositivos if d.get("location_id")})
+    ult = await db.sensores.aggregate([
+        {"$match": {"location_id": {"$in": locs}}},
+        {"$group": {"_id": "$location_id", "ts": {"$max": "$timestamp"}}},
+    ]).to_list(None)
+    ultimas = {u["_id"]: u["ts"] for u in ult}
+
+    ahora = datetime.now(timezone.utc)
     for d in dispositivos:
         d["_id"] = str(d["_id"])
+        ts = ultimas.get(d.get("location_id"))
+        if ts and ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        d["online"] = bool(ts) and (ahora - ts).total_seconds() < VENTANA_SENSOR_SEG
+        d["ultima_conexion"] = ts.isoformat() if ts else None
 
     return dispositivos
+
 
 @router.get("/dashboard/stats", response_model=DashboardStats)
 async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):

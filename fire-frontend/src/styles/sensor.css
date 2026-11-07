@@ -343,10 +343,10 @@
 }
 
 .sen-grafica-titulo {
-  font-size: 14px;
-  font-weight: 700;
-  color: #f8fafc;
-  margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: #f8fafc;
+    margin: 0;
 }
 
 .sen-grafica-select {
@@ -764,6 +764,14 @@
     font-family: inherit;
 }
 
+.rp-icon-btn.view {
+    color: #17ecec;
+}
+
+.rp-icon-btn.view:hover {
+    background: rgba(56, 189, 248, 0.15);
+}
+
 /* ---------- Spinner ---------- */
 
 .sen-spinner-wrap {
@@ -999,6 +1007,7 @@
 .sen-modal-cards .sen-card-label::first-letter {
     text-transform: uppercase;
 }
+
 .sen-modal-footer .sen-btn-agregar,
 .sen-modal-footer .sen-btn-peligro {
     border-radius: 99px;
@@ -1015,16 +1024,29 @@
 }
 
 @keyframes sen-fade-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
 }
 
 @keyframes sen-modal-in {
-    from { opacity: 0; transform: translateY(12px) scale(0.98); }
-    to { opacity: 1; transform: none; }
+    from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.98);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
 }
 
 @media (max-width: 600px) {
+
     .sen-modal-header,
     .sen-modal-body,
     .sen-modal-footer {
@@ -1041,7 +1063,9 @@
 
 
 @keyframes sen-spin-mini {
-    to { transform: rotate(360deg); }
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 

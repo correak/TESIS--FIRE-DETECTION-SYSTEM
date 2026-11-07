@@ -2,9 +2,10 @@ import { useState, useEffect } from "react";
 import { FaSave, FaUserPlus, FaUsers, FaTrashAlt } from "react-icons/fa";
 import { BiSolidWebcam } from "react-icons/bi";
 import { MdSensors } from "react-icons/md";
-import { FiEdit2 } from "react-icons/fi";
+import { FiEdit2, FiEye } from "react-icons/fi";
 import API from "../services/api_fire";
 import { getRole, getUser } from "../utils/auth";
+import ModalDetalle from "../components/modal/ModalDetalle";
 import ModalAddUser from "../components/modal/ModalAddUser";
 import ModalDeleteUser from "../components/modal/ModalDeleteUser";
 import ModalMessage from "../components/modal/ModalMessage";
@@ -12,6 +13,7 @@ import ModalEditUser from "../components/modal/ModalEditUser";
 import reportIcon from "../assets/images/report.png";
 import { useToastGlobal } from "../components/ui/ToastContext";
 import "../styles/report.css";
+
 
 const SECTION_COLORS = {
     blue: "#38bdf8",
@@ -160,26 +162,23 @@ export default function ReportPanel() {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [pendingChanges, setPendingChanges] = useState({});
     const [tab, setTab] = useState("usuarios");
-
     const [userToDelete, setUserToDelete] = useState(null);
     const [deleting, setDeleting] = useState(false);
     const [deleteSuccess, setDeleteSuccess] = useState({ open: false, description: "" });
     const [roleChange, setRoleChange] = useState(null);
     const [editingUser, setEditingUser] = useState(null);
-
     const [filtroRol, setFiltroRol] = useState("");
     const [filtroDepto, setFiltroDepto] = useState("");
     const [filtroEdificioUsuario, setFiltroEdificioUsuario] = useState("");
     const [filtroBusquedaUsuario, setFiltroBusquedaUsuario] = useState("");
     const [pageUsuarios, setPageUsuarios] = useState(1);
     const [rowsPerPageUsuarios, setRowsPerPageUsuarios] = useState(10);
-
     const [filtroTipoCamara, setFiltroTipoCamara] = useState("");
     const [filtroEstadoCamara, setFiltroEstadoCamara] = useState("");
     const [filtroEdificioCamara, setFiltroEdificioCamara] = useState("");
     const [pageCamaras, setPageCamaras] = useState(1);
     const [rowsPerPageCamaras, setRowsPerPageCamaras] = useState(10);
-
+    const [detalle, setDetalle] = useState(null);
     const [filtroTipoDispositivo, setFiltroTipoDispositivo] = useState("");
     const [filtroEdificioDispositivo, setFiltroEdificioDispositivo] = useState("");
     const [pageDispositivos, setPageDispositivos] = useState(1);
@@ -249,6 +248,145 @@ export default function ReportPanel() {
     admins.forEach(a => registrarNombre(String(a.vivienda?.location_id || ""), a.vivienda?.nombre_lugar));
     users.forEach(u => registrarNombre(edificioDe(u.vivienda?.location_id), u.vivienda?.nombre_lugar));
     const nombreDeCodigo = (codigo) => nombresResidencia[codigo] || codigo || "—";
+    const residentePorLoc = {};
+    const residentePorId = {};
+    users.forEach(u => {
+        if (u.role === "user") residentePorId[String(u._id)] = u;
+    });
+    users.forEach(u => {
+        const loc = u.vivienda?.location_id;
+        if (u.role === "user" && loc) residentePorLoc[String(loc)] = u;
+    });
+
+    const residenteDe = (item) =>
+        residentePorId[String(item.user_id || "")] || residentePorLoc[String(item.location_id || "")];
+
+    const nombreCompleto = (p) => `${p?.nombre || ""} ${p?.apellido || ""}`.trim();
+
+    const camposResidente = (r) => [
+        { label: "Nombre", value: r ? nombreCompleto(r) : "Sin residente" },
+        { label: "DNI", value: r?.dni },
+        { label: "Teléfono", value: r?.telefono },
+    ];
+
+    const detalleUsuario = (u) => ({
+        titulo: nombreCompleto(u),
+        subtitulo: "Detalle de usuario",
+        icono: reportIcon,
+        secciones: [
+            {
+                titulo: "Usuario",
+                campos: [
+                    { label: "Nombre", value: nombreCompleto(u) },
+                    { label: "DNI", value: u.dni },
+                    { label: "Teléfono", value: u.telefono },
+                    { label: "Email corporativo", value: u.email, full: true },
+                    { label: "Rol", value: ROL_LABELS[u.role] || u.role },
+                    { label: "Grupo", value: u.__grupo },
+                ],
+            },
+            {
+                titulo: "Ubicación",
+                campos: [
+                    { label: "Residencia", value: u.vivienda?.location_id ? nombreDeCodigo(edificioDe(u.vivienda.location_id)) : "" },
+                    { label: "Tipo de vivienda", value: u.vivienda?.tipo },
+                    { label: "Código", value: u.vivienda?.location_id || "GLOBAL", mono: true },
+                    { label: "Detalle", value: detalleVivienda(u), full: true },
+                ],
+            },
+        ],
+    });
+
+    const detalleCamara = (c) => ({
+        titulo: c.nombre,
+        subtitulo: "Detalle de cámara",
+        icono: reportIcon,
+        secciones: [
+            {
+                titulo: "Cámara",
+                campos: [
+                    { label: "Nombre", value: c.nombre },
+                    { label: "Tipo", value: String(c.tipo || "").toUpperCase() },
+                    { label: "Estado", value: c.online ? "Activa" : "Inactiva", tone: c.online ? "ok" : "off" },
+                    { label: "Ubicación", value: c.ubicacion },
+                    { label: "Filtro térmico", value: c.filtro_termico ? "Sí" : "No" },
+                    { label: "Código", value: c.location_id, mono: true },
+                ],
+            },
+            { titulo: "Residente", campos: camposResidente(residenteDe(c)) },
+            {
+                titulo: "Residencia",
+                campos: [{ label: "Residencia", value: c.__edificio, full: true }],
+            },
+        ],
+    });
+
+    const detalleDispositivo = (d) => ({
+        titulo: d.nombre,
+        subtitulo: "Detalle de dispositivo edge",
+        icono: reportIcon,
+        secciones: [
+            {
+                titulo: "Dispositivo",
+                campos: [
+                    { label: "Nombre", value: d.nombre },
+                    { label: "Tipo", value: String(d.tipo || "").toUpperCase() },
+                    { label: "Estado", value: d.online ? "Online" : "Offline", tone: d.online ? "ok" : "off" },
+                    { label: "Ubicación física", value: d.ubicacion_fisica },
+                    { label: "MAC", value: d.mac_address, mono: true },
+                    { label: "Código", value: d.location_id, mono: true },
+                    { label: "Sensores instalados", value: Array.isArray(d.sensores) ? d.sensores.join(", ") : "", full: true },
+                ],
+            },
+            { titulo: "Residente", campos: camposResidente(residenteDe(d)) },
+            {
+                titulo: "Residencia",
+                campos: [{ label: "Residencia", value: d.__edificio, full: true }],
+            },
+        ],
+    });
+
+    const celdasUbicacionResidente = (item, nombreResidencia) => {
+        const locId = item.location_id;
+        const r = residentePorId[String(item.user_id || "")]
+            || residentePorLoc[String(locId || "")];
+        const nombre = r ? `${r.nombre || ""} ${r.apellido || ""}`.trim() : "";
+
+        const celdaResidente = (
+            <td>
+                {r ? (
+                    <>
+                        <p className="rp-cell-main">{nombre}</p>
+                        {r.dni && <p className="rp-cell-sub">DNI {r.dni}</p>}
+                    </>
+                ) : (
+                    <span className="rp-cell-muted">Sin residente</span>
+                )}
+            </td>
+        );
+
+        if (esSuper) {
+            return (
+                <>
+                    <td>
+                        <p className="rp-cell-main">{nombreResidencia || "—"}</p>
+                        {r?.vivienda?.direccion && <p className="rp-cell-sub">{r.vivienda.direccion}</p>}
+                    </td>
+                    {celdaResidente}
+                </>
+            );
+        }
+
+        const depto = r?.vivienda?.numero_residencia
+            || (extraerDepto(locId) || "").replace(/^DPTO[-_]?/i, "")
+            || "—";
+        return (
+            <>
+                <td className="rp-cell-main">Dpto. {depto}</td>
+                {celdaResidente}
+            </>
+        );
+    };
 
     const departamentosUsuarios = departamentosUnicos(usuariosConGrupo, u => u.vivienda?.location_id);
     const edificiosUsuarios = opcionesResidencia(usuariosConGrupo, u => u.vivienda?.location_id, edificioDe, nombreDeCodigo);
@@ -431,8 +569,10 @@ export default function ReportPanel() {
 
     const renderUserTable = (userList) => {
         const cols = esSuper
-            ? ["Residente", "Grupo", "Email corporativo", "Privilegios", "Código", "Detalle", "Acciones"]
-            : ["Residente", "Grupo", "Email corporativo", "Privilegios", "N° Departamento"];
+            ? ["ID", "Residente", "Grupo", "Email corporativo", "Privilegios", "Código", "Detalle", "Acciones"]
+            : ["ID", "Residente", "Grupo", "Email corporativo", "Privilegios", "N° Departamento", "Acciones"];
+
+        const offset = (pageUsuarios - 1) * rowsPerPageUsuarios;
 
         return (
             <div className="rp-tabla-wrap">
@@ -443,12 +583,13 @@ export default function ReportPanel() {
                     <tbody>
                         {userList.length === 0 ? (
                             <EmptyRow colSpan={cols.length} />
-                        ) : userList.map(u => {
+                        ) : userList.map((u, i) => {
                             const isChanged = pendingChanges[u._id] !== undefined;
                             const currentDisplayRole = isChanged ? pendingChanges[u._id] : u.role;
                             const locId = u.vivienda?.location_id;
                             return (
                                 <tr key={u._id} className={isChanged ? "rp-row-changed" : ""}>
+                                    <td className="rp-cell-muted">{offset + i + 1}</td>
                                     <td>
                                         <p className="rp-cell-main">{u.nombre} {u.apellido}</p>
                                         <p className="rp-cell-sub">{u.dni}</p>
@@ -490,34 +631,39 @@ export default function ReportPanel() {
                                             {detalleVivienda(u) && <p className="rp-cell-sub">{detalleVivienda(u)}</p>}
                                         </td>
                                     )}
-                                    {esSuper && (
-                                        <td>
-                                            <div className="rp-actions">
-                                                <button
-                                                    className="rp-icon-btn edit"
-                                                    onClick={() => handleOpenEdit(u)}
-                                                    title="Editar usuario"
-                                                >
-                                                    <FiEdit2 size={13} />
-                                                </button>
-                                                <button
-                                                    className="rp-icon-btn save"
-                                                    onClick={() => handleSaveRole(u._id)}
-                                                    disabled={!isChanged}
-                                                    title="Guardar cambio de rol"
-                                                >
-                                                    <FaSave size={13} />
-                                                </button>
-                                                <button
-                                                    className="rp-icon-btn delete"
-                                                    onClick={() => handleDeleteUser(u._id, u.nombre)}
-                                                    title="Eliminar usuario"
-                                                >
-                                                    <FaTrashAlt size={12} />
-                                                </button>
-                                            </div>
-                                        </td>
-                                    )}
+                                    <td>
+                                        <div className="rp-actions">
+                                            <button
+                                                className="rp-icon-btn view"
+                                                onClick={() => setDetalle(detalleUsuario(u))}
+                                                title="Ver detalle"
+                                            >
+                                                <FiEye size={13} />
+                                            </button>
+                                            {esSuper && (
+                                                <>
+                                                    <button className="rp-icon-btn edit" onClick={() => handleOpenEdit(u)} title="Editar usuario">
+                                                        <FiEdit2 size={13} />
+                                                    </button>
+                                                    <button
+                                                        className="rp-icon-btn save"
+                                                        onClick={() => handleSaveRole(u._id)}
+                                                        disabled={!isChanged}
+                                                        title="Guardar cambio de rol"
+                                                    >
+                                                        <FaSave size={13} />
+                                                    </button>
+                                                    <button
+                                                        className="rp-icon-btn delete"
+                                                        onClick={() => handleDeleteUser(u._id, u.nombre)}
+                                                        title="Eliminar usuario"
+                                                    >
+                                                        <FaTrashAlt size={12} />
+                                                    </button>
+                                                </>
+                                            )}
+                                        </div>
+                                    </td>
                                 </tr>
                             );
                         })}
@@ -529,8 +675,10 @@ export default function ReportPanel() {
 
     const renderCamarasTable = (lista) => {
         const cols = esSuper
-            ? ["Nombre", "Residencia", "Tipo", "Código", "Detalle", "Filtro térmico", "Estado"]
-            : ["Nombre", "Edificio", "Tipo", "Ubicación", "N° Departamento", "Filtro térmico", "Estado"];
+            ? ["ID", "Nombre", "Residencia", "Residente", "Tipo", "Código", "Ubicación", "Filtro térmico", "Estado", "Acciones"]
+            : ["ID", "Nombre", "Departamento", "Residente", "Tipo", "Ubicación", "Filtro térmico", "Estado", "Acciones"];
+
+        const offset = (pageCamaras - 1) * rowsPerPageCamaras;
 
         return (
             <div className="rp-tabla-wrap">
@@ -541,50 +689,51 @@ export default function ReportPanel() {
                     <tbody>
                         {lista.length === 0 ? (
                             <EmptyRow colSpan={cols.length} />
-                        ) : lista.map(c => (
+                        ) : lista.map((c, i) => (
                             <tr key={c._id}>
+                                <td className="rp-cell-muted">{offset + i + 1}</td>
                                 <td className="rp-cell-name">{c.nombre}</td>
-                                <td className="rp-cell-muted">{c.__edificio || "—"}</td>
+                                {celdasUbicacionResidente(c, c.__edificio)}
                                 <td>
                                     <span className={`rp-badge ${c.tipo === "rgb" ? "rgb" : "thermal"}`}>
                                         {String(c.tipo || "").toUpperCase()}
                                     </span>
                                 </td>
-                                {esSuper ? (
-                                    <>
-                                        <td>
-                                            <code className="rp-code">{c.location_id || "—"}</code>
-                                        </td>
-                                        <td className="rp-cell-muted">{c.ubicacion || "—"}</td>
-                                    </>
-                                ) : (
-                                    <>
-                                        <td className="rp-cell-muted">{c.ubicacion || "—"}</td>
-                                        <td>
-                                            <code className="rp-code">
-                                                {extraerDepto(c.location_id) || c.location_id || "—"}
-                                            </code>
-                                        </td>
-                                    </>
+                                {esSuper && (
+                                    <td><code className="rp-code">{c.location_id || "—"}</code></td>
                                 )}
+                                <td className="rp-cell-muted">{c.ubicacion || "—"}</td>
                                 <td className="rp-cell-muted">{c.filtro_termico ? "Sí" : "No"}</td>
                                 <td>
                                     <span className={`rp-badge ${c.online ? "ok" : "off"}`}>
                                         {c.online ? "Activa" : "Inactiva"}
                                     </span>
                                 </td>
+                                <td>
+                                    <div className="rp-actions">
+                                        <button
+                                            className="rp-icon-btn view"
+                                            onClick={() => setDetalle(detalleCamara(c))}
+                                            title="Ver detalle"
+                                        >
+                                            <FiEye size={13} />
+                                        </button>
+                                    </div>
+                                </td>
                             </tr>
                         ))}
                     </tbody>
                 </table>
-            </div>
+            </div >
         );
     };
 
     const renderDispositivosTable = (lista) => {
         const cols = esSuper
-            ? ["Nombre", "Residencia", "Tipo dispositivo", "Código", "Detalle", "Sensores instalados", "MAC"]
-            : ["Nombre", "Edificio", "Tipo dispositivo", "Ubicación física", "N° Departamento", "Sensores instalados", "MAC"];
+            ? ["ID", "Nombre", "Residencia", "Residente", "Tipo dispositivo", "Código", "Ubicación física", "Sensores instalados", "MAC", "Estado", "Acciones"]
+            : ["ID", "Nombre", "Departamento", "Residente", "Tipo dispositivo", "Ubicación física", "Sensores instalados", "MAC", "Estado", "Acciones"];
+
+        const offset = (pageDispositivos - 1) * rowsPerPageDispositivos;
 
         return (
             <div className="rp-tabla-wrap">
@@ -595,39 +744,43 @@ export default function ReportPanel() {
                     <tbody>
                         {lista.length === 0 ? (
                             <EmptyRow colSpan={cols.length} />
-                        ) : lista.map(d => (
+                        ) : lista.map((d, i) => (
                             <tr key={d._id}>
+                                <td className="rp-cell-muted">{offset + i + 1}</td>
                                 <td className="rp-cell-name">{d.nombre}</td>
-                                <td className="rp-cell-muted">{d.__edificio || "—"}</td>
+                                {celdasUbicacionResidente(d, d.__edificio)}
                                 <td>
                                     <span className="rp-badge device">{String(d.tipo || "").toUpperCase()}</span>
                                 </td>
-                                {esSuper ? (
-                                    <>
-                                        <td>
-                                            <code className="rp-code">{d.location_id || "—"}</code>
-                                        </td>
-                                        <td className="rp-cell-muted">{d.ubicacion_fisica || "—"}</td>
-                                    </>
-                                ) : (
-                                    <>
-                                        <td className="rp-cell-muted">{d.ubicacion_fisica || "—"}</td>
-                                        <td>
-                                            <code className="rp-code">
-                                                {extraerDepto(d.location_id) || d.location_id || "—"}
-                                            </code>
-                                        </td>
-                                    </>
+                                {esSuper && (
+                                    <td><code className="rp-code">{d.location_id || "—"}</code></td>
                                 )}
+                                <td className="rp-cell-muted">{d.ubicacion_fisica || "—"}</td>
                                 <td className="rp-cell-muted">
                                     {Array.isArray(d.sensores) && d.sensores.length > 0 ? d.sensores.join(", ") : "—"}
                                 </td>
                                 <td className="rp-mono">{d.mac_address || "—"}</td>
+                                <td>
+                                    <span className={`rp-badge ${d.online ? "ok" : "off"}`}>
+                                        {d.online ? "Online" : "Offline"}
+                                    </span>
+                                </td>
+                                <td>
+                                    <div className="rp-actions">
+                                        <button
+                                            className="rp-icon-btn view"
+                                            onClick={() => setDetalle(detalleDispositivo(d))}
+                                            title="Ver detalle"
+                                        >
+                                            <FiEye size={13} />
+                                        </button>
+                                    </div>
+                                </td>
                             </tr>
                         ))}
                     </tbody>
                 </table>
-            </div>
+            </div >
         );
     };
 
@@ -873,6 +1026,11 @@ export default function ReportPanel() {
                 title="Usuario eliminado"
                 description={deleteSuccess.description}
                 onClose={() => setDeleteSuccess({ open: false, description: "" })}
+            />
+            <ModalDetalle
+                isOpen={!!detalle}
+                onClose={() => setDetalle(null)}
+                {...detalle}
             />
 
             <ModalAddUser
