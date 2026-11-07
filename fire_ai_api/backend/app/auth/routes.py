@@ -488,6 +488,30 @@ async def get_users_report(current_user: dict = Depends(get_current_user)):
 
     return users
 
+@router.get("/users/por-id/{user_id}")
+async def get_user_por_id(user_id: str, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] not in ["superadmin", "adminlocal"]:
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    ids = [user_id]
+    try:
+        ids.append(ObjectId(user_id))
+    except (InvalidId, TypeError):
+        pass
+
+    user = await users_collection.find_one({"_id": {"$in": ids}}, {"password": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+    if current_user["role"] == "adminlocal":
+        loc_admin = (current_user.get("vivienda") or {}).get("location_id")
+        loc_user = (user.get("vivienda") or {}).get("location_id") or ""
+        if not loc_admin or not (loc_user == loc_admin or loc_user.startswith(f"{loc_admin}-")):
+            raise HTTPException(status_code=403, detail="Fuera de tu complejo")
+
+    user["_id"] = str(user["_id"])
+    return user
+
 @router.get("/camaras/reportes")
 async def get_camaras_report(current_user: dict = Depends(get_current_user)):
     if current_user["role"] not in ["superadmin", "adminlocal"]:

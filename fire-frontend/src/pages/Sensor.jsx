@@ -26,7 +26,7 @@ import ModalSimulador from "../components/modal/ModalSimulador";
 import { AXIS, CURSOR_LINE, DOT, areaGrad, CustomTooltip, Vacio } from "../components/chartStyle";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-
+import ModalDetalleDispositivo from "../components/modal/ModalDetalleDispositivo";
 import "../styles/sensor.css";
 
 const API = import.meta.env.VITE_API_URL;
@@ -701,33 +701,41 @@ function BotonLimpiar({ onClick }) {
     );
 }
 
-function CardSensor({ card, valor }) {
+function CardSensor({ card, valor, compacto = false }) {
     const sinLectura = valor == null;
     const nivel = sinLectura ? null : calcularNivel(valor, card.umbral);
     const colorValor = sinLectura ? COLOR_SIN_DATO : NIVEL_COLOR[nivel];
     const Icono = card.icono;
+
+    const t = compacto
+        ? { pad: "8px 10px", label: 10, valor: 15, unidad: 10, icono: 18, badge: 9, badgePad: "1px 6px", top: 6, right: 8 }
+        : { pad: "0.75rem", label: undefined, valor: 22, unidad: undefined, icono: 32, badge: undefined, badgePad: undefined, top: 8, right: 8 };
+
     return (
         <div
             className={`sen-card sen-card-${card.key}`}
-            style={{ padding: "0.75rem", minHeight: "unset", opacity: sinLectura ? 0.7 : 1 }}
+            style={{ padding: t.pad, minHeight: "unset", opacity: sinLectura ? 0.7 : 1 }}
         >
-            <div style={{ position: "absolute", top: "0.5rem", right: "0.5rem", opacity: 0.75, filter: sinLectura ? "grayscale(1)" : "none" }}>
-                {Icono && <Icono size={32} color={sinLectura ? COLOR_SIN_DATO : card.color} />}
+            <div style={{ position: "absolute", top: t.top, right: t.right, opacity: 0.75, filter: sinLectura ? "grayscale(1)" : "none" }}>
+                {Icono && <Icono size={t.icono} color={sinLectura ? COLOR_SIN_DATO : card.color} />}
             </div>
-            <div className="sen-card-label">{card.label}</div>
-            <p className="sen-card-valor" style={{ color: colorValor, fontSize: 22 }}>
+            <div className="sen-card-label" style={{ fontSize: t.label }}>{card.label}</div>
+            <p className="sen-card-valor" style={{ color: colorValor, fontSize: t.valor, margin: compacto ? "4px 0" : undefined }}>
                 {sinLectura ? "—" : valor}
-                {!sinLectura && <span className="sen-card-unidad">{card.unidad}</span>}
+                {!sinLectura && <span className="sen-card-unidad" style={{ fontSize: t.unidad }}>{card.unidad}</span>}
             </p>
             <span
                 className="sen-card-badge"
-                style={sinLectura
-                    ? { color: COLOR_SIN_DATO, background: "rgba(100,116,139,0.15)" }
-                    : { color: colorValor, background: NIVEL_BG[nivel] }}
+                style={{
+                    fontSize: t.badge, padding: t.badgePad,
+                    ...(sinLectura
+                        ? { color: COLOR_SIN_DATO, background: "rgba(100,116,139,0.15)" }
+                        : { color: colorValor, background: NIVEL_BG[nivel] }),
+                }}
             >
                 {sinLectura ? "Sin conexión" : nivelLabel(nivel)}
             </span>
-            <div className="sen-card-barra-track">
+            <div className="sen-card-barra-track" style={compacto ? { marginTop: 6 } : undefined}>
                 <div
                     className="sen-card-barra-fill"
                     style={{
@@ -776,7 +784,7 @@ function ModalDetalle({ titulo, subtitulo, onClose, children, footer }) {
     );
 }
 
-function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal, residenciaDe }) {
+function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal, residenciaDe, token }) {
     const loc = liveData.find((l) => l.location_id === disp.location_id);
     const offline = sensorOffline(loc);
     const verificando = sensorVerificando(loc);
@@ -784,17 +792,23 @@ function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal, res
     const cards = esLocal ? cardsDeSensores(disp.sensores) : CARDS_FULL;
 
     const info = [
+        {
+            label: "Conexión",
+            valor: verificando ? "Verificando…" : offline ? "Sin conexión" : "En línea",
+            color: verificando ? "#c4a4f5" : offline ? "#94a3b8" : "#22c55e",
+        },
         { label: "MAC", valor: disp.mac_address || "—" },
         { label: "Tipo", valor: disp.tipo?.toUpperCase() || "ESP32" },
-        { label: "Firmware", valor: DEVICE_INFO_MOCK.firmware },
-        { label: "Latencia", valor: offline ? "—" : DEVICE_INFO_MOCK.latencia },
-        { label: "Señal", valor: offline ? "—" : DEVICE_INFO_MOCK.señal },
         { label: "Últ. envío", valor: loc?.ultima_conexion_esp32 || "—" },
-    ];
+        disp.firmware && { label: "Firmware", valor: disp.firmware },
+        !offline && loc?.rssi != null && { label: "Señal", valor: `${loc.rssi} dBm` },
+    ].filter(Boolean);
 
     return (
-        <ModalDetalle
-            titulo={disp.nombre}
+        <ModalDetalleDispositivo
+            disp={disp}
+            loc={loc}
+            token={token}
             subtitulo={residenciaDe ? residenciaDe(disp.location_id) : disp.location_id}
             onClose={onClose}
         >
@@ -808,9 +822,16 @@ function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal, res
                         </span>
                     )}
                 </div>
-                <div className="sen-modal-cards">
+                <div
+                    className="sen-modal-cards"
+                    style={{
+                        display: "grid",
+                        gridTemplateColumns: `repeat(${cards.length}, minmax(0, 1fr))`,
+                        gap: 8,
+                    }}
+                >
                     {cards.map((card) => (
-                        <CardSensor key={card.key} card={card} valor={offline ? null : (ult?.[card.key] ?? 0)} />
+                        <CardSensor key={card.key} card={card} compacto valor={offline ? null : (ult?.[card.key] ?? 0)} />
                     ))}
                 </div>
             </div>
@@ -822,7 +843,7 @@ function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal, res
 
             {!esLocal && (
                 <div className="sen-drawer-section">
-                    <p className="sen-section-label">Información</p>
+                    <p className="sen-section-label">Información del dispositivo</p>
                     <div className="sen-drawer-info-grid">
                         {info.map(({ label, valor }) => (
                             <div key={label} className="sen-drawer-info-item">
@@ -833,7 +854,7 @@ function DrawerDispositivo({ disp, liveData, historialMap, onClose, esLocal, res
                     </div>
                 </div>
             )}
-        </ModalDetalle>
+        </ModalDetalleDispositivo>
     );
 }
 
@@ -880,10 +901,10 @@ function DrawerSensor({ sensor, ultimoDoc, online, onClose, onEditar, onEliminar
             <div className="sen-drawer-section">
                 <p className="sen-section-label">Información</p>
                 <div className="sen-drawer-info-grid">
-                    {info.map(({ label, valor }) => (
+                    {info.map(({ label, valor, color }) => (
                         <div key={label} className="sen-drawer-info-item">
                             <span className="sen-drawer-info-label">{label}</span>
-                            <span className="sen-drawer-info-val">{valor}</span>
+                            <span className="sen-drawer-info-val" style={color ? { color } : undefined}>{valor}</span>
                         </div>
                     ))}
                     <div className="sen-drawer-info-item">
@@ -1149,6 +1170,17 @@ function SensorAdmin({ token, esLocal }) {
         return true;
     }), [dispositivos, liveData, filtros, ubicPorId]);
 
+    const totalPaginasDisp = Math.max(1, Math.ceil(dispositivosFiltrados.length / filasPorPagina));
+    const dispositivosPaginados = dispositivosFiltrados.slice(
+        (pagina - 1) * filasPorPagina,
+        pagina * filasPorPagina
+    );
+
+    useEffect(() => {
+        const max = tab === "dispositivos" ? totalPaginasDisp : totalPaginas;
+        if (pagina > max) setPagina(max);
+    }, [tab, pagina, totalPaginasDisp, totalPaginas]);
+
     const exportar = () => exportarExcelHistorial({
         filas: historialFiltrado,
         dispositivos,
@@ -1289,7 +1321,7 @@ function SensorAdmin({ token, esLocal }) {
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {dispositivosFiltrados.map((d, i) => (
+                                            {dispositivosPaginados.map((d, i) => (
                                                 <tr key={d._id || i} className="sen-fila-clickeable" onClick={() => setDrawerDisp(d)}>
                                                     <td style={{ color: "#e2e8f0", fontWeight: 500 }}>{d.nombre}</td>
                                                     <td style={{ color: "#c2c2c5" }}>{residenciaDe(d.location_id)}</td>
@@ -1309,6 +1341,14 @@ function SensorAdmin({ token, esLocal }) {
                                         </tbody>
                                     </table>
                                 </div>
+
+                                <Paginador
+                                    pagina={pagina}
+                                    setPagina={setPagina}
+                                    totalPaginas={totalPaginasDisp}
+                                    filasPorPagina={filasPorPagina}
+                                    onFilasChange={(n) => { setFilasPorPagina(n); setPagina(1); }}
+                                />
                             </div>
                         </>
                     )}
@@ -1431,6 +1471,7 @@ function SensorAdmin({ token, esLocal }) {
                     historialMap={historialMap}
                     esLocal={esLocal}
                     residenciaDe={residenciaDe}
+                    token={token}
                     onClose={() => setDrawerDisp(null)}
                 />
             )}
@@ -1448,17 +1489,16 @@ function SensorResidente({ token }) {
     const [grafica, setGrafica] = useState("");
     const [cargando, setCargando] = useState(true);
     const [recarga, setRecarga] = useState(0);
-
     const [ahora, setAhora] = useState(Date.now());
     const [ultimoCambio, setUltimoCambio] = useState(0);
     const firmaRef = useRef(null);
-
     const [tab, setTab] = useState("historial");
     const [filtroNivel, setFiltroNivel] = useState("");
     const [filtroFecha, setFiltroFecha] = useState("");
     const [pagina, setPagina] = useState(1);
     const [filasPorPagina, setFilasPorPagina] = useState(20);
-
+    const [paginaSens, setPaginaSens] = useState(1);
+    const [filasSens, setFilasSens] = useState(10);
     const [modalAbierto, setModalAbierto] = useState(false);
     const [mensajeRegistro, setMensajeRegistro] = useState(null);
     const [sensorDrawer, setSensorDrawer] = useState(null);
@@ -1570,7 +1610,14 @@ function SensorResidente({ token }) {
 
     const totalPaginas = Math.max(1, Math.ceil(historialFiltrado.length / filasPorPagina));
     const historialPaginado = historialFiltrado.slice((pagina - 1) * filasPorPagina, pagina * filasPorPagina);
-
+    const totalPaginasSens = Math.max(1, Math.ceil(registrados.length / filasSens));
+    const registradosPaginados = registrados.slice(
+        (paginaSens - 1) * filasSens,
+        paginaSens * filasSens
+    );
+    useEffect(() => {
+        if (paginaSens > totalPaginasSens) setPaginaSens(totalPaginasSens);
+    }, [paginaSens, totalPaginasSens]);
     const tabsResidente = [
         { key: "historial", label: "Historial" },
         { key: "sensores", label: "Mis sensores" },
@@ -1812,7 +1859,7 @@ function SensorResidente({ token }) {
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {registrados.map((s) => {
+                                            {registradosPaginados.map((s) => {
                                                 const claves = SENSOR_KEYS_MAP[s.tipo] || [];
                                                 return (
                                                     <tr key={s._id} className="sen-fila-clickeable" onClick={() => setSensorDrawer(s)}>
@@ -1853,9 +1900,17 @@ function SensorResidente({ token }) {
                                         </tbody>
                                     </table>
                                 </div>
+
                             )}
                         </div>
                     )}
+                    <Paginador
+                        pagina={paginaSens}
+                        setPagina={setPaginaSens}
+                        totalPaginas={totalPaginasSens}
+                        filasPorPagina={filasSens}
+                        onFilasChange={(n) => { setFilasSens(n); setPaginaSens(1); }}
+                    />
                 </>
             )}
 
