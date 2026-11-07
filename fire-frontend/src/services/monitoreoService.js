@@ -17,7 +17,8 @@ export const detectarStream = (streamUrl, locationId, tipo = "rgb", cameraId = "
 
 // Historial
 
-export const obtenerHistorial = () => API.get("/monitoreo/historial/tabla?page=1&limit=1000");
+export const obtenerHistorial = (params) =>
+    api.get("/monitoreo/historial/tabla", { params });
 
 // Monitor en vivo
 export const obtenerMonitorLive = () => API.get("/monitoreo/monitor/live");

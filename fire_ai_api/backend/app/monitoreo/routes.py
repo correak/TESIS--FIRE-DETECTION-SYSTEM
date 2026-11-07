@@ -1,5 +1,6 @@
 import os
 import re
+from typing import Optional
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
 import asyncio
@@ -21,6 +22,7 @@ from app.monitoreo.risk import calcular_risk_score
 from app.monitoreo.helper import con_proxy, url_frame_interna, referencia_conexion, esta_online
 from app.monitoreo.camera_service import create_camera, get_cameras_by_location, update_camera, delete_camera, get_cameras_by_user, get_historial
 from app.monitoreo.inference import rgb_detector, thermal_detector
+
 
 os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|timeout;3000000|stimeout;3000000"
 
@@ -917,10 +919,10 @@ async def historial_tabla(
             "location_id": {"$first": "$location_id"},
         }},
         {"$sort": {"timestamp": -1}},
-        {"$limit": 50},
+        {"$limit": limit},
     ]
 
-    riesgos = await db.detecciones_riesgo.aggregate(pipeline_agrupado).to_list(50)
+    riesgos = await db.detecciones_riesgo.aggregate(pipeline_agrupado).to_list(limit)
 
     usuarios = await db.users.find(
         {"role": "user"},
@@ -1213,31 +1215,54 @@ async def monitoreo_ws(websocket: WebSocket, location_id: str):
 async def historial_analisis(
     current_user: dict = Depends(get_current_user),
     page: int = 1,
-    limit: int = 50
+    limit: int = 50,
+    location_id: Optional[str] = None,
+    prefijo: Optional[str] = None,
+    nivel: Optional[str] = None,
+    fecha: Optional[str] = None,
 ):
     role = current_user["role"]
     if role == "superadmin":
-        match = {}
+        cond = []
     elif role == "adminlocal":
         loc_id = current_user.get("vivienda", {}).get("location_id")
         if not loc_id:
             return {"data": [], "total": 0}
-        match = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
+        cond = [{"location_id": {"$regex": f"^{re.escape(loc_id)}"}}]
     else:
         raise HTTPException(status_code=403, detail="Sin acceso")
- 
+
+    if location_id:
+        cond.append({"location_id": location_id})
+    elif prefijo:
+        cond.append({"location_id": {"$regex": f"^{re.escape(prefijo)}-"}})
+
+    if nivel:
+        cond.append({"nivel": {"$in": ["LOW", "NORMAL"]} if nivel == "LOW" else nivel})
+
+    if fecha:
+        try:
+            d0 = datetime.strptime(fecha, "%Y-%m-%d").replace(tzinfo=TZ_LIMA)
+            cond.append({"timestamp": {
+                "$gte": d0.astimezone(timezone.utc),
+                "$lt": (d0 + timedelta(days=1)).astimezone(timezone.utc),
+            }})
+        except ValueError:
+            pass
+
+    match = {"$and": cond} if cond else {}
 
     docs = await db.detecciones_riesgo.find(match)\
         .sort("timestamp", -1)\
         .skip((page - 1) * limit)\
         .limit(limit)\
         .to_list(limit)
- 
+
     usuarios = await db.users.find(
         {"role": "user"},
         {"nombre": 1, "apellido": 1, "vivienda.location_id": 1},
     ).to_list(None)
- 
+
     nombre_por_id, nombre_por_loc = {}, {}
     for u in usuarios:
         nombre = f"{u.get('nombre', '')} {u.get('apellido', '')}".strip()
@@ -1247,7 +1272,7 @@ async def historial_analisis(
         loc = (u.get("vivienda") or {}).get("location_id")
         if loc:
             nombre_por_loc[loc] = nombre
- 
+
     resultado = []
     for d in docs:
         ts = d.get("timestamp")
@@ -1284,9 +1309,10 @@ async def historial_analisis(
             "risk_breakdown":   d.get("risk_breakdown", {}),
             "top_expert": {"name": top["name"], "confidence": top.get("p_fire", 0)} if top else None,
         })
- 
+
     total = await db.detecciones_riesgo.count_documents(match)
     return {"data": resultado, "total": total}
+
 
 @router.get("/historial/analisis/stats")
 async def analisis_stats(current_user: dict = Depends(get_current_user)):

@@ -8,6 +8,7 @@ import base64
 from fastapi import Request
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+import re
 
 router = APIRouter(prefix="/alertas", tags=["Alertas"])
 
@@ -86,34 +87,100 @@ async def expirar_alertas_sin_respuesta():
         import traceback
         traceback.print_exc()
 
-#routes
+def _filtro_activas():
+    return {"$and": [
+        {"enviado": True},
+        {"$or": [
+            {"estado": "vencida"},
+            {"$and": [
+                {"$or": [{"estado": {"$exists": False}}, {"estado": "pendiente"}]},
+                {"$or": [{"respuesta_residente": None}, {"respuesta_residente": ""}]},
+            ]},
+        ]},
+    ]}
 
+def _filtro_estado_despacho(e: str):
+    if e == "resuelto":
+        return {"estado": "resuelto"}
+    if e == "vencida":
+        return {"estado": "vencida"}
+    if e == "salvo":
+        return {"estado": {"$nin": ["resuelto", "vencida"]}, "respuesta_residente": "salvo"}
+    if e == "ayuda":
+        return {"estado": {"$nin": ["resuelto", "vencida"]}, "respuesta_residente": {"$in": ["ayuda", "bomberos"]}}
+    if e == "esperando":
+        return {"estado": {"$nin": ["resuelto", "vencida"]},
+                "respuesta_residente": {"$nin": ["salvo", "ayuda", "bomberos"]}}
+    return None
+
+#routes
 @router.get("/historial")
 async def obtener_historial_alertas(
     current_user: dict = Depends(get_current_user),
     page: int = 1,
     limit: int = 50,
-    estado: Optional[str] = None  
+    estado: Optional[str] = None,
+    nivel: Optional[str] = None,
+    canal: Optional[str] = None,
+    fecha: Optional[str] = None,
+    lugar: Optional[str] = None,
+    depto: Optional[str] = None,
+    texto: Optional[str] = None,
+    estado_despacho: Optional[str] = None,
 ):
     await expirar_alertas_sin_respuesta()
     try:
         role = current_user["role"]
 
         if role == "superadmin":
-            match = {}
+            base = {}
         elif role == "adminlocal":
             loc_id = current_user.get("vivienda", {}).get("location_id", "")
-            match = {"location_id": {"$regex": f"^{loc_id}"}}
+            base = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
         elif role == "user":
             loc_id = current_user.get("vivienda", {}).get("location_id", "")
-            match = {"location_id": loc_id}
+            base = {"location_id": loc_id}
         else:
             raise HTTPException(status_code=403, detail="Sin acceso")
 
+        cond = [base] if base else []
+
         if estado == "pendiente":
-            match["$and"] = [FILTRO_ACTIVAS]
+            cond.append(_filtro_activas())
         elif estado == "resuelto":
-            match["estado"] = "resuelto"
+            cond.append({"estado": "resuelto"})
+
+        if nivel:
+            cond.append({"nivel": nivel})
+        if canal:
+            cond.append({"canal": canal})
+        if fecha:
+            try:
+                d = datetime.strptime(fecha, "%Y-%m-%d")
+                cond.append({"timestamp": {"$gte": d, "$lt": d + timedelta(days=1)}})
+            except ValueError:
+                pass
+        if lugar:
+            ids = await db.users.distinct(
+                "vivienda.location_id",
+                {"role": "user", "vivienda.nombre_lugar": lugar},
+            )
+            cond.append({"location_id": {"$in": ids}})
+        if depto:
+            cond.append({"location_id": {"$regex": f"DPTO[-_]?{re.escape(depto)}$", "$options": "i"}})
+        if texto:
+            rx = {"$regex": re.escape(texto), "$options": "i"}
+            ids = await db.users.distinct(
+                "vivienda.location_id",
+                {"role": "user", "$or": [{"nombre": rx}, {"apellido": rx}]},
+            )
+            cond.append({"$or": [{"residente": rx}, {"location_id": rx}, {"location_id": {"$in": ids}}]})
+        if estado_despacho:
+            f = _filtro_estado_despacho(estado_despacho)
+            if f:
+                cond.append(f)
+
+        match = {"$and": cond} if cond else {}
 
         total = await db.alerts_send.count_documents(match)
         projection = {k: 0 for k in FRAME_KEYS}
@@ -123,14 +190,41 @@ async def obtener_historial_alertas(
             .limit(limit)
         alertas = await cursor.to_list(length=limit)
 
+        uids = set()
+        locs = set()
+        for a in alertas:
+            uid = a.get("user_id")
+            if uid:
+                uid = str(uid)
+                uids.add(uid)
+                if ObjectId.is_valid(uid):
+                    uids.add(ObjectId(uid))
+            if a.get("location_id"):
+                locs.add(a["location_id"])
+
+        or_conds = []
+        if uids:
+            or_conds.append({"_id": {"$in": list(uids)}})
+        if locs:
+            or_conds.append({"role": "user", "vivienda.location_id": {"$in": list(locs)}})
+
+        users = await db.users.find({"$or": or_conds}).to_list(None) if or_conds else []
+
+        por_id = {str(u["_id"]): u for u in users}
+        por_loc = {}
+        for u in users:
+            if u.get("role") != "user":
+                continue
+            lid = (u.get("vivienda") or {}).get("location_id")
+            if lid:
+                por_loc.setdefault(lid, u)
+
         resultado = []
         for a in alertas:
-            user = None
-            if a.get("user_id"):
-                try:
-                    user = await db.users.find_one({"_id": ObjectId(a["user_id"])})
-                except Exception:
-                    pass
+            uid = a.get("user_id")
+            user = por_id.get(str(uid)) if uid else None
+            if not user:
+                user = por_loc.get(a.get("location_id"))
 
             vivienda = (user.get("vivienda") or {}) if user else {}
 
@@ -138,6 +232,8 @@ async def obtener_historial_alertas(
                 "_id":         str(a["_id"]),
                 "location_id": a.get("location_id", "—"),
                 "residente":   a.get("residente") or (f"{user.get('nombre', '')} {user.get('apellido', '')}".strip() if user else "—"),
+                "nombre_lugar": vivienda.get("nombre_lugar"),
+                "departamento": vivienda.get("departamento"),
                 "nivel":       a.get("nivel", "—"),
                 "score":       round(a.get("score", 0), 1),
                 "fuego":       a.get("fuego", len([d for d in a.get("detecciones", []) if d.get("class_id") == 0])),
@@ -158,7 +254,7 @@ async def obtener_historial_alertas(
                 "nota_cierre":     a.get("nota_cierre", None),
                 "timestamp_cierre": a.get("timestamp_cierre", None),
                 "timestamp_vencimiento": a.get("timestamp_vencimiento", None),
-                "tipo":              vivienda.get("tipo"),              
+                "tipo":              vivienda.get("tipo"),
                 "direccion":         vivienda.get("direccion") or vivienda.get("nombre_lugar"),
                 "numero_residencia": vivienda.get("numero_residencia"),
                 "referencia":        vivienda.get("referencia"),
@@ -172,43 +268,33 @@ async def obtener_historial_alertas(
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
+    
+@router.get("/opciones/filtros")
+async def opciones_filtros(current_user: dict = Depends(get_current_user)):
+    role = current_user["role"]
+    filtro = {"role": "user", "vivienda.location_id": {"$exists": True}}
+    if role == "adminlocal":
+        loc_id = current_user.get("vivienda", {}).get("location_id", "")
+        filtro["vivienda.location_id"] = {"$regex": f"^{re.escape(loc_id)}"}
+    elif role != "superadmin":
+        raise HTTPException(status_code=403, detail="Sin acceso")
 
-@router.get("/activas/count")
-async def contar_alertas_activas(current_user: dict = Depends(get_current_user)):
-    """
-    Endpoint liviano pensado para pollear seguido (cada 5s) sin
-    traer el detalle completo de cada alerta. Ideal para el badge del
-    tab "Activas" y para disparar un refetch del listado solo cuando
-    el conteo cambia. Cuenta pendientes y vencidas (no resueltas).
-    """
-    await expirar_alertas_sin_respuesta()
-    try:
-        role = current_user["role"]
-
-        if role == "superadmin":
-            match = {}
-        elif role == "adminlocal":
-            loc_id = current_user.get("vivienda", {}).get("location_id", "")
-            match = {"location_id": {"$regex": f"^{loc_id}"}}
-        elif role == "user":
-            loc_id = current_user.get("vivienda", {}).get("location_id", "")
-            match = {"location_id": loc_id}
-        else:
-            raise HTTPException(status_code=403, detail="Sin acceso")
-
-        match["$and"] = [FILTRO_ACTIVAS]
-
-        total = await db.alerts_send.count_documents(match)
-        criticas = await db.alerts_send.count_documents({**match, "nivel": "CRITICAL"})
-
-        return {"total": total, "criticas": criticas}
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+    users = await db.users.find(filtro, {"vivienda": 1}).to_list(None)
+    lugares: dict = {}
+    for u in users:
+        v = u.get("vivienda") or {}
+        loc = v.get("location_id")
+        if not loc:
+            continue
+        nombre = v.get("nombre_lugar") or loc
+        dep = v.get("departamento")
+        if dep in (None, ""):
+            m = re.search(r"DPTO[-_]?(\w+)$", loc, re.I)
+            dep = m.group(1) if m else None
+        lugares.setdefault(nombre, set())
+        if dep:
+            lugares[nombre].add(str(dep))
+    return [{"lugar": l, "departamentos": sorted(d)} for l, d in sorted(lugares.items())]
 
 @router.post("/respuesta/{alerta_id}")
 async def registrar_respuesta(alerta_id: str, data: dict, current_user: dict = Depends(get_current_user)):
@@ -366,6 +452,31 @@ async def resolver_alerta(alerta_id: str, data: dict, current_user: dict = Depen
         }}
     )
     return {"msg": "Alerta marcada como resuelta exitosamente"}
+
+@router.get("/activas/count")
+async def contar_alertas_activas(current_user: dict = Depends(get_current_user)):
+    role = current_user["role"]
+    if role == "superadmin":
+        base = {}
+    elif role == "adminlocal":
+        loc_id = current_user.get("vivienda", {}).get("location_id", "")
+        if not loc_id:
+            return {"total": 0, "criticas": 0}
+        base = {"location_id": {"$regex": f"^{re.escape(loc_id)}"}}
+    elif role == "user":
+        loc_id = current_user.get("vivienda", {}).get("location_id", "")
+        base = {"location_id": loc_id}
+    else:
+        raise HTTPException(status_code=403, detail="Sin acceso")
+
+    await expirar_alertas_sin_respuesta()
+
+    filtro = {"$and": [base, _filtro_activas()]} if base else _filtro_activas()
+    total = await db.alerts_send.count_documents(filtro)
+    criticas = await db.alerts_send.count_documents(
+        {"$and": [filtro, {"nivel": "CRITICAL"}]}
+    )
+    return {"total": total, "criticas": criticas}
 
 @router.get("/{alerta_id}")
 async def obtener_alerta(alerta_id: str, current_user: dict = Depends(get_current_user)):

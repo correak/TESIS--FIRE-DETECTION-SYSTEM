@@ -6,7 +6,7 @@ import homeIcon from "../assets/images/home_icon.png";
 import {
   FiVideoOff, FiActivity, FiBarChart2,
   FiClock, FiSliders, FiChevronLeft, FiChevronRight,
-  FiGlobe, FiInbox
+  FiGlobe, FiInbox, FiChevronDown, FiSearch
 } from "react-icons/fi";
 import { HiVideoCamera } from "react-icons/hi2";
 import { Building2, AlertTriangle, Home, WifiOff } from "lucide-react";
@@ -47,7 +47,9 @@ const infoResidencia = (d, locId) => {
     ubicacion: d.direccion || "",
   };
 };
-const numeroDepto = (id) => (id ? String(id).split("-").pop() : "—");
+
+const numeroDepto = (id) =>
+  id ? String(id).split("-").pop().replace(/^dpto[-_]?/i, "") : "—";
 
 function sensorOffline(u) {
   if (!u) return false;
@@ -221,36 +223,99 @@ function SeparadorKPI() {
   return <div style={{ width: "1px", height: "40px", background: "#3f4452" }} />;
 }
 
-function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSelectGlobal }) {
-  const [page, setPage] = useState(1);
-  const pageSize = 5;
-  const totalPages = Math.ceil(departamentos.length / pageSize) || 1;
-  const paginatedData = departamentos.slice((page - 1) * pageSize, page * pageSize);
+const ORDEN_NIVEL = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, NORMAL: 3, SIN_DATOS: 4 };
+const GRUPO_CASAS = "__CASAS__";
 
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [totalPages, page]);
+const esDptoLoc = (d) => String(d?.location_id || "").split("-").length >= 4;
+
+const grupoDe = (d) => {
+  if (!esDptoLoc(d)) return { key: GRUPO_CASAS, nombre: "Casas independientes", esEdificio: false };
+  const partes = String(d.location_id).split("-");
+  return { key: partes.slice(0, -1).join("-"), nombre: nombreResidencia(d), esEdificio: true };
+};
+
+const etiquetaUnidad = (d) =>
+  esDptoLoc(d) ? `Dpto ${d.departamento ? String(d.departamento).replace(/^dpto[-_]?/i, "") : numeroDepto(d.location_id)}` : nombreResidencia(d);
+
+function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSelectGlobal }) {
+  const [abiertos, setAbiertos] = useState(() => new Set());
+  const [busqueda, setBusqueda] = useState("");
 
   const isGlobalSelected = seleccionado?.isGlobal;
   const criticos = departamentos.filter((d) => nivelVisible(d) === "CRITICAL").length;
   const sinDatosCount = departamentos.filter(residenciaSinDatos).length;
   const todasSinDatos = departamentos.length > 0 && sinDatosCount === departamentos.length;
   const cargandoInicial = cargando && departamentos.length === 0;
+  const buscando = busqueda.trim().length > 0;
 
   const textoGlobal = criticos > 0
     ? `${criticos} crítica${criticos > 1 ? "s" : ""}`
-    : todasSinDatos
-      ? "sin datos"
-      : sinDatosCount > 0
-        ? `${sinDatosCount} sin datos`
-        : "estable";
+    : todasSinDatos ? "sin datos"
+      : sinDatosCount > 0 ? `${sinDatosCount} sin datos` : "estable";
   const colorGlobal = criticos > 0 ? "#ef4444" : sinDatosCount > 0 ? COLOR_SIN_DATO : "#dae5fa";
+
+  // Agrupar por edificio
+  const grupos = useMemo(() => {
+    const q = busqueda.trim().toLowerCase();
+    const mapa = new Map();
+
+    departamentos.forEach((d) => {
+      if (q) {
+        const texto = `${d.residente || ""} ${etiquetaUnidad(d)} ${nombreResidencia(d)}`.toLowerCase();
+        if (!texto.includes(q)) return;
+      }
+      const g = grupoDe(d);
+      if (!mapa.has(g.key)) mapa.set(g.key, { ...g, unidades: [] });
+      mapa.get(g.key).unidades.push(d);
+    });
+
+    const lista = [...mapa.values()].map((g) => {
+      g.unidades.sort((a, b) =>
+        numeroDepto(a.location_id).localeCompare(numeroDepto(b.location_id), undefined, { numeric: true })
+      );
+      g.criticas = g.unidades.filter((u) => nivelVisible(u) === "CRITICAL").length;
+      g.sinConexion = g.unidades.filter(residenciaSinDatos).length;
+      g.peor = g.unidades.reduce((peor, u) => {
+        const n = nivelVisible(u);
+        return ORDEN_NIVEL[n] < ORDEN_NIVEL[peor] ? n : peor;
+      }, "SIN_DATOS");
+      return g;
+    });
+
+    // Primero los edificios con más urgencia; las casas al final
+    return lista.sort((a, b) => {
+      if (a.key === GRUPO_CASAS) return 1;
+      if (b.key === GRUPO_CASAS) return -1;
+      return ORDEN_NIVEL[a.peor] - ORDEN_NIVEL[b.peor] || a.nombre.localeCompare(b.nombre, "es");
+    });
+  }, [departamentos, busqueda]);
+
+  // Abrir automáticamente el grupo de la unidad seleccionada
+  const selKey = seleccionado && !seleccionado.isGlobal ? grupoDe(seleccionado).key : null;
+  useEffect(() => {
+    if (!selKey) return;
+    setAbiertos((prev) => (prev.has(selKey) ? prev : new Set(prev).add(selKey)));
+  }, [selKey]);
+
+  const toggle = (key) =>
+    setAbiertos((prev) => {
+      const n = new Set(prev);
+      n.has(key) ? n.delete(key) : n.add(key);
+      return n;
+    });
+
+  const hayGrupos = grupos.length > 0;
+  const todosAbiertos = hayGrupos && grupos.every((g) => abiertos.has(g.key));
+  const alternarTodos = () =>
+    setAbiertos(todosAbiertos ? new Set() : new Set(grupos.map((g) => g.key)));
 
   return (
     <div className="ra-matrix-container">
       <div className="ra-matrix-header">
         <span>Complejo</span>
-        <small>{cargandoInicial ? "Cargando..." : `${departamentos.length} unidades`}</small>
+        <small>
+          {cargandoInicial ? "Cargando..." : `${grupos.length} grupos · ${departamentos.length} unidades`}
+        </small>
       </div>
 
       <div
@@ -266,48 +331,93 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
         </span>
       </div>
 
-      <div className="ra-matrix-grid">
+      <div className="ra-matrix-tools">
+        <div className="ra-matrix-search">
+          <FiSearch size={14} />
+          <input
+            placeholder="Buscar residente o depto..."
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+          />
+        </div>
+        {hayGrupos && !buscando && (
+          <button className="ra-matrix-toggle-all" onClick={alternarTodos}>
+            {todosAbiertos ? "Contraer" : "Expandir"}
+          </button>
+        )}
+      </div>
+
+      <div className="ra-matrix-groups">
         {cargandoInicial ? (
-          <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: 24, color: "#9aa3b5", fontSize: 13 }}>
+          <div style={{ textAlign: "center", padding: 24, color: "#9aa3b5", fontSize: 13 }}>
             <Spinner size={32} />
             <div style={{ marginTop: 10 }}>Cargando unidades...</div>
           </div>
+        ) : !hayGrupos ? (
+          <div style={{ textAlign: "center", padding: 24, color: "#9aa3b5", fontSize: 13 }}>
+            Sin resultados
+          </div>
         ) : (
-          paginatedData.map((d) => {
-            const isSelected = !isGlobalSelected && seleccionado?.location_id === d.location_id;
-            const sinDatos = residenciaSinDatos(d);
+          grupos.map((g) => {
+            const abierto = buscando || abiertos.has(g.key);
+            const colorPeor = NIVEL_COLOR[g.peor];
+            const Icono = g.esEdificio ? Building2 : Home;
+
             return (
-              <div
-                key={d.user_id || d.location_id}
-                className={`ra-matrix-card ${isSelected ? "selected" : ""} ${sinDatos ? "is-offline" : ""}`}
-                onClick={() => onSelect(d)}
-              >
-                <div className="ra-matrix-card-top">
-                  <span className="ra-matrix-id" title={d.location_id}>{nombreResidencia(d)}</span>
-                  {sinDatos && (
-                    <span className="ra-matrix-offline">
-                      <WifiOff size={11} /> Sin conexión
-                    </span>
-                  )}
-                </div>
-                <p className="ra-matrix-residente">{d.residente || "Sin asignar"}</p>
+              <div key={g.key} className={`ra-group ${abierto ? "open" : ""}`}>
+                <button className="ra-group-head" onClick={() => toggle(g.key)}>
+                  <Icono size={15} className="ra-group-icon" />
+                  <span className="ra-group-name" title={g.nombre}>{g.nombre}</span>
+
+                  <span className="ra-group-badges">
+                    {g.criticas > 0 && (
+                      <span className="ra-group-badge ra-group-badge--crit">{g.criticas} crít.</span>
+                    )}
+                    {g.sinConexion > 0 && (
+                      <span className="ra-group-badge ra-group-badge--off">
+                        <WifiOff size={10} /> {g.sinConexion}
+                      </span>
+                    )}
+                  </span>
+
+                  <FiChevronDown size={15} className="ra-group-chevron" />
+                </button>
+
+                {abierto && (
+                  <div className="ra-group-body">
+                    {g.unidades.map((d) => {
+                      const isSelected = !isGlobalSelected && seleccionado?.location_id === d.location_id;
+                      const sinDatos = residenciaSinDatos(d);
+                      return (
+                        <div
+                          key={d.user_id || d.location_id}
+                          className={`ra-matrix-card ${isSelected ? "selected" : ""} ${sinDatos ? "is-offline" : ""}`}
+                          onClick={() => onSelect(d)}
+                        >
+                          <div className="ra-matrix-card-top">
+                            <span className="ra-matrix-id" title={d.location_id}>{etiquetaUnidad(d)}</span>
+                            {sinDatos ? (
+                              <span className="ra-matrix-offline"><WifiOff size={11} /> Sin conexión</span>
+                            ) : (
+                              <span
+                                className="ra-unit-nivel"
+                                style={{ color: NIVEL_COLOR[nivelVisible(d)], background: NIVEL_BG[nivelVisible(d)] }}
+                              >
+                                {NIVEL_LABEL[nivelVisible(d)]}
+                              </span>
+                            )}
+                          </div>
+                          <p className="ra-matrix-residente">{d.residente || "Sin asignar"}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })
         )}
       </div>
-
-      {totalPages > 1 && (
-        <div className="ra-pagination-mini">
-          <button disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
-            <FiChevronLeft />
-          </button>
-          <span>{page} / {totalPages}</span>
-          <button disabled={page === totalPages} onClick={() => setPage((p) => p + 1)}>
-            <FiChevronRight />
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -972,8 +1082,9 @@ export function RiskSuperAdmin({ token }) {
   const [filtros, setFiltros] = useState({ nivel: "", fecha: "" });
   const [cargandoLive, setCargandoLive] = useState(true);
   const [cargandoHist, setCargandoHist] = useState(true);
-
   const [histPage, setHistPage] = useState(1);
+  const [lugarSel, setLugarSel] = useState("");
+  const [deptoSel, setDeptoSel] = useState("");
   const histPageSize = 10;
   const selectedIdRef = useRef(null);
 
@@ -1040,19 +1151,22 @@ export function RiskSuperAdmin({ token }) {
 
   useEffect(() => {
     let cancelado = false;
-    let enCurso = false;
     const ctrl = new AbortController();
 
     const cargarHistorial = async () => {
-      if (enCurso) return;
-      enCurso = true;
+      const p = new URLSearchParams({ limit: "200" });
+      if (deptoSel) p.set("location_id", deptoSel);
+      else if (lugarSel && lugarSel !== GRUPO_CASAS) p.set("prefijo", lugarSel);
+      if (filtros.nivel) p.set("nivel", filtros.nivel);
+      if (filtros.fecha) p.set("fecha", filtros.fecha);
+
+      setCargandoHist(true);
       try {
-        const hist = await getJSON("/monitoreo/historial/analisis?limit=100", token, ctrl.signal);
+        const hist = await getJSON(`/monitoreo/historial/analisis?${p}`, token, ctrl.signal);
         if (!cancelado) setHistorial(hist.data || []);
       } catch (e) {
         if (e.name !== "AbortError") console.error("Error cargando historial:", e);
       } finally {
-        enCurso = false;
         if (!cancelado) setCargandoHist(false);
       }
     };
@@ -1060,8 +1174,7 @@ export function RiskSuperAdmin({ token }) {
     cargarHistorial();
     const iv = setInterval(cargarHistorial, 15000);
     return () => { cancelado = true; ctrl.abort(); clearInterval(iv); };
-  }, [token]);
-
+  }, [token, deptoSel, lugarSel, filtros.nivel, filtros.fecha]);
   const esGlobal = selLoc?.isGlobal;
 
 
@@ -1070,12 +1183,35 @@ export function RiskSuperAdmin({ token }) {
     [liveData]
   );
 
+  const edificios = useMemo(() => {
+    const m = new Map();
+    liveData.forEach((d) => {
+      const g = grupoDe(d);
+      if (!m.has(g.key)) m.set(g.key, g.nombre);
+    });
+    return [...m].map(([key, nombre]) => ({ key, nombre }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  }, [liveData]);
+
+  const unidadesDelEdificio = useMemo(
+    () => liveData
+      .filter((d) => !lugarSel || grupoDe(d).key === lugarSel)
+      .sort((a, b) =>
+        numeroDepto(a.location_id).localeCompare(numeroDepto(b.location_id), undefined, { numeric: true })
+      ),
+    [liveData, lugarSel]
+  );
+
   const histFiltrado = useMemo(() => historial.filter((h) => {
-    if (!esGlobal && selLoc?.location_id && h.location_id !== selLoc.location_id) return false;
+    if (deptoSel) {
+      if (h.location_id !== deptoSel) return false;
+    } else if (lugarSel && grupoDe({ location_id: h.location_id }).key !== lugarSel) {
+      return false;
+    }
     if (filtros.nivel && h.nivel !== filtros.nivel) return false;
     if (filtros.fecha && fechaISOLima(h.timestamp) !== filtros.fecha) return false;
     return true;
-  }), [historial, filtros, selLoc, esGlobal]);
+  }), [historial, filtros, lugarSel, deptoSel]);
 
   const totalHistPages = Math.ceil(histFiltrado.length / histPageSize) || 1;
   const paginatedHist = histFiltrado.slice((histPage - 1) * histPageSize, histPage * histPageSize);
@@ -1088,7 +1224,7 @@ export function RiskSuperAdmin({ token }) {
     liveData.filter(esDepartamento).map((d) => d.location_id.split("-").slice(0, -1).join("-"))
   ).size;
 
-  useEffect(() => { setHistPage(1); }, [selLoc?.location_id]);
+  useEffect(() => { setHistPage(1); }, [lugarSel, deptoSel]);
 
   return (
     <div className="ra-page">
@@ -1176,35 +1312,72 @@ export function RiskSuperAdmin({ token }) {
           <div className="ra-scope-bar">
             <span>Mostrando:</span>
             <span className="ra-scope-badge">
-              {esGlobal ? <FiGlobe size={12} /> : null}
-              {esGlobal ? "Global — todas las unidades" : (selLoc ? nombreResidencia(selLoc) : "Selecciona una unidad")}
+              {deptoSel
+                ? (() => {
+                  const u = liveData.find((d) => d.location_id === deptoSel);
+                  return u ? `${nombreResidencia(u)} · ${etiquetaUnidad(u)}` : deptoSel;
+                })()
+                : lugarSel
+                  ? edificios.find((e) => e.key === lugarSel)?.nombre
+                  : "Todas las residencias"}
             </span>
           </div>
 
           <div className="ra-filter-bar-v2">
             <FiSliders color="#ae04fd" />
-            <select
-              className="ra-select-custom"
-              value={filtros.nivel}
-              onChange={(e) => { setFiltros((f) => ({ ...f, nivel: e.target.value })); setHistPage(1); }}
-            >
-              <option value="">Todos los niveles</option>
-              <option value="CRITICAL">Crítico</option>
-              <option value="HIGH">Alto</option>
-              <option value="MEDIUM">Medio</option>
-              <option value="LOW">Normal</option>
-            </select>
 
-            <input
-              type="date"
-              className="ra-filtro-input1"
-              value={filtros.fecha}
-              onChange={(e) => { setFiltros((f) => ({ ...f, fecha: e.target.value })); setHistPage(1); }}
-            />
+            <div className="ra-field">
+              <label className="ra-field-label">Residencia</label>
+              <select
+                className="ra-select-custom"
+                value={lugarSel}
+                onChange={(e) => { setLugarSel(e.target.value); setDeptoSel(""); }}
+              >
+                <option value="">Todas</option>
+                {edificios.map((e) => <option key={e.key} value={e.key}>{e.nombre}</option>)}
+              </select>
+            </div>
+
+            <div className="ra-field">
+              <label className="ra-field-label">Departamento / residente</label>
+              <select className="ra-select-custom" value={deptoSel} onChange={(e) => setDeptoSel(e.target.value)}>
+                <option value="">Todos</option>
+                {unidadesDelEdificio.map((d) => (
+                  <option key={d.location_id} value={d.location_id}>
+                    {etiquetaUnidad(d)}{d.residente ? ` · ${d.residente}` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="ra-field">
+              <label className="ra-field-label">Nivel</label>
+              <select
+                className="ra-select-custom"
+                value={filtros.nivel}
+                onChange={(e) => { setFiltros((f) => ({ ...f, nivel: e.target.value })); setHistPage(1); }}
+              >
+                <option value="">Todos los niveles</option>
+                <option value="CRITICAL">Crítico</option>
+                <option value="HIGH">Alto</option>
+                <option value="MEDIUM">Medio</option>
+                <option value="LOW">Normal</option>
+              </select>
+            </div>
+
+            <div className="ra-field">
+              <label className="ra-field-label">Fecha</label>
+              <input
+                type="date"
+                className="ra-filtro-input1"
+                value={filtros.fecha}
+                onChange={(e) => { setFiltros((f) => ({ ...f, fecha: e.target.value })); setHistPage(1); }}
+              />
+            </div>
 
             <button
               className="ra-filtro-clear-btn"
-              onClick={() => { setFiltros({ nivel: "", fecha: "" }); setHistPage(1); }}
+              onClick={() => { setLugarSel(""); setDeptoSel(""); setFiltros({ nivel: "", fecha: "" }); setHistPage(1); }}
             >
               Limpiar
             </button>
@@ -1234,12 +1407,7 @@ export function RiskSuperAdmin({ token }) {
                   {cargandoHist ? (
                     <LoadingTableRow colSpan={9} mensaje="Cargando registros..." />
                   ) : paginatedHist.length === 0 ? (
-                    <EmptyTableRow
-                      colSpan={9}
-                      mensaje={esGlobal
-                        ? "Aún no hay registros para el complejo con estos filtros."
-                        : "Aún no hay registro para esta unidad."}
-                    />
+                    <EmptyTableRow colSpan={9} mensaje="Aún no hay registros con estos filtros." />
                   ) : paginatedHist.map((h, i) => (
                     <tr key={i}>
                       <td><FechaHora ts={h.timestamp} /></td>
@@ -1327,7 +1495,7 @@ export function RiskAdminLocal({ token }) {
     const cargar = async () => {
       const [live, hist] = await Promise.allSettled([
         getJSON("/monitoreo/monitor/live", token, ctrl.signal),
-        getJSON("/monitoreo/historial/analisis?limit=100", token, ctrl.signal),
+        getJSON("/monitoreo/historial/analisis?limit=500", token, ctrl.signal)
       ]);
       if (cancelado) return;
 

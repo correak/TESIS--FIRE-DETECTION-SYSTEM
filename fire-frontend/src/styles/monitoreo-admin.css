@@ -453,7 +453,7 @@ div:has(.mn-page) {
 }
 
 .mn-tabla tbody tr.selected td {
-    background: rgba(14, 13, 27, 0.836);
+    background: rgba(23, 20, 43, 0.836);
 }
 
 .mn-tabla-empty td {
@@ -476,7 +476,7 @@ div:has(.mn-page) {
 }
 
 .mn-mono {
-    font-family: 'JetBrains Mono', 'SFMono-Regular', monospace;
+    font-family: 'arial', 'SFMono-Regular', monospace;
     font-size: 11px;
 }
 

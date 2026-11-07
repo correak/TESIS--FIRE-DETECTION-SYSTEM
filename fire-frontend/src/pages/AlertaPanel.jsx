@@ -115,6 +115,20 @@ const residenciaCorta = (locationId) => {
 };
 
 const normId = (id) => String(id || "").trim().toLowerCase();
+
+const FILTROS_VACIOS = { texto: "", lugar: "", depto: "", nivel: "", canal: "", estado: "", fecha: "" };
+
+const norm = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+const lugarDe = (a) =>
+  a?.nombre_lugar && a.nombre_lugar !== a.location_id ? a.nombre_lugar : (a?.location_id || "");
+
+const deptoDe = (a) => {
+  if (a?.departamento != null && a.departamento !== "") return String(a.departamento);
+  const m = (a?.location_id || "").match(/DPTO[-_]?(\w+)$/i);
+  return m ? m[1] : null;
+};
+
 const numeroDepto = (id) => (id ? String(id).split("-").pop() : "—");
 
 const nombreCompleto = (o) =>
@@ -133,7 +147,7 @@ const getNumeroResidencia = (a) => a.numero_residencia || null;
 const getTimestampNotificacion = (a) => a.timestamp_notificacion || a.timestamp_enviado || a.timestamp || null;
 
 const getResidencia = (a) => {
-  const directo = a.residencia || a.nombre_residencia || a.edificio || a.nombre_edificio || a.complejo || a.building;
+  const directo = a.nombre_lugar || a.residencia || a.nombre_residencia || a.edificio || a.nombre_edificio || a.complejo || a.building;
   if (directo) return typeof directo === "string" ? directo : directo.nombre || null;
   const partes = String(a.location_id || "").split("-");
   if (partes.length < 2) return null;
@@ -680,8 +694,11 @@ function ModalNota({ rolKey, notaInicial, loading, onConfirm, onClose }) {
   );
 }
 
-function PanelFiltros({ filtros, setFiltros, mostrarEstado, departamentos = [], mostrarDepto = false }) {
-  const set = (k) => (e) => setFiltros((f) => ({ ...f, [k]: e.target.value }));
+function PanelFiltros({ filtros, setFiltros, mostrarEstado, mostrarLugar, lugares = [], departamentos = [] }) {
+  const set = (k) => (e) => {
+    const v = e.target.value;
+    setFiltros((f) => ({ ...f, [k]: v, ...(k === "lugar" ? { depto: "" } : {}) }));
+  };
   const campo = (label, children) => (
     <div className="al-campo">
       <label>{label}</label>
@@ -692,14 +709,28 @@ function PanelFiltros({ filtros, setFiltros, mostrarEstado, departamentos = [], 
   return (
     <div className="al-filtros">
       <div className="al-filtros-grid">
-        {mostrarDepto && campo("Nº Departamento", (
-          <select className="al-input" value={filtros.depto} onChange={set("depto")}>
-            <option value="">Todos los departamentos</option>
-            {departamentos.map(({ id, label }) => (
-              <option key={id} value={id}>{label}</option>
-            ))}
+        {campo("Buscar", (
+          <input className="al-input" placeholder="Residente..." value={filtros.texto} onChange={set("texto")} />
+        ))}
+
+        {mostrarLugar && campo("Residencia", (
+          <select className="al-input" value={filtros.lugar} onChange={set("lugar")}>
+            <option value="">Todas</option>
+            {lugares.map((l) => <option key={l} value={l}>{l}</option>)}
           </select>
         ))}
+
+        {campo("Departamento", (
+          <select className="al-input" value={filtros.depto} onChange={set("depto")} disabled={departamentos.length === 0}>
+            <option value="">
+              {departamentos.length > 0
+                ? "Todos"
+                : (!mostrarLugar || filtros.lugar ? "Sin departamentos" : "Elige una residencia")}
+            </option>
+            {departamentos.map((n) => <option key={n} value={n}>Dep. {n}</option>)}
+          </select>
+        ))}
+
         {campo("Nivel", (
           <select className="al-input" value={filtros.nivel} onChange={set("nivel")}>
             <option value="">Todos los niveles</option>
@@ -709,12 +740,16 @@ function PanelFiltros({ filtros, setFiltros, mostrarEstado, departamentos = [], 
             <option value="LOW">Bajo</option>
           </select>
         ))}
+
         {campo("Canal", (
           <select className="al-input" value={filtros.canal} onChange={set("canal")}>
             <option value="">Todos los canales</option>
-            <option value="WhatsApp">WhatsApp</option><option value="SMS">SMS</option><option value="Telegram">Telegram</option>
+            <option value="WhatsApp">WhatsApp</option>
+            <option value="SMS">SMS</option>
+            <option value="Telegram">Telegram</option>
           </select>
         ))}
+
         {mostrarEstado && campo("Estado", (
           <select className="al-input" value={filtros.estado} onChange={set("estado")}>
             <option value="">Todos los estados</option>
@@ -725,12 +760,11 @@ function PanelFiltros({ filtros, setFiltros, mostrarEstado, departamentos = [], 
             <option value="resuelto">Resuelta</option>
           </select>
         ))}
+
         {campo("Fecha", <input type="date" className="al-input" value={filtros.fecha} onChange={set("fecha")} />)}
+
         <div>
-          <button
-            className="al-btn-morado al-btn-limpiar"
-            onClick={() => setFiltros({ nivel: "", canal: "", fecha: "", estado: "", depto: "" })}
-          >
+          <button className="al-btn-morado al-btn-limpiar" onClick={() => setFiltros(FILTROS_VACIOS)}>
             Limpiar filtros
           </button>
         </div>
@@ -818,7 +852,7 @@ function Tabs({ tab, setTab, conteoTotal, rol, acciones }) {
   );
 }
 
-function useAlertasPanel(token, notaDefault) {
+function useAlertasPanel(token, notaDefault, esSuperAdmin) {
   const headers = useMemo(
     () => ({ Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" }),
     [token]
@@ -826,7 +860,20 @@ function useAlertasPanel(token, notaDefault) {
 
   const [tab, setTab] = useState("activas");
   const [detalle, setDetalle] = useState(null);
-  const [filtros, setFiltros] = useState({ nivel: "", canal: "", fecha: "", estado: "", depto: "" });
+  const [filtros, setFiltros] = useState(FILTROS_VACIOS);
+  const [filtrosAplicados, setFiltrosAplicados] = useState(FILTROS_VACIOS);
+  useEffect(() => {
+    const t = setTimeout(() => setFiltrosAplicados(filtros), 350);
+    return () => clearTimeout(t);
+  }, [filtros]);
+
+  const [opciones, setOpciones] = useState([]);
+  useEffect(() => {
+    fetch(`${API}/alertas/opciones/filtros`, { headers })
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setOpciones)
+      .catch(() => { });
+  }, [headers]);
   const [liveOn, setLiveOn] = useState(true);
   const [activas, setActivas] = useState([]);
   const [cargandoActivas, setCargandoActivas] = useState(true);
@@ -846,27 +893,36 @@ function useAlertasPanel(token, notaDefault) {
   const [resueltaOk, setResueltaOk] = useState(false);
   const [errorResolver, setErrorResolver] = useState(false);
 
+  const qs = useCallback((extra) => {
+    const p = new URLSearchParams(extra);
+    ["texto", "lugar", "depto", "nivel", "canal", "fecha"].forEach((k) => {
+      if (filtrosAplicados[k]) p.set(k, filtrosAplicados[k]);
+    });
+    if (tab === "historial" && filtrosAplicados.estado) p.set("estado_despacho", filtrosAplicados.estado);
+    return p.toString();
+  }, [filtrosAplicados, tab]);
+
   const fetchActivas = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/alertas/historial?page=${pageActivas}&limit=${rowsActivas}&estado=pendiente`, { headers });
+      const res = await fetch(`${API}/alertas/historial?${qs({ page: pageActivas, limit: rowsActivas, estado: "pendiente" })}`, { headers });
       const data = await res.json();
-      setActivas((data.data || []).filter(esAlertaActiva));
+      setActivas(data.data || []);
       setPagesActivas(data.pages || 1);
       setTotalActivas(data.total || 0);
     } catch (e) { console.error(e); }
     finally { setCargandoActivas(false); }
-  }, [headers, pageActivas, rowsActivas]);
+  }, [headers, pageActivas, rowsActivas, qs]);
 
   const fetchHistorial = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/alertas/historial?page=${pageHist}&limit=${rowsHist}`, { headers });
+      const res = await fetch(`${API}/alertas/historial?${qs({ page: pageHist, limit: rowsHist })}`, { headers });
       const data = await res.json();
       setHistorial(data.data || []);
       setPagesHist(data.pages || 1);
       setTotalHist(data.total || 0);
     } catch (e) { console.error(e); }
     finally { setCargandoHistorial(false); }
-  }, [headers, pageHist, rowsHist]);
+  }, [headers, pageHist, rowsHist, qs]);
 
   const tabRef = useRef(tab);
   const liveRef = useRef(liveOn);
@@ -875,7 +931,7 @@ function useAlertasPanel(token, notaDefault) {
   useEffect(() => { tabRef.current = tab; }, [tab]);
   useEffect(() => { liveRef.current = liveOn; }, [liveOn]);
   useEffect(() => { fetchActivasRef.current = fetchActivas; }, [fetchActivas]);
-  useEffect(() => { setPageActivas(1); setPageHist(1); }, [filtros]);
+  useEffect(() => { setPageActivas(1); setPageHist(1); }, [filtrosAplicados]);
   useEffect(() => {
     const tick = async () => {
       if (!liveRef.current || document.hidden) return;
@@ -897,15 +953,6 @@ function useAlertasPanel(token, notaDefault) {
   useEffect(() => { if (tab === "activas") fetchActivas(); }, [tab, fetchActivas]);
   useEffect(() => { if (tab === "historial") fetchHistorial(); }, [tab, fetchHistorial]);
 
-  const aplicarFiltros = useCallback((lista) => lista.filter((a) => {
-    if (filtros.nivel && a.nivel !== filtros.nivel) return false;
-    if (filtros.canal && !(a.canal || []).includes(filtros.canal)) return false;
-    if (filtros.fecha && fechaISODe(a.timestamp) !== filtros.fecha) return false;
-    if (filtros.estado && tab === "historial" && getEstadoDespacho(a) !== filtros.estado) return false;
-    if (filtros.depto && a.location_id !== filtros.depto) return false;
-    return true;
-  }), [filtros, tab]);
-
   const nombrePorDepto = useMemo(() => {
     const m = new Map();
     [...activas, ...historial].forEach((a) => {
@@ -923,20 +970,17 @@ function useAlertasPanel(token, notaDefault) {
     [nombrePorDepto]
   );
 
-  const departamentos = useMemo(() => {
-    const mapa = new Map();
-    [...activas, ...historial].forEach((a) => {
-      if (!a.location_id || mapa.has(a.location_id)) return;
-      const res = getResidencia(a);
-      mapa.set(a.location_id, `${res ? res + " · " : ""}${residenciaCorta(a.location_id)}`);
-    });
-    return [...mapa.entries()]
-      .map(([id, label]) => ({ id, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
-  }, [activas, historial]);
+  const lugares = useMemo(() => opciones.map((o) => o.lugar), [opciones]);
 
-  const activasFiltradas = useMemo(() => aplicarFiltros(conNombre(activas)), [activas, aplicarFiltros, conNombre]);
-  const historialFiltrado = useMemo(() => aplicarFiltros(conNombre(historial)), [historial, aplicarFiltros, conNombre]);
+  const departamentos = useMemo(() => {
+    const lista = esSuperAdmin
+      ? (opciones.find((o) => o.lugar === filtros.lugar)?.departamentos || [])
+      : opciones.flatMap((o) => o.departamentos);
+    return [...new Set(lista)].sort((a, b) => a.localeCompare(b, "es", { numeric: true }));
+  }, [opciones, esSuperAdmin, filtros.lugar]);
+
+  const activasFiltradas = useMemo(() => conNombre(activas), [activas, conNombre]);
+  const historialFiltrado = useMemo(() => conNombre(historial), [historial, conNombre]);
   const listaActual = tab === "activas" ? activasFiltradas : historialFiltrado;
 
   const stats = useMemo(() => ({
@@ -989,6 +1033,7 @@ function useAlertasPanel(token, notaDefault) {
 
   return {
     tab, setTab, detalle, setDetalle, filtros, setFiltros, liveOn, setLiveOn, conteo,
+    lugares, departamentos,
     activasFiltradas, cargandoActivas, pageActivas, setPageActivas, rowsActivas, setRowsActivas, pagesActivas, totalActivas,
     historialFiltrado, cargandoHistorial, pageHist, setPageHist, rowsHist, setRowsHist, pagesHist, totalHist,
     stats, exportarCSV,
@@ -1000,8 +1045,7 @@ function useAlertasPanel(token, notaDefault) {
 function AlertasAdmin({ token, rolKey }) {
   const rol = ROLES[rolKey];
   const esSuperAdmin = rolKey === "superadmin";
-  const p = useAlertasPanel(token, rol.notaDefault);
-  const hayFiltros = Object.values(p.filtros).some(Boolean);
+  const p = useAlertasPanel(token, rol.notaDefault, esSuperAdmin);
   const acciones = (
     <>
       <button className={`al-btn-refresh ${p.liveOn ? "activo" : ""}`} onClick={() => p.setLiveOn((v) => !v)}>
@@ -1021,20 +1065,19 @@ function AlertasAdmin({ token, rolKey }) {
         filtros={p.filtros}
         setFiltros={p.setFiltros}
         mostrarEstado={p.tab === "historial"}
+        mostrarLugar={esSuperAdmin}
+        lugares={p.lugares}
         departamentos={p.departamentos}
-        mostrarDepto
       />
-
       {p.tab === "activas" ? (
         p.cargandoActivas ? <div className="al-spinner-wrap"><div className="al-spinner" /></div>
           : p.activasFiltradas.length === 0 ? <div className="al-vacio">{rol.vacioActivas}</div>
             : (
               <>
                 <TablaAlertas alertas={p.activasFiltradas} onVer={p.setDetalle} mostrarResidencia={esSuperAdmin} />
-                {!hayFiltros && (
-                  <Paginador page={p.pageActivas} pages={p.pagesActivas} rowsPerPage={p.rowsActivas}
-                    onPageChange={p.setPageActivas} onRowsPerPageChange={(n) => { p.setRowsActivas(n); p.setPageActivas(1); }} />
-                )}
+                <Paginador page={p.pageActivas} pages={p.pagesActivas} rowsPerPage={p.rowsActivas}
+                  onPageChange={p.setPageActivas}
+                  onRowsPerPageChange={(n) => { p.setRowsActivas(n); p.setPageActivas(1); }} />
               </>
             )
       ) : (
@@ -1043,10 +1086,9 @@ function AlertasAdmin({ token, rolKey }) {
             : (
               <>
                 <TablaAlertas alertas={p.historialFiltrado} onVer={p.setDetalle} historial mostrarResidencia={esSuperAdmin} />
-                {!hayFiltros && (
-                  <Paginador page={p.pageHist} pages={p.pagesHist} rowsPerPage={p.rowsHist}
-                    onPageChange={p.setPageHist} onRowsPerPageChange={(n) => { p.setRowsHist(n); p.setPageHist(1); }} />
-                )}
+                <Paginador page={p.pageHist} pages={p.pagesHist} rowsPerPage={p.rowsHist}
+                  onPageChange={p.setPageHist}
+                  onRowsPerPageChange={(n) => { p.setRowsHist(n); p.setPageHist(1); }} />
               </>
             )
       )}
@@ -1248,7 +1290,7 @@ export default function AlertaPanel() {
 
   useEffect(() => {
     marcarAlertasVistas();
-    return () => marcarAlertasVistas(); 
+    return () => marcarAlertasVistas();
   }, []);
 
   let contenido;

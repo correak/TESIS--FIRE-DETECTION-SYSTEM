@@ -714,9 +714,9 @@ function StreamPanel({ row, role, onClose }) {
 
                 <div>
                     <span>Fecha / Hora</span>
-                    <strong className="mn-mono">{row.fecha ? `${row.fecha} · ` : ""}{row.hora || "—"}</strong>
+                    <strong >{row.fecha ? `${row.fecha} · ` : ""}{row.hora || "—"}</strong>
                 </div>
-                <div><span>Confianza IA</span><strong className="mn-mono" style={{ color: "#38bdf8" }}>{row.confianza}%</strong></div>
+                <div><span>Confianza IA</span><strong style={{ color: "#38bdf8" }}>{row.confianza}%</strong></div>
             </div>
 
             <div className="mn-evidence-actions">
@@ -742,7 +742,7 @@ function LiveFrameModal({ residente, onClose }) {
                 <div className="mn-modal-head">
                     <div>
                         <span>{residente.residente}</span>
-                        <span className="mn-mono mn-muted" style={{ marginLeft: 10 }}>{residente.location_id}</span>
+                        <span  style={{ marginLeft: 10 }}>{residente.location_id}</span>
                     </div>
                     <div className="mn-head-actions">
                         <span className={`mn-badge ${residente.nivel}`}>{residente.nivel}</span>
@@ -910,7 +910,10 @@ function HistorialDetecciones() {
     const cargar = async () => {
         setLoadingHist(true);
         try {
-            const res = await obtenerHistorial();
+            const ids = filtrosHist.lugar
+                ? residentes.filter(r => lugarDe(r) === filtrosHist.lugar).map(r => r.location_id).join(",")
+                : "";
+            const res = await obtenerHistorial(ids ? { location_ids: ids } : {});
             const arr = Array.isArray(res.data) ? res.data : (res.data.data ?? []);
             setHistorial(arr.filter(d => (d.fuego > 0 || d.humo > 0)));
         } catch (err) {
@@ -919,6 +922,8 @@ function HistorialDetecciones() {
             setLoadingHist(false);
         }
     };
+
+    useEffect(() => { cargar(); }, [filtrosHist.lugar, residentes.length]);
 
     useEffect(() => { cargar(); }, []);
 
@@ -1022,9 +1027,8 @@ function HistorialDetecciones() {
         if (f.estado === "offline" && camaraEnLinea(d)) return false;
         return true;
     });
-    console.log("hist:", historialEnriquecido.slice(0, 5).map(d => d.location_id));
-    console.log("live:", residentes.slice(0, 5).map(r => [r.location_id, r.nombre_lugar]));
-
+    console.log("IDs en historial:", [...new Set(historialEnriquecido.map(d => d.location_id))]);
+    console.log("Lugares en historial:", [...new Set(historialEnriquecido.map(d => lugarDe(rDe(d) || d)))]);
     const handleExportarExcel = (scope) => {
         let data;
         let sufijo;
@@ -1388,7 +1392,7 @@ function HistorialDetecciones() {
                                                     const online = camaraEnLinea(d);
                                                     return (
                                                         <tr key={i} className={isSelected ? "selected" : ""}>
-                                                            <td className="mn-mono">
+                                                            <td>
                                                                 {isAdminLocal ? `Dpto. ${getDpto(d.location_id)}` : d.location_id}
                                                             </td>
                                                             <td>
@@ -1414,7 +1418,7 @@ function HistorialDetecciones() {
                                                                 )}
                                                                 {d.fuego === 0 && d.humo === 0 && <span className="mn-muted">—</span>}
                                                             </td>
-                                                            <td className="mn-mono">{d.confianza}%</td>
+                                                            <td>{d.confianza}%</td>
                                                             <td><span className="mn-badge source">Registro de cámara</span></td>
                                                             <td>
                                                                 <span className={`mn-badge ${online ? "ok" : "off"}`}>

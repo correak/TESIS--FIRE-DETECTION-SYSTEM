@@ -675,18 +675,20 @@ div:has(.ra-page) {
 }
 
 
-/* ============================================================
-   FILTROS
-   ============================================================ */
 .ra-filter-bar-v2 {
     display: flex;
-    align-items: center;
+    align-items: flex-end;  
     gap: 12px;
     margin-bottom: 20px;
     background: #141a29;
     padding: 14px 18px;
     border: none;
     border-radius: 8px;
+}
+
+.ra-filter-bar-v2 > svg {
+    align-self: center;
+    margin-bottom: 8px;
 }
 
 /* Campo con etiqueta (filtro "Nº Departamento" del admin local) */
@@ -742,6 +744,7 @@ div:has(.ra-page) {
 
 .ra-count-tag {
     margin-left: auto;
+    align-self: center;
     font-size: 11px;
     color: var(--text-faint);
 }
@@ -1228,6 +1231,225 @@ div:has(.ra-page) {
 
 
 /* ============================================================
+   AGRUPACIÓN POR EDIFICIO (dentro de .ra-matrix-container)
+   ============================================================ */
+.ra-matrix-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    background: #141a29;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.ra-matrix-search {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #0a0d14;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 7px 10px;
+    color: var(--text-faint);
+    transition: border-color 0.15s;
+}
+
+.ra-matrix-search:focus-within {
+    border-color: #9436f1;
+}
+
+.ra-matrix-search input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #f1f5f9;
+    font-family: var(--font-body);
+    font-size: 12px;
+}
+
+.ra-matrix-search input::placeholder {
+    color: #64748b;
+}
+
+.ra-matrix-toggle-all {
+    background: transparent;
+    border: none;
+    color: var(--accent-text);
+    font-family: var(--font-body);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    padding: 4px 2px;
+}
+
+.ra-matrix-toggle-all:hover {
+    color: #fff;
+}
+
+/* Lista con scroll (mismo scrollbar que las tablas) */
+.ra-matrix-groups {
+    display: flex;
+    flex-direction: column;
+    max-height: 560px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #3b3f5c transparent;
+}
+
+.ra-matrix-groups::-webkit-scrollbar {
+    width: 8px;
+}
+
+.ra-matrix-groups::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.ra-matrix-groups::-webkit-scrollbar-thumb {
+    background: #3b3f5c;
+    border-radius: 99px;
+}
+
+.ra-matrix-groups::-webkit-scrollbar-thumb:hover {
+    background: #55597a;
+}
+
+/* Grupo plano, sin bordes redondeados */
+.ra-group {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.ra-group-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    background: #1b1c30;
+    border: none;
+    color: #f3f3f3;
+    font-family: var(--font-body);
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.ra-group-head:hover {
+    background: #25263f;
+}
+
+.ra-group.open .ra-group-head {
+    background: #212238;
+}
+
+.ra-group-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.ra-group-icon {
+    color: var(--text-faint);
+    flex-shrink: 0;
+}
+
+.ra-group-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ra-group-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.ra-group-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.ra-group-badge--crit {
+    background: rgba(239, 68, 68, 0.15);
+    color: #ef4444;
+}
+
+.ra-group-badge--off {
+    background: rgba(100, 116, 139, 0.18);
+    color: #94a3b8;
+}
+
+.ra-group-count {
+    min-width: 22px;
+    text-align: center;
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-dim);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.ra-group-chevron {
+    color: var(--text-faint);
+    flex-shrink: 0;
+    transition: transform 0.2s ease;
+}
+
+.ra-group.open .ra-group-chevron {
+    transform: rotate(180deg);
+}
+
+/* Unidades del grupo: usan tu .ra-matrix-card, solo se indentan un poco
+   y llevan una línea de acento a la izquierda */
+.ra-group-body {
+    display: flex;
+    flex-direction: column;
+    background: #141a29;
+}
+
+.ra-group-body .ra-matrix-card {
+    padding-left: 16px;
+    border-left: 2px solid transparent;
+}
+
+.ra-group-body .ra-matrix-card.selected {
+    border-left-color: #9436f1;
+}
+
+.ra-group-body .ra-matrix-card:last-child {
+    border-bottom: none;
+}
+
+/* Chip de nivel junto al nombre de la unidad */
+.ra-unit-nivel {
+    flex-shrink: 0;
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* ============================================================
    RESPONSIVE
    ============================================================ */
 .ra-wow-col-left,
@@ -1244,6 +1466,7 @@ div:has(.ra-page) {
 .ra-modal-overlay {
     padding: 16px;
 }
+
 
 @media (max-width: 980px) {
     .ra-hud-legend {
