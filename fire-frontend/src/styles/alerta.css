@@ -162,13 +162,13 @@ div:has(.al-page) {
 }
 
 .al-chip-tipo--complejo {
-  color: #8b7cff;
-  background: rgba(139, 124, 255, 0.15);
+  color: #da7cff;
+  background: rgba(26, 22, 49, 0.685);
 }
 
 .al-chip-tipo--casa {
-  color: #22c55e;
-  background: rgba(34, 197, 94, 0.15);
+  color: #df57a6;
+  background: rgba(39, 8, 32, 0.726);
 }
 
 .al-chip-tipo-vacio {
@@ -213,7 +213,7 @@ div:has(.al-page) {
 }
 
 .al-estado--resuelto {
-  color: #94a3b8;
+  color: #aabbd1;
   background: rgba(148, 163, 184, 0.15);
 }
 
@@ -753,7 +753,7 @@ div:has(.al-page) {
 }
 
 .al-incidente--humo {
-  color: #38bdf8;
+  color: #9fa5fa;
 }
 
 .al-incidente--sensores {
@@ -767,7 +767,7 @@ div:has(.al-page) {
 }
 
 .al-atendido--si {
-  color: #4ade80;
+  color: #bc79c5;
 }
 
 .al-canales {
@@ -803,7 +803,7 @@ div:has(.al-page) {
 }
 
 .al-canal-nombre--WhatsApp {
-  color: #25d366;
+  color: #dbeee2;
 }
 
 .al-canal-nombre--SMS {
