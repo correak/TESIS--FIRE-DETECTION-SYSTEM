@@ -253,8 +253,6 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
     : todasSinDatos ? "sin datos"
       : sinDatosCount > 0 ? `${sinDatosCount} sin datos` : "estable";
   const colorGlobal = criticos > 0 ? "#ef4444" : sinDatosCount > 0 ? COLOR_SIN_DATO : "#dae5fa";
-
-  // Agrupar por edificio
   const grupos = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     const mapa = new Map();
@@ -282,7 +280,6 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
       return g;
     });
 
-    // Primero los edificios con más urgencia; las casas al final
     return lista.sort((a, b) => {
       if (a.key === GRUPO_CASAS) return 1;
       if (b.key === GRUPO_CASAS) return -1;
@@ -290,7 +287,7 @@ function BuildingMatrix({ departamentos, cargando, seleccionado, onSelect, onSel
     });
   }, [departamentos, busqueda]);
 
-  // Abrir automáticamente el grupo de la unidad seleccionada
+
   const selKey = seleccionado && !seleccionado.isGlobal ? grupoDe(seleccionado).key : null;
   useEffect(() => {
     if (!selKey) return;
